@@ -5,6 +5,38 @@ import EmployeesPage from '../page'
 import { useEmployeeStore } from '@/features/employees/store/employee-store'
 import { Role } from '@/entities/auth/types'
 
+const searchParams = new URLSearchParams()
+const searchListeners = new Set<() => void>()
+
+jest.mock('next/navigation', () => {
+  const React = jest.requireActual<typeof import('react')>('react')
+  return {
+    useRouter: () => ({
+      push: jest.fn(),
+      back: jest.fn(),
+      replace: (url: string) => {
+        const query = url.includes('?') ? url.slice(url.indexOf('?') + 1) : ''
+        const next = new URLSearchParams(query)
+        Array.from(searchParams.keys()).forEach((key) => searchParams.delete(key))
+        next.forEach((value, key) => searchParams.set(key, value))
+        searchListeners.forEach((listener) => listener())
+      },
+    }),
+    usePathname: () => '/employees',
+    useSearchParams: () => {
+      const [, setVersion] = React.useState(0)
+      React.useEffect(() => {
+        const listener = () => setVersion((version: number) => version + 1)
+        searchListeners.add(listener)
+        return () => {
+          searchListeners.delete(listener)
+        }
+      }, [])
+      return searchParams
+    },
+  }
+})
+
 // Mock analytics and tasks hooks — we test the UI logic, not API integration
 jest.mock('@/features/analytics/api/use-analytics', () => ({
   useEmployeeKpi: jest.fn(() => ({ data: undefined, isLoading: false, isError: false })),
@@ -12,6 +44,10 @@ jest.mock('@/features/analytics/api/use-analytics', () => ({
 
 jest.mock('@/features/tasks/api/use-tasks', () => ({
   useTasks: jest.fn(() => ({ data: [], isLoading: false })),
+}))
+
+jest.mock('@/features/users/api/use-users', () => ({
+  useUsers: jest.fn(() => ({ data: [], isLoading: false })),
 }))
 
 const sampleEmployee = {
@@ -25,6 +61,7 @@ const sampleEmployee = {
 }
 
 beforeEach(() => {
+  Array.from(searchParams.keys()).forEach((key) => searchParams.delete(key))
   act(() => { useEmployeeStore.setState({ employees: [] }) })
 })
 
@@ -109,7 +146,7 @@ describe('EmployeesPage', () => {
     expect(screen.getByText('Ничего не найдено')).toBeInTheDocument()
   })
 
-  it('filters by role dropdown', () => {
+  it('filters by role dropdown', async () => {
     act(() => {
       useEmployeeStore.setState({
         employees: [
@@ -119,9 +156,11 @@ describe('EmployeesPage', () => {
       })
     })
     render(<EmployeesPage />)
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: Role.WORKER } })
-    expect(screen.getByText('Иван Иванов')).toBeInTheDocument()
-    expect(screen.queryByText('Пётр Петров')).not.toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Роль'), { target: { value: Role.WORKER } })
+    await waitFor(() => {
+      expect(screen.getByText('Иван Иванов')).toBeInTheDocument()
+      expect(screen.queryByText('Пётр Петров')).not.toBeInTheDocument()
+    })
   })
 
   it('shows delete confirmation modal', async () => {

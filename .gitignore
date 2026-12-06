@@ -1,0 +1,61 @@
+# Dependencies and package-manager caches
+node_modules/
+.pnp
+.pnp.js
+.yarn/
+
+# Builds, caches and coverage
+dist/
+build/
+.next/
+out/
+coverage/
+.nest/
+*.tsbuildinfo
+.turbo/
+.vercel/
+
+# Local environment and editor state
+.env
+.env.local
+.env.*.local
+!.env.example
+**/.env
+!**/.env.example
+.idea/
+.vscode/
+*.suo
+*.swp
+.DS_Store
+Thumbs.db
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+
+# Local Claude worktrees are personal copies, not product source
+.claude/worktrees/
+**/.claude/worktrees/
+
+# Lead capture data
+data/emails.json
+**/data/emails.json
+
+# Local commercial drafts, generators and exports. The product is the
+# backend, web, landing and android directories plus docs/README.
+/deck/
+/landing/
+*.docx
+*.pptx
+/bizplan_*.js
+/create_bizplan.js
+/create_commercialization.mjs
+/create_doc.mjs
+/create_formulas_doc.cjs
+/fill_zayavka.py
+/russify_zayavka.py
+/update_functions.py
+/update_v4.py
+/package.json
+/package-lock.json

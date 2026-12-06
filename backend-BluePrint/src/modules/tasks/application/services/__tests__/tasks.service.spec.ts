@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { EventBusService } from '../../../../../infrastructure/event-bus/event-bus.service';
 import { AppException } from '../../../../../shared/exceptions/app.exception';
 import { Task, TaskPriority, TaskStatus, TaskType } from '../../../domain/entities/task.entity';
+import { UserRepository } from '../../../../auth/infrastructure/repositories/user.repository';
 import { TaskRepository } from '../../../infrastructure/repositories/task.repository';
 import { TasksService } from '../tasks.service';
 
@@ -61,6 +62,12 @@ describe('TasksService', () => {
             findOverdue: jest.fn(),
             countActiveByUser: jest.fn(),
             save: jest.fn(),
+          },
+        },
+        {
+          provide: UserRepository,
+          useValue: {
+            findById: jest.fn().mockResolvedValue({ id: USER_ID, isActive: true }),
           },
         },
         {

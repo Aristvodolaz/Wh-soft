@@ -24,20 +24,16 @@
 
 | Проверка | Результат | Значение |
 | :--- | :--- | :--- |
-| Backend Jest, штатный запуск | 11 suites passed, 1 failed; 110 tests passed, 15 failed | В тестовом модуле TasksService отсутствует UserRepository |
+| Backend Jest, штатный запуск | 12 suites, 125 tests passed после BP-01 | Раньше 15 тестов TasksService падали без UserRepository |
 | Backend `tsc --noEmit --incremental false` | Успех | Статическая типизация проходит |
 | Backend `npm run build` | Успех | NestJS собирается |
-| Web Jest, штатный запуск | 9 suites passed, 4 failed; 104 tests passed, 14 failed | Включает дубликаты из `.claude/worktrees`, поэтому это не чистая метрика основного приложения |
-| Web Jest, только `src` | 6 suites passed, 1 failed; 75 tests passed, 1 failed | В employees-тесте `getByRole('combobox')` неоднозначен; есть предупреждение об открытых async handles |
-| Web `npm run type-check` | Успех | Тесты исключены из tsconfig, их корректность этим не подтверждается |
-| Web production build, повтор вне sandbox | Ошибка lint после успешной компиляции | Неиспользуемые `_` в warehouses/page.tsx:69 и `_why` в offline/sync-engine.ts:150 |
-| Landing production build, повтор с сетью | Ошибка next/font Google loader | `Cannot read properties of null (reading '1')` при обработке Manrope; сборка не подтверждена |
+| Web Jest, штатный запуск | 7 suites, 76 tests passed после BP-01 | `roots` ограничен `src`; open handles не обнаружены |
+| Web `next lint` и production build | Успех после BP-01 | Ошибки `no-unused-vars` устранены |
+| Landing production build | Успех после BP-01 | Manrope и Exo 2 подключены через `@fontsource`, без Google loader |
 | Backend e2e / миграции / seed | Не запускались | Нет подготовленной отдельной тестовой инфраструктуры |
 | Git remote | `origin/main` совпадал с базовым SHA | История перед документированием синхронна |
 
-Команда для отдельного web-прогона из `web-BluePrint`: `node node_modules/jest/bin/jest.js --runInBand --roots ./src --silent`. Ограничение `roots` использовано только для диагностики и не исправляет конфигурацию проекта.
-
-Первый web build остановился на `EPERM` при создании `.next/types/app/(dashboard)/orders/[id]`; первый landing build — на DNS-доступе к Google Fonts (`Exo 2`, `Manrope`). После повторной проверки вне этих ограничений выявлены ошибки, указанные в таблице. Причина ошибки font loader отдельно не локализована: требуется проверить версию загрузчика и фактический ответ сервиса либо перейти на локальные шрифты. Backend build прошёл; web/landing нельзя считать готовыми к production-сборке.
+Исходный аудит 6 декабря 2026 года фиксировал падения тестов и сборок. BP-01 закрыл воспроизводимость: `git status` работает, Jest не видит worktree, unit-тесты и production-сборки web и landing проходят на Node.js 22.14.0. Первый web build тогда останавливался на `EPERM`, а landing — на Google Fonts; эти ограничения сняты локальными шрифтами и исправлением lint. Backend e2e по-прежнему не подготовлен.
 
 ## Карта компонентов
 
@@ -62,9 +58,7 @@ P0 — блокирует безопасный учёт или контроль 
 
 ### A01 · P1 · Репозиторий и тесты захватывают локальные worktree
 
-В Git есть три записи `160000` внутри `backend-BluePrint/.claude/worktrees` и `web-BluePrint/.claude/worktrees`. Обычный `git status` падает на старом пути `D:/BluePrint/.git/worktrees/relaxed-aryabhata`. Корневого `.gitignore` нет; корневые `node_modules` видны как untracked. [Jest web](../web-BluePrint/jest.config.ts) не ограничивает roots и подбирает вложенные копии тестов. GitHub Actions workflow среди отслеживаемых файлов не найден.
-
-**Задачи:** BP-01, BP-02. Удалять нужно ссылки из индекса, сохраняя пользовательские рабочие папки.
+На момент аудита в Git были три записи `160000` внутри `.claude/worktrees`, из-за них `git status` падал на пути `D:/BluePrint/.git/worktrees/relaxed-aryabhata`. **BP-01 снял эти gitlink с индекса и сохранил локальные папки.** Корневой `.gitignore` исключает worktree, зависимости, env и заявки. Jest web ограничен `src`. Workflow — `.github/workflows/ci.yml`. Отдельный e2e-стенд остаётся задачей BP-02.
 
 ### A02 · P0 · Проверка прав исполнителя различается между HTTP и sync
 

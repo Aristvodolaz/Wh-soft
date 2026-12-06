@@ -147,7 +147,8 @@ export class SyncEngine {
     }
   }
 
-  private release(entries: OutboxEntry[], _why: 'network' | 'server'): Promise<void> {
+  private release(entries: OutboxEntry[], reason: 'network' | 'server'): Promise<void> {
+    void reason
     return this.store.transaction(['outbox'], async (tx) => {
       for (const e of entries) {
         const attempts = e.attempts + 1

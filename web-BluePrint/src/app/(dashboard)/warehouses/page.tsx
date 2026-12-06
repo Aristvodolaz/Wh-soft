@@ -66,7 +66,8 @@ export default function WarehousesPage() {
   }
 
   const onCreate = (data: WarehouseForm) => {
-    const { isActive: _, ...payload } = data
+    const { isActive: _active, ...payload } = data
+    void _active
     createWarehouse.mutate(payload, {
       onSuccess: () => {
         setCreateOpen(false)

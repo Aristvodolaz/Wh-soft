@@ -1,20 +1,21 @@
 import type { Metadata } from "next";
-import { Exo_2, Manrope } from "next/font/google";
+import "@fontsource/exo-2/cyrillic-400.css";
+import "@fontsource/exo-2/cyrillic-600.css";
+import "@fontsource/exo-2/cyrillic-700.css";
+import "@fontsource/exo-2/cyrillic-800.css";
+import "@fontsource/exo-2/latin-400.css";
+import "@fontsource/exo-2/latin-600.css";
+import "@fontsource/exo-2/latin-700.css";
+import "@fontsource/exo-2/latin-800.css";
+import "@fontsource/manrope/cyrillic-400.css";
+import "@fontsource/manrope/cyrillic-500.css";
+import "@fontsource/manrope/cyrillic-600.css";
+import "@fontsource/manrope/cyrillic-700.css";
+import "@fontsource/manrope/latin-400.css";
+import "@fontsource/manrope/latin-500.css";
+import "@fontsource/manrope/latin-600.css";
+import "@fontsource/manrope/latin-700.css";
 import "./globals.css";
-
-const exo2 = Exo_2({
-  subsets: ["latin", "cyrillic"],
-  variable: "--font-exo2",
-  weight: ["400", "500", "600", "700", "800", "900"],
-  display: "swap",
-});
-
-const manrope = Manrope({
-  subsets: ["latin", "cyrillic"],
-  variable: "--font-manrope",
-  weight: ["300", "400", "500", "600", "700"],
-  display: "swap",
-});
 
 export const metadata: Metadata = {
   title: "Склад-Софт — Облачная система управления складом",
@@ -45,7 +46,7 @@ export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="ru" className={`${exo2.variable} ${manrope.variable} scroll-smooth`}>
+    <html lang="ru" className="scroll-smooth">
       <body className="font-body bg-[#060b18] text-white antialiased">
         {children}
       </body>
