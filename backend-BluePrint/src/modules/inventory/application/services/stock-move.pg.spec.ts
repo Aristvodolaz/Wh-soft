@@ -11,10 +11,10 @@ const { Client } = require('pg') as { Client: new (config: object) => PgClient }
 /** Only the isolated test database. Never the developer .env database. */
 const DB = {
   host: '127.0.0.1',
-  port: 5433,
-  database: 'wms_test',
-  user: 'wms_user',
-  password: 'wms_password',
+  port: Number(process.env.STOCK_PG_PORT ?? 5433),
+  database: process.env.STOCK_PG_DATABASE ?? 'wms_test',
+  user: process.env.STOCK_PG_USER ?? 'wms_user',
+  password: process.env.STOCK_PG_PASSWORD ?? 'wms_password',
 };
 
 const TENANT = '00000000-0000-4000-8000-0000000000a1';

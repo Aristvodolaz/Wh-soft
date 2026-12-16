@@ -11,5 +11,7 @@ if (!existsSync(envPath)) {
 }
 
 config({ path: envPath, override: true });
+// Optional per-run database override (must still end with _test); keeps .env.test untouched.
+if (process.env.E2E_DB_NAME) process.env.DB_NAME = process.env.E2E_DB_NAME;
 process.env.ENV_FILE = '.env.test';
 assertTestDatabase();

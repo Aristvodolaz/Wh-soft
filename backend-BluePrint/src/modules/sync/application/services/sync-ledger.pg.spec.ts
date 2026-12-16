@@ -13,10 +13,10 @@ const { Client } = require('pg') as { Client: new (config: object) => PgClient }
 /** Isolated test database only. Never the developer database. */
 const DB = {
   host: '127.0.0.1',
-  port: 5433,
-  database: 'wms_test',
-  user: 'wms_user',
-  password: 'wms_password',
+  port: Number(process.env.STOCK_PG_PORT ?? 5433),
+  database: process.env.STOCK_PG_DATABASE ?? 'wms_test',
+  user: process.env.STOCK_PG_USER ?? 'wms_user',
+  password: process.env.STOCK_PG_PASSWORD ?? 'wms_password',
 };
 
 const TENANT = '00000000-0000-4000-8000-000000000131';
@@ -42,7 +42,7 @@ describePg('postgres sync ledger', () => {
     const client = new Client({ ...DB, connectionTimeoutMillis: 3000 });
     await client.connect();
     const who = await client.query('SELECT current_database() AS db');
-    if (who.rows[0].db !== 'wms_test') throw new Error(`connected to ${String(who.rows[0].db)}`);
+    if (who.rows[0].db !== DB.database) throw new Error(`connected to ${String(who.rows[0].db)}`);
     admin = client;
     await admin.query('DROP SCHEMA IF EXISTS bp13 CASCADE');
     await admin.query('CREATE SCHEMA bp13');
