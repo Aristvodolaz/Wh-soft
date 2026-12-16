@@ -4,6 +4,7 @@ import { DataSource, EntityManager } from 'typeorm';
 import { assertStockPermission } from '../../../shared/authz/stock-permissions';
 import { AppException } from '../../../shared/exceptions/app.exception';
 import { InventoryService } from '../../inventory/application/services/inventory.service';
+import { recordInbound } from '../../inventory/application/services/inbound-stock';
 import {
   decodeMovementCursor,
   encodeMovementCursor,
@@ -115,7 +116,7 @@ export class MicroStockService {
       );
       const movementId =
         cmd.openingBalance > 0
-          ? await addStock(m, tenantId, userId, storage, productId, cmd.openingBalance, OPENING_BALANCE_REFERENCE, null)
+          ? await recordInbound({ query: (text: string, params?: unknown[]) => m.query(text, params) as Promise<unknown[]> }, { tenantId, warehouseId: storage.warehouseId, cellId: storage.cellId, productId, quantity: cmd.openingBalance, performedBy: userId, reference: OPENING_BALANCE_REFERENCE, notes: null })
           : null;
       return { productId, movementId };
     });
@@ -126,7 +127,7 @@ export class MicroStockService {
     const storage = await this.guard(tenantId, userId, 'stock.receive', Capability.RECEIVING);
     const out = await this.run(tenantId, userId, 'MICRO_RECEIVE', cmd, async (m) => {
       await assertProduct(m, tenantId, cmd.productId);
-      const movementId = await addStock(m, tenantId, userId, storage, cmd.productId, cmd.quantity, null, cmd.note ?? null);
+      const movementId = await recordInbound({ query: (text: string, params?: unknown[]) => m.query(text, params) as Promise<unknown[]> }, { tenantId, warehouseId: storage.warehouseId, cellId: storage.cellId, productId: cmd.productId, quantity: cmd.quantity, performedBy: userId, reference: null, notes: cmd.note ?? null });
       return { productId: cmd.productId, movementId };
     });
     return { product: await this.getProduct(tenantId, cmd.productId), movementId: out.movementId, replayed: out.replayed };
@@ -297,40 +298,6 @@ async function assertProduct(m: EntityManager, tenantId: string, productId: stri
   const rows = await m.query(`SELECT is_active FROM products WHERE id = $1 AND tenant_id = $2`, [productId, tenantId]);
   if (!rows[0]) throw AppException.notFound('Product', productId);
   if (!rows[0].is_active) throw AppException.unprocessable('Product is inactive');
-}
-
-/** One balance row per product in the default cell (no lot, serial or expiry) plus one INBOUND movement. */
-async function addStock(
-  m: EntityManager,
-  tenantId: string,
-  userId: string,
-  storage: DefaultStorage,
-  productId: string,
-  quantity: number,
-  reference: string | null,
-  notes: string | null,
-): Promise<string> {
-  const [item] = await m.query(
-    `INSERT INTO inventory_items (id, tenant_id, warehouse_id, product_id, cell_id, quantity, reserved_quantity)
-     VALUES ($1,$2,$3,$4,$5,$6,0)
-     ON CONFLICT (
-       tenant_id, warehouse_id, product_id,
-       COALESCE(cell_id, '00000000-0000-0000-0000-000000000000'::uuid),
-       COALESCE(lot_number, ''), COALESCE(serial_number, ''), COALESCE(expiry_date, DATE '0001-01-01')
-     ) DO UPDATE SET quantity = inventory_items.quantity + EXCLUDED.quantity
-     RETURNING id`,
-    [randomUUID(), tenantId, storage.warehouseId, productId, storage.cellId, quantity],
-  );
-  await m.query(`UPDATE cells SET is_occupied = true WHERE id = $1 AND tenant_id = $2`, [storage.cellId, tenantId]);
-  const movementId = randomUUID();
-  await m.query(
-    `INSERT INTO inventory_movements (
-       id, tenant_id, warehouse_id, product_id, inventory_item_id, to_cell_id,
-       type, status, quantity, reference, notes, performed_by, completed_at
-     ) VALUES ($1,$2,$3,$4,$5,$6,'INBOUND','COMPLETED',$7,$8,$9,$10,now())`,
-    [movementId, tenantId, storage.warehouseId, productId, item.id, storage.cellId, quantity, reference, notes, userId],
-  );
-  return movementId;
 }
 
 function toProduct(r: Row): MicroProduct {
