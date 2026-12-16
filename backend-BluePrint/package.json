@@ -29,7 +29,8 @@
     "migration:run": "npm run typeorm -- migration:run",
     "migration:revert": "npm run typeorm -- migration:revert",
     "migration:show": "npm run typeorm -- migration:show",
-    "db:seed": "ts-node -r tsconfig-paths/register src/infrastructure/database/seeds/seed.ts"
+    "db:seed": "ts-node -r tsconfig-paths/register src/infrastructure/database/seeds/seed.ts",
+    "reservations:reconcile": "ts-node -r tsconfig-paths/register src/infrastructure/database/scripts/reconcile-reservations.ts"
   },
   "dependencies": {
     "@nestjs/common": "^10.3.0",
