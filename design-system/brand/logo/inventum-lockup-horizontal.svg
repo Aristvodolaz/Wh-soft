@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 252 48" role="img" aria-labelledby="t">
+  <title id="t">INVENTUM</title>
+  <!-- Wordmark is live text (DM Sans 700). Outline to paths before print or external distribution (see BRAND_IDENTITY.md). -->
+  <g fill="#2563EB">
+    <rect x="3" y="3" width="12" height="12" rx="2.5"/>
+    <rect x="3" y="18" width="12" height="12" rx="2.5"/>
+    <rect x="18" y="18" width="12" height="12" rx="2.5"/>
+    <rect x="18" y="33" width="12" height="12" rx="2.5"/>
+    <rect x="33" y="33" width="12" height="12" rx="2.5"/>
+  </g>
+  <rect x="3" y="33" width="12" height="12" rx="2.5" fill="#C2410C"/>
+  <text x="60" y="34" font-family="DM Sans, system-ui, sans-serif" font-weight="700" font-size="26" letter-spacing="1.5" fill="#0F172A">INVENTUM</text>
+</svg>
