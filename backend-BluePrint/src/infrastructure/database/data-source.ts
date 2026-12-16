@@ -13,6 +13,11 @@ dotenv.config({
 
 assertLocalDataSourceHost(process.env.DB_HOST ?? 'localhost', process.env);
 
+// Credentials come only from the environment; there are no built-in defaults.
+for (const key of ['DB_USER', 'DB_PASSWORD'] as const) {
+  if (!process.env[key]) throw new Error(`${key} is required`);
+}
+
 /**
  * TypeORM DataSource for CLI operations.
  * Used by: npm run migration:generate / migration:run / migration:revert
@@ -23,8 +28,8 @@ export const AppDataSource = new DataSource({
   type: 'postgres',
   host: process.env.DB_HOST ?? 'localhost',
   port: parseInt(process.env.DB_PORT ?? '5432', 10),
-  username: process.env.DB_USER ?? 'wms_user',
-  password: process.env.DB_PASSWORD ?? 'wms_password',
+  username: process.env.DB_USER,
+  password: process.env.DB_PASSWORD,
   database: process.env.DB_NAME ?? 'wms_db',
   ssl: databaseSsl(process.env),
   entities: [path.resolve(__dirname, '../../**/*.entity{.ts,.js}')],
