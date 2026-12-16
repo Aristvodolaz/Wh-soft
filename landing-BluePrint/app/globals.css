@@ -1,362 +1,1053 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+:root {
+  --ink: #14110e;
+  --ink-soft: #4a433c;
+  --paper: #f4efe6;
+  --card: #fbf8f2;
+  --band: #ebe4d6;
+  --line: #d6cdbc;
+  --field-line: #9d9382;
+  --accent: #c2410c;
+  --accent-deep: #9a3409;
+  --display: "Exo 2", Arial, sans-serif;
+  --text: Manrope, Arial, sans-serif;
+  --shadow: 0 1px 0 var(--line), 0 18px 40px -28px rgba(20, 17, 14, 0.45);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --accent-glow: #ff8a4c;
+}
 
-@layer base {
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 5rem;
+  background: var(--paper);
+  color-scheme: light;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--text);
+  font-size: 1.0625rem;
+  font-weight: 400;
+  line-height: 1.55;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+::selection {
+  background: var(--accent);
+  color: var(--paper);
+}
+
+:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.ticket-result h3:focus {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
   html {
-    scroll-behavior: smooth;
-  }
-  body {
-    background-color: #060b18;
-    color: white;
-    font-family: Manrope, system-ui, sans-serif;
-  }
-  * {
-    box-sizing: border-box;
+    scroll-behavior: auto;
   }
 }
 
-/* =============================================
-   GRID / DOT BACKGROUND PATTERNS
-   ============================================= */
-.grid-pattern {
-  background-image:
-    linear-gradient(rgba(59, 130, 246, 0.04) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(59, 130, 246, 0.04) 1px, transparent 1px);
-  background-size: 64px 64px;
+.skip {
+  position: absolute;
+  left: 0.75rem;
+  top: 0.75rem;
+  transform: translateY(-160%);
+  background: var(--ink);
+  color: var(--paper);
+  padding: 0.45rem 0.7rem;
+  text-decoration: none;
+  z-index: 10;
 }
 
-.dot-pattern {
-  background-image: radial-gradient(circle, rgba(99, 102, 241, 0.18) 1px, transparent 1px);
-  background-size: 28px 28px;
+.skip:focus {
+  transform: none;
 }
 
-/* =============================================
-   SCROLL REVEAL ANIMATIONS
-   ============================================= */
-.reveal {
-  opacity: 0;
-  transform: translateY(28px);
-  transition: opacity 0.7s cubic-bezier(0.16, 1, 0.3, 1),
-              transform 0.7s cubic-bezier(0.16, 1, 0.3, 1);
-}
-.reveal.in-view {
-  opacity: 1;
-  transform: translateY(0);
+.sheet {
+  width: min(72rem, calc(100% - 2.5rem));
+  margin-inline: auto;
 }
 
-/* Stagger delays for child elements */
-.stagger > *:nth-child(1) { transition-delay: 0ms; }
-.stagger > *:nth-child(2) { transition-delay: 80ms; }
-.stagger > *:nth-child(3) { transition-delay: 160ms; }
-.stagger > *:nth-child(4) { transition-delay: 240ms; }
-.stagger > *:nth-child(5) { transition-delay: 320ms; }
-.stagger > *:nth-child(6) { transition-delay: 400ms; }
-
-/* =============================================
-   GLASS CARD
-   ============================================= */
-.glass {
-  background: rgba(255, 255, 255, 0.025);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.07);
+h1,
+h2,
+.brand,
+.num {
+  font-family: var(--display);
+  font-weight: 600;
 }
 
-/* =============================================
-   GRADIENT TEXT
-   ============================================= */
-.gradient-text {
-  background: linear-gradient(135deg, #60a5fa 0%, #a78bfa 50%, #22d3ee 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-}
-.gradient-text-blue {
-  background: linear-gradient(90deg, #60a5fa, #22d3ee);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
+h1 {
+  margin: 0;
+  font-size: clamp(2.6rem, 5.8vw, 4.4rem);
+  line-height: 1.05;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
 }
 
-/* =============================================
-   GLOW EFFECTS
-   ============================================= */
-.blue-glow {
-  box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.25),
-              0 0 30px rgba(59, 130, 246, 0.12),
-              0 0 80px rgba(59, 130, 246, 0.04);
-}
-.violet-glow {
-  box-shadow: 0 0 0 1px rgba(139, 92, 246, 0.25),
-              0 0 30px rgba(139, 92, 246, 0.12);
-}
-.popular-card-glow {
-  box-shadow: 0 0 0 1px rgba(99, 102, 241, 0.5),
-              0 0 40px rgba(99, 102, 241, 0.15),
-              0 20px 60px rgba(0, 0, 0, 0.4);
+h2 {
+  margin: 0 0 0.6rem;
+  font-size: clamp(1.6rem, 3vw, 2rem);
+  line-height: 1.15;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
 }
 
-/* =============================================
-   SHIMMER ANIMATION (for live badge)
-   ============================================= */
-.shimmer-badge {
-  background: linear-gradient(90deg,
-    rgba(96, 165, 250, 0.6) 0%,
-    rgba(255, 255, 255, 0.9) 40%,
-    rgba(96, 165, 250, 0.6) 100%
-  );
-  background-size: 200% auto;
-  animation: shimmer 2.5s linear infinite;
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
+p {
+  margin: 0;
 }
 
-/* =============================================
-   PING ANIMATION (for live indicator)
-   ============================================= */
-@keyframes live-ring {
-  0% { transform: scale(1); opacity: 0.8; }
-  100% { transform: scale(2.4); opacity: 0; }
-}
-.live-ring {
-  animation: live-ring 1.8s ease-out infinite;
+a {
+  color: var(--ink);
+  text-underline-offset: 0.18em;
 }
 
-/* =============================================
-   FLOAT ANIMATION (for hero badges)
-   ============================================= */
-@keyframes float {
-  0%, 100% { transform: translateY(0px); }
-  50% { transform: translateY(-10px); }
-}
-.float { animation: float 4s ease-in-out infinite; }
-.float-delayed { animation: float 4s ease-in-out 1.5s infinite; }
-
-/* =============================================
-   COUNTER NUMBER STYLE
-   ============================================= */
-.counter-num {
-  font-variant-numeric: tabular-nums;
-  font-feature-settings: "tnum";
+a:hover {
+  color: var(--accent);
 }
 
-/* =============================================
-   PRICING GRADIENT BORDER
-   ============================================= */
-.pricing-popular {
-  background: linear-gradient(135deg, #1e1b4b, #0d1526);
-  border: 1px solid rgba(99, 102, 241, 0.5);
+/* Header */
+
+.mast {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: rgba(244, 239, 230, 0.94);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--line);
 }
 
-/* =============================================
-   INTEGRATION CARD HOVER
-   ============================================= */
-.integration-card:hover {
-  border-color: rgba(59, 130, 246, 0.3);
-  background: rgba(59, 130, 246, 0.04);
+.mast::before {
+  content: "";
+  display: block;
+  height: 4px;
+  background: var(--accent);
 }
 
-/* =============================================
-   SCROLLBAR
-   ============================================= */
-::-webkit-scrollbar { width: 5px; }
-::-webkit-scrollbar-track { background: #060b18; }
-::-webkit-scrollbar-thumb { background: #1d3160; border-radius: 999px; }
-::-webkit-scrollbar-thumb:hover { background: #3b82f6; }
+.mast-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem 1.5rem;
+  padding: 0.8rem 0;
+}
 
-/* =============================================
-   SECTION HEADING UNDERLINE ACCENT
-   ============================================= */
-.section-badge {
+.brand {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 12px;
-  border-radius: 999px;
-  background: rgba(59, 130, 246, 0.08);
-  border: 1px solid rgba(59, 130, 246, 0.2);
-  color: #60a5fa;
-  font-size: 12px;
+  gap: 0.55rem;
+  color: var(--ink);
+  font-size: 1.3rem;
+  letter-spacing: -0.02em;
+  text-decoration: none;
+}
+
+.brand img {
+  width: 2rem;
+  height: 2rem;
+}
+
+.mast-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 1.25rem;
+}
+
+.mast-nav a {
+  color: var(--ink);
   font-weight: 600;
-  letter-spacing: 0.05em;
+  text-decoration: none;
+}
+
+.mast-nav a:not(.action):hover {
+  color: var(--accent);
+}
+
+/* Buttons */
+
+.action,
+.stamp {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 3rem;
+  padding: 0.7rem 1.35rem;
+  background: var(--accent);
+  color: var(--paper);
+  border: 2px solid var(--accent);
+  border-radius: 4px;
+  font-family: var(--text);
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.2;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    transform 0.25s var(--ease-out),
+    box-shadow 0.25s var(--ease-out);
+}
+
+.action:not(:disabled):hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 22px -12px rgba(154, 52, 9, 0.7);
+}
+
+.action:active,
+.stamp:not(:disabled):active {
+  transform: translateY(0) scale(0.98);
+  transition-duration: 0.08s;
+}
+
+.action:hover,
+.stamp:hover,
+.action:focus-visible,
+.stamp:focus-visible {
+  background: var(--accent-deep);
+  border-color: var(--accent-deep);
+  color: var(--paper);
+}
+
+.action-sm {
+  min-height: 2.5rem;
+  padding: 0.45rem 1rem;
+  font-size: 1rem;
+}
+
+/* Header CTA: outline at rest, fills on hover */
+.mast-nav .action {
+  background: transparent;
+  color: var(--accent);
+}
+
+.mast-nav .action:hover,
+.mast-nav .action:focus-visible {
+  background: var(--accent-deep);
+  color: var(--paper);
+}
+
+.stamp {
+  width: 100%;
+  margin-top: 0.5rem;
+}
+
+.stamp:disabled {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--paper);
+  cursor: wait;
+}
+
+.text-link {
+  font-weight: 600;
+}
+
+.text-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+  cursor: pointer;
+}
+
+.text-button:hover {
+  color: var(--accent);
+}
+
+/* Hero */
+
+.hero {
+  position: relative;
+  overflow: hidden;
+  padding: 4rem 0 5rem;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+/* Faint column lines, like a racking plan */
+.hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(90deg, rgba(20, 17, 14, 0.04) 0 1px, transparent 1px 84px);
+}
+
+.hero .sheet {
+  position: relative;
+}
+
+.hero-grid {
+  display: grid;
+  gap: 2.5rem;
+  align-items: center;
+}
+
+.sub {
+  margin-top: 1.1rem;
+  max-width: 34rem;
+  color: var(--ink-soft);
+  font-size: 1.25rem;
+  line-height: 1.45;
+}
+
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.5rem;
+  margin-top: 1.75rem;
+}
+
+.figure-card {
+  margin: 0;
+  padding: 1.25rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: var(--shadow);
+}
+
+.figure-card figcaption {
+  margin-top: 0.75rem;
+  color: var(--ink-soft);
+  font-size: 0.95rem;
+}
+
+.aisle {
+  margin: 0;
+}
+
+.aisle-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.aisle-svg text {
+  fill: var(--ink);
+  font-family: var(--text);
+}
+
+.plan-paper {
+  fill: var(--paper);
+  stroke: var(--ink);
+  stroke-width: 1.5;
+}
+
+.plan-line {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1.5;
+}
+
+.plan-route {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.5;
+  stroke-linecap: square;
+}
+
+.plan-arrow {
+  fill: var(--accent);
+}
+
+.plan-pallet {
+  fill: var(--ink);
+  opacity: 0.2;
+}
+
+.zone-name {
+  font-family: "Exo 2", Arial, sans-serif;
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.cell-code {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* Process */
+
+.plan {
+  padding: 4.5rem 0 4rem;
+}
+
+.plan .steps {
+  margin-top: 2rem;
+}
+
+/* Route as a timeline: one rail across the four stops, a dot and a number on each */
+.steps {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 2.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.steps li {
+  position: relative;
+  padding-top: 2.25rem;
+  border-top: 2px solid var(--ink);
+  counter-increment: step;
+}
+
+.steps li::before {
+  content: counter(step, decimal-leading-zero);
+  display: block;
+  margin-bottom: 0.6rem;
+  color: var(--accent);
+  font-family: var(--display);
+  font-size: 0.9rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.steps li::after {
+  content: "";
+  position: absolute;
+  top: -7px;
+  left: 0;
+  width: 12px;
+  height: 12px;
+  background: var(--accent);
+  border-radius: 50%;
+  box-shadow: 0 0 0 4px var(--paper);
+}
+
+.steps h3 {
+  margin: 0 0 0.45rem;
+  font-family: var(--display);
+  font-size: 1.3rem;
+  font-weight: 600;
+}
+
+.steps p {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+.steps .nowrap {
+  white-space: nowrap;
+}
+
+@media (max-width: 52rem) {
+  .steps {
+    grid-template-columns: 1fr;
+    gap: 1.75rem;
+  }
+
+  .steps li {
+    padding: 0 0 0 1.75rem;
+    border-top: 0;
+    border-left: 2px solid var(--ink);
+  }
+
+  .steps li::before {
+    margin-bottom: 0.3rem;
+  }
+
+  .steps li::after {
+    top: 0.35rem;
+    left: -7px;
+  }
+}
+
+/* Facts */
+
+.facts {
+  padding: 4.5rem 0 5rem;
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.facts ol {
+  display: grid;
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.facts li {
+  padding: 1.5rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.num {
+  margin: 0 0 0.5rem;
+  color: var(--accent);
+  font-size: clamp(2.75rem, 5vw, 3.5rem);
+  font-weight: 700;
+  line-height: 0.9;
+  letter-spacing: -0.03em;
+}
+
+.facts li p:last-child {
+  color: var(--ink-soft);
+  font-size: 1rem;
+}
+
+.note {
+  margin-top: 1rem;
+  color: var(--ink-soft);
+  font-size: 0.95rem;
+}
+
+/* Lead form */
+
+.ticket {
+  padding: 3.5rem 0 4rem;
+  background: var(--band);
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  scroll-margin-top: 1rem;
+}
+
+.ticket-grid {
+  display: grid;
+  gap: 2rem;
+  align-items: start;
+}
+
+.lede {
+  color: var(--ink-soft);
+  font-size: 1.05rem;
+}
+
+.ticket-card {
+  padding: 1.5rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: var(--shadow);
+}
+
+.lead-form {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0 1rem;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-bottom: 0.9rem;
+}
+
+.field label {
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.field input {
+  width: 100%;
+  min-height: 2.85rem;
+  margin: 0;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--field-line);
+  border-radius: 4px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.field input::placeholder {
+  color: #7a7164;
+  opacity: 1;
+}
+
+.field input:hover {
+  border-color: var(--ink-soft);
+}
+
+.field input:focus-visible {
+  outline: none;
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px rgba(194, 65, 12, 0.35);
+}
+
+.field input[aria-invalid="true"] {
+  border-color: var(--accent-deep);
+}
+
+.form-error {
+  margin: 0 0 0.75rem;
+  padding: 0.6rem 0.8rem;
+  background: #fbe9e0;
+  border-left: 4px solid var(--accent-deep);
+  color: var(--accent-deep);
+  font-weight: 600;
+  font-size: 0.98rem;
+}
+
+.lead-form .form-error,
+.lead-form .stamp {
+  grid-column: 1 / -1;
+}
+
+.ticket-result h3 {
+  margin: 0 0 0.5rem;
+  font-family: var(--display);
+  font-size: 1.7rem;
+  font-weight: 600;
+  line-height: 1.15;
+}
+
+.ticket-result p {
+  margin-bottom: 0.9rem;
+  color: var(--ink-soft);
+}
+
+/* Footer */
+
+.colophon {
+  padding: 2rem 0 2.5rem;
+  border-top: 1px solid var(--line);
+}
+
+.colophon-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.75rem 1.5rem;
+  align-items: baseline;
+  color: var(--ink-soft);
+  font-size: 0.98rem;
+}
+
+.colophon a {
+  margin-right: 1.25rem;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.colophon a:last-child {
+  margin-right: 0;
+}
+
+/* Motion
+   Content is visible without JS. The .js class (set by <Motion />) enables the hidden
+   starting states, so a failed hydration never leaves the page blank. */
+
+.mast {
+  transition: box-shadow 0.3s var(--ease-out), background-color 0.3s ease;
+}
+
+.mast.scrolled {
+  background: rgba(244, 239, 230, 0.98);
+  box-shadow: 0 12px 24px -20px rgba(20, 17, 14, 0.6);
+}
+
+/* One-shot entrance as an animation, so it never delays hover transitions on the same element.
+   `backwards` fill applies the start state during the delay and releases the element afterwards. */
+.js [data-reveal]:not(.in) {
+  opacity: 0;
+}
+
+.js [data-reveal].in {
+  animation: reveal-in 0.9s var(--ease-out) backwards;
+  animation-delay: calc(var(--i, 0) * 110ms);
+}
+
+@keyframes reveal-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 22px, 0);
+  }
+}
+
+.plan-route {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset 1.8s var(--ease-in-out) 0.4s;
+}
+
+.plan-arrow {
+  transition: opacity 0.5s ease 2.1s;
+}
+
+.js .figure-card:not(.in) .plan-route {
+  stroke-dashoffset: 1;
+}
+
+.js .figure-card:not(.in) .plan-arrow {
+  opacity: 0;
+}
+
+.js .figure-card:not(.in) .plan-pallet,
+.js .figure-card:not(.in) .zone-name,
+.js .figure-card:not(.in) .cell-code {
+  opacity: 0;
+}
+
+/* Stock drops in after the route is drawn */
+.figure-card.in .plan-pallet {
+  animation: pallet-in 0.7s var(--ease-out) backwards;
+  animation-delay: calc(var(--n, 0) * 120ms + 1.1s);
+}
+
+.figure-card.in .zone-name,
+.figure-card.in .cell-code {
+  animation: label-in 0.8s var(--ease-out) 1.5s backwards;
+}
+
+/* Dashed flow along the pick route, then the highlight on cell A-14 */
+.plan-flow {
+  fill: none;
+  stroke: var(--paper);
+  stroke-width: 2.5;
+  stroke-dasharray: 2 12;
+  opacity: 0;
+}
+
+.figure-card.in .plan-flow {
+  animation:
+    flow-in 0.6s ease 2.2s both,
+    flow 1.4s linear 2.8s infinite;
+}
+
+.cell-glow {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  opacity: 0;
+}
+
+/* Comet trail behind the carrier. Dash window [c-0.16, c) with c = carrier progress, 7s loop */
+.plan-trail {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-dasharray: 0.16 1;
+  opacity: 0;
+}
+
+.figure-card.in .plan-trail {
+  animation: trail-run 7s linear 2.6s infinite;
+}
+
+@keyframes trail-run {
+  0% {
+    stroke-dashoffset: 0.16;
+    opacity: 0;
+  }
+  4% {
+    opacity: 0.9;
+  }
+  100% {
+    stroke-dashoffset: -0.84;
+    opacity: 0.9;
+  }
+}
+
+/* Label pops up over A-14 as the carrier passes (~34% of the loop) */
+.pick-label {
+  fill: var(--accent);
+  font-family: var(--text);
+  font-size: 17px;
+  font-weight: 700;
+  opacity: 0;
+}
+
+.figure-card.in .pick-label {
+  animation: pick-pop 7s linear 2.6s infinite;
+}
+
+@keyframes pick-pop {
+  0%,
+  26% {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  30%,
+  40% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  48%,
+  100% {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+}
+
+/* Cell A-14 lights up each time the carrier passes it (same 7s loop as the SMIL motion in aisle.tsx) */
+.figure-card.in .cell-glow {
+  animation: cell-pulse 7s linear 2.6s infinite;
+}
+
+/* Load carrier travels the pick route, loops */
+/* Position and opacity are driven by SMIL in aisle.tsx */
+.plan-carrier {
+  fill: var(--accent);
+}
+
+@keyframes pallet-in {
+  from {
+    opacity: 0;
+    transform: translateY(-14px);
+  }
+  to {
+    opacity: 0.2;
+    transform: none;
+  }
+}
+
+@keyframes label-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@keyframes flow-in {
+  to {
+    opacity: 0.55;
+  }
+}
+
+@keyframes flow {
+  to {
+    stroke-dashoffset: -14;
+  }
+}
+
+/* Carrier passes above cell A-14 at ~34% of the 7s loop (route length 316 of 928) */
+@keyframes cell-pulse {
+  0%,
+  28% {
+    opacity: 0;
+  }
+  34% {
+    opacity: 0.9;
+  }
+  42%,
+  100% {
+    opacity: 0;
+  }
+}
+
+.steps li {
+  transition:
+    border-color 0.3s ease,
+    transform 0.4s var(--ease-out),
+    box-shadow 0.4s var(--ease-out);
+}
+
+.steps li:hover {
+  transform: translateY(-3px);
+  border-color: var(--ink-soft);
+  box-shadow: 0 16px 28px -22px rgba(20, 17, 14, 0.6);
+}
+
+.facts li {
+  transition:
+    transform 0.4s var(--ease-out),
+    border-color 0.3s ease;
+}
+
+.facts li:hover {
+  transform: translateY(-2px);
+  border-color: var(--ink-soft);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+
+  .js [data-reveal]:not(.in),
+  .js .figure-card:not(.in) .plan-route,
+  .js .figure-card:not(.in) .plan-arrow {
+    opacity: 1;
+    transform: none;
+    stroke-dashoffset: 0;
+  }
+
+  /* The carrier and glow are looping cues; the static route and stock carry the meaning */
+  .plan-carrier,
+  .cell-glow,
+  .plan-trail,
+  .pick-label {
+    display: none;
+  }
+
+  .steps li:hover,
+  .facts li:hover,
+  .action:not(:disabled):hover {
+    transform: none;
+  }
+}
+
+/* Premium pass: dark hero and numbers band, section labels, hero proof points */
+
+.eyebrow {
+  margin: 0 0 1rem;
+  color: var(--accent);
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
   text-transform: uppercase;
 }
 
-/* =============================================
-   INNOVATION HEX / PILL
-   ============================================= */
-.innovation-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 18px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  transition: all 0.2s;
-  cursor: default;
-}
-.innovation-pill:hover {
-  background: rgba(59, 130, 246, 0.1);
-  border-color: rgba(59, 130, 246, 0.3);
-  transform: translateY(-2px);
+.hero .eyebrow {
+  color: var(--accent-glow);
 }
 
-/* =============================================
-   TYPEWRITER CURSOR
-   ============================================= */
-@keyframes tw-cursor-blink {
-  0%, 100% { opacity: 1; }
-  50%       { opacity: 0; }
-}
-.tw-cursor {
-  display: inline-block;
-  width: 2px;
-  height: 0.82em;
-  background: #60a5fa;
-  margin-left: 2px;
-  border-radius: 1px;
-  vertical-align: middle;
-  animation: tw-cursor-blink 0.75s step-end infinite;
+.hero h1 {
+  color: var(--ink);
 }
 
-/* =============================================
-   INFINITE MARQUEE (integrations + ticker)
-   ============================================= */
-@keyframes marquee-scroll {
-  from { transform: translateX(0); }
-  to   { transform: translateX(-50%); }
+.hero .sub {
+  color: var(--ink-soft);
 }
-.marquee-inner {
+
+.hero .text-link {
+  color: var(--ink);
+}
+
+.hero .text-link:hover {
+  color: var(--accent-glow);
+}
+
+.hero-points {
+  display: grid;
+  gap: 0.7rem;
+  margin: 2.5rem 0 0;
+  padding: 1.5rem 0 0;
+  list-style: none;
+  border-top: 1px solid rgba(20, 17, 14, 0.14);
+  color: var(--ink-soft);
+  font-size: 1rem;
+}
+
+.hero-points li {
   display: flex;
-  width: max-content;
-  animation: marquee-scroll 32s linear infinite;
-}
-.marquee-inner:hover { animation-play-state: paused; }
-
-@keyframes ticker-scroll {
-  from { transform: translateX(0); }
-  to   { transform: translateX(-50%); }
-}
-.ticker-inner {
-  display: flex;
-  width: max-content;
-  animation: ticker-scroll 38s linear infinite;
+  gap: 0.75rem;
+  align-items: baseline;
 }
 
-/* =============================================
-   SOCIAL PROOF TOAST
-   ============================================= */
-@keyframes toast-slide-in {
-  from { transform: translateX(calc(100% + 1.5rem)); opacity: 0; }
-  to   { transform: translateX(0); opacity: 1; }
-}
-@keyframes toast-slide-out {
-  from { transform: translateX(0); opacity: 1; }
-  to   { transform: translateX(calc(100% + 1.5rem)); opacity: 0; }
-}
-.toast-in  { animation: toast-slide-in  0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
-.toast-out { animation: toast-slide-out 0.38s ease-in forwards; }
-
-/* =============================================
-   ANIMATED GRADIENT BORDER (popular pricing)
-   ============================================= */
-@keyframes border-spin {
-  0%   { background-position: 0% 50%; }
-  50%  { background-position: 100% 50%; }
-  100% { background-position: 0% 50%; }
-}
-.grad-border-wrap {
-  padding: 1.5px;
-  border-radius: 18px;
-  background: linear-gradient(90deg, #3b82f6, #8b5cf6, #22d3ee, #6366f1, #3b82f6);
-  background-size: 300%;
-  animation: border-spin 3s linear infinite;
-  box-shadow: 0 0 40px rgba(99, 102, 241, 0.2), 0 20px 60px rgba(0,0,0,0.5);
-}
-.grad-border-inner {
-  background: linear-gradient(135deg, #111827, #0d1526);
-  border-radius: 17px;
-  height: 100%;
-}
-
-/* =============================================
-   PULSE RING (primary CTA button)
-   ============================================= */
-@keyframes btn-ring-pulse {
-  0%   { box-shadow: 0 0 0 0px rgba(59, 130, 246, 0.55); }
-  70%  { box-shadow: 0 0 0 14px rgba(59, 130, 246, 0); }
-  100% { box-shadow: 0 0 0 0px rgba(59, 130, 246, 0); }
-}
-.btn-pulse { animation: btn-ring-pulse 2.4s ease-out infinite; }
-
-/* =============================================
-   COUNTER GLOW
-   ============================================= */
-.counter-glow {
-  text-shadow: 0 0 24px rgba(96, 165, 250, 0.45), 0 0 60px rgba(96, 165, 250, 0.15);
-}
-
-/* =============================================
-   FEATURE CARD STAGGER REVEAL
-   ============================================= */
-.feature-card {
-  opacity: 0;
-  transform: translateY(22px) scale(0.98);
-  transition: opacity 0.55s ease, transform 0.55s ease, border-color 0.3s, box-shadow 0.3s;
-}
-.feature-card.fc-visible {
-  opacity: 1;
-  transform: translateY(0) scale(1);
-}
-.feature-card:nth-child(1) { transition-delay: 0ms; }
-.feature-card:nth-child(2) { transition-delay: 80ms; }
-.feature-card:nth-child(3) { transition-delay: 160ms; }
-.feature-card:nth-child(4) { transition-delay: 240ms; }
-.feature-card:nth-child(5) { transition-delay: 320ms; }
-.feature-card:nth-child(6) { transition-delay: 400ms; }
-
-/* =============================================
-   LIVE ACTIVITY DOT (hero badge extra polish)
-   ============================================= */
-@keyframes ripple-out {
-  0%   { transform: scale(1); opacity: 0.6; }
-  100% { transform: scale(3);  opacity: 0; }
-}
-.ripple-dot::after {
-  content: '';
-  position: absolute;
-  inset: 0;
+.hero-points li::before {
+  content: "";
+  flex: none;
+  width: 0.45rem;
+  height: 0.45rem;
+  background: var(--accent-glow);
   border-radius: 50%;
-  background: currentColor;
-  animation: ripple-out 1.8s ease-out infinite;
+  transform: translateY(-0.12em);
 }
 
-/* =============================================
-   SHIMMER SKELETON (loading state in dashboard)
-   ============================================= */
-@keyframes shimmer-bar {
-  0%   { background-position: -200% 0; }
-  100% { background-position:  200% 0; }
-}
-.shimmer-bar {
-  background: linear-gradient(90deg,
-    rgba(255,255,255,0.04) 0%,
-    rgba(255,255,255,0.10) 40%,
-    rgba(255,255,255,0.04) 100%
-  );
-  background-size: 200% auto;
-  animation: shimmer-bar 2s linear infinite;
+.hero .figure-card figcaption {
+  color: var(--ink-soft);
 }
 
-/* =============================================
-   NUMBER FLIP ANIMATION (stat counters)
-   ============================================= */
-@keyframes num-pop {
-  0%   { transform: scale(1); }
-  40%  { transform: scale(1.06); }
-  100% { transform: scale(1); }
+.hero .plan-flow {
+  stroke: var(--accent);
 }
-.num-pop { animation: num-pop 0.35s ease-out; }
+
+/* Numbers band on dark */
+
+.facts .eyebrow {
+  color: var(--accent-glow);
+}
+
+.facts h2 {
+  color: var(--paper);
+}
+
+.facts li {
+  background: rgba(244, 239, 230, 0.04);
+  border-color: rgba(244, 239, 230, 0.14);
+}
+
+.facts li:hover {
+  border-color: rgba(244, 239, 230, 0.4);
+}
+
+.facts .num {
+  color: var(--accent-glow);
+}
+
+.facts li p:last-child {
+  color: rgba(244, 239, 230, 0.72);
+}
+
+.facts .note {
+  color: rgba(244, 239, 230, 0.55);
+}
+
+/* Breakpoints */
+
+@media (min-width: 36rem) {
+  .lead-form {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .facts ol {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+@media (min-width: 52rem) {
+  .hero-grid {
+    grid-template-columns: 0.8fr 1.2fr;
+    gap: 3rem;
+  }
+
+  .ticket-grid {
+    grid-template-columns: 0.85fr 1.15fr;
+    gap: 3.5rem;
+  }
+
+  .steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2.25rem 2rem;
+  }
+}
+
+@media (min-width: 68rem) {
+  .steps {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 2.5rem;
+  }
+}

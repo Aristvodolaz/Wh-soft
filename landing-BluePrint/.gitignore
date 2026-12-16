@@ -21,6 +21,7 @@ dist/
 # ── Lead data (collected emails) ─────────────
 # Keep the /data directory but ignore the actual email file
 data/emails.json
+data/leads/
 
 # ── PM2 logs ─────────────────────────────────
 logs/

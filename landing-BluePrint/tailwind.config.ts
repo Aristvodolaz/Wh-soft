@@ -9,30 +9,13 @@ const config: Config = {
   theme: {
     extend: {
       fontFamily: {
-        display: ["Exo 2", "system-ui", "sans-serif"],
-        body: ["Manrope", "system-ui", "sans-serif"],
+        display: ["Exo 2", "Arial", "sans-serif"],
+        body: ["Manrope", "Arial", "sans-serif"],
       },
-      animation: {
-        float: "float 4s ease-in-out infinite",
-        "float-delayed": "float 4s ease-in-out 1.5s infinite",
-        "fade-in-up": "fadeInUp 0.7s ease-out forwards",
-        shimmer: "shimmer 2.5s linear infinite",
-        "spin-slow": "spin 8s linear infinite",
-        "pulse-slow": "pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite",
-      },
-      keyframes: {
-        float: {
-          "0%, 100%": { transform: "translateY(0px)" },
-          "50%": { transform: "translateY(-10px)" },
-        },
-        fadeInUp: {
-          from: { opacity: "0", transform: "translateY(28px)" },
-          to: { opacity: "1", transform: "translateY(0)" },
-        },
-        shimmer: {
-          "0%": { backgroundPosition: "-200% 0" },
-          "100%": { backgroundPosition: "200% 0" },
-        },
+      colors: {
+        paper: "#f4efe6",
+        ink: "#14110e",
+        accent: "#c2410c",
       },
     },
   },

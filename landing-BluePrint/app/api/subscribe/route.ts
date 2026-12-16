@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import fs from "fs";
 import path from "path";
+import { acceptLeadQueued, allowPost, createDurableLeadStore, csvCell } from "../../../lib/leads";
+import { validAdminCredentials } from "../../../lib/admin-auth";
 
 // ─── Storage path ────────────────────────────────────────────
 const DATA_DIR = path.join(process.cwd(), "data");
-const DATA_FILE = path.join(DATA_DIR, "emails.json");
+const LEADS_DIR = path.join(DATA_DIR, "leads");
 
 // ─── Types ───────────────────────────────────────────────────
 interface EmailEntry {
@@ -19,23 +20,17 @@ interface EmailEntry {
 }
 
 // ─── Helpers ─────────────────────────────────────────────────
-function ensureStorage(): void {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-  }
-  if (!fs.existsSync(DATA_FILE)) {
-    fs.writeFileSync(DATA_FILE, "[]", "utf-8");
-  }
-}
-
 function readEmails(): EmailEntry[] {
-  ensureStorage();
-  const raw = fs.readFileSync(DATA_FILE, "utf-8");
-  return JSON.parse(raw) as EmailEntry[];
-}
-
-function writeEmails(emails: EmailEntry[]): void {
-  fs.writeFileSync(DATA_FILE, JSON.stringify(emails, null, 2), "utf-8");
+  return durableStore.list().map((row, index) => ({
+    id: index + 1,
+    email: row.email,
+    name: row.name || undefined,
+    phone: row.phone || undefined,
+    company: row.company || undefined,
+    source: row.source,
+    date: row.date,
+    ip: "stored",
+  }));
 }
 
 function getClientIp(req: NextRequest): string {
@@ -47,59 +42,40 @@ function getClientIp(req: NextRequest): string {
 }
 
 // ─── POST /api/subscribe ─────────────────────────────────────
+const postHits = new Map<string, number[]>();
+const globalPostHits = new Map<string, number[]>();
+const adminHits = new Map<string, number[]>();
+const durableStore = createDurableLeadStore(LEADS_DIR);
+
 export async function POST(req: NextRequest) {
+  const origin = req.headers.get("origin");
+  if (origin && origin !== req.nextUrl.origin) {
+    return NextResponse.json({ error: "Invalid origin" }, { status: 403 });
+  }
+  if (!req.headers.get("content-type")?.toLowerCase().startsWith("application/json")) {
+    return NextResponse.json({ error: "JSON required" }, { status: 415 });
+  }
+  const ip = getClientIp(req);
+  const now = Date.now();
+  if (!allowPost("global", now, globalPostHits, 100) || !allowPost(ip, now, postHits)) {
+    return NextResponse.json({ error: "Too many requests" }, { status: 429 });
+  }
+  if (Number(req.headers.get("content-length")) > 8192) {
+    return NextResponse.json({ error: "Request too large" }, { status: 413 });
+  }
   try {
-    const body = await req.json();
-    const { email, name, phone, company, source = "cta" } = body;
-
-    // Validate
-    const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!email || !emailRe.test(email)) {
-      return NextResponse.json(
-        { error: "Некорректный email адрес" },
-        { status: 400 }
-      );
+    const raw = await req.text();
+    if (Buffer.byteLength(raw, "utf8") > 8192) {
+      return NextResponse.json({ error: "Request too large" }, { status: 413 });
     }
-
-    const emails = readEmails();
-
-    // Duplicate check
-    const exists = emails.find(
-      (e) => e.email.toLowerCase() === email.toLowerCase()
-    );
-    if (exists) {
-      return NextResponse.json(
-        { message: "Этот email уже зарегистрирован", duplicate: true },
-        { status: 200 }
-      );
+    const body = JSON.parse(raw);
+    const result = await acceptLeadQueued(durableStore, body);
+    if (result.status === 201) {
+      return NextResponse.json({ message: "Заявка принята!", saved: true }, { status: 201 });
     }
-
-    const entry: EmailEntry = {
-      id: Date.now(),
-      email: email.toLowerCase().trim(),
-      name: name?.trim() || undefined,
-      phone: phone?.trim() || undefined,
-      company: company?.trim() || undefined,
-      source,
-      date: new Date().toISOString(),
-      ip: getClientIp(req),
-    };
-
-    emails.push(entry);
-    writeEmails(emails);
-
-    console.log(`[subscribe] New lead: ${entry.email} (total: ${emails.length})`);
-
-    return NextResponse.json(
-      { message: "Заявка принята!", total: emails.length },
-      { status: 201 }
-    );
-  } catch (err) {
-    console.error("[subscribe] Error:", err);
-    return NextResponse.json(
-      { error: "Внутренняя ошибка сервера" },
-      { status: 500 }
-    );
+    return NextResponse.json(result.body, { status: result.status });
+  } catch {
+    return NextResponse.json({ error: "Invalid request" }, { status: 400 });
   }
 }
 
@@ -107,16 +83,19 @@ export async function POST(req: NextRequest) {
 // Usage: GET /api/subscribe  Header: Authorization: Bearer <ADMIN_TOKEN>
 export async function GET(req: NextRequest) {
   const adminToken = process.env.ADMIN_TOKEN;
+  const totpSecret = process.env.ADMIN_TOTP_SECRET;
 
-  if (!adminToken) {
+  if (!adminToken || !totpSecret) {
     return NextResponse.json(
-      { error: "ADMIN_TOKEN не настроен в .env" },
+      { error: "Admin authentication is not configured" },
       { status: 503 }
     );
   }
 
-  const auth = req.headers.get("authorization");
-  if (auth !== `Bearer ${adminToken}`) {
+  if (!allowPost("admin", Date.now(), adminHits)) {
+    return NextResponse.json({ error: "Too many requests" }, { status: 429 });
+  }
+  if (!validAdminCredentials(req.headers.get("authorization"), req.headers.get("x-admin-totp"), adminToken, totpSecret)) {
     return NextResponse.json({ error: "Доступ запрещён" }, { status: 401 });
   }
 
@@ -130,7 +109,7 @@ export async function GET(req: NextRequest) {
       const header = "id,email,name,phone,company,source,date,ip";
       const rows = emails.map(
         (e) =>
-          `${e.id},"${e.email}","${e.name || ""}","${e.phone || ""}","${e.company || ""}","${e.source}","${e.date}","${e.ip}"`
+          `${e.id},${csvCell(e.email)},${csvCell(e.name || "")},${csvCell(e.phone || "")},${csvCell(e.company || "")},${csvCell(e.source)},${csvCell(e.date)},${csvCell(e.ip)}`
       );
       const csv = [header, ...rows].join("\n");
 
@@ -139,6 +118,7 @@ export async function GET(req: NextRequest) {
         headers: {
           "Content-Type": "text/csv; charset=utf-8",
           "Content-Disposition": `attachment; filename="wms-leads-${new Date().toISOString().slice(0, 10)}.csv"`,
+          "Cache-Control": "no-store",
         },
       });
     }
@@ -146,7 +126,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       total: emails.length,
       emails,
-    });
+    }, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {
     console.error("[subscribe] Read error:", err);
     return NextResponse.json({ error: "Ошибка чтения данных" }, { status: 500 });

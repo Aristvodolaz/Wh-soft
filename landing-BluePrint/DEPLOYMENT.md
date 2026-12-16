@@ -292,17 +292,17 @@ pm2 deploy ecosystem.config.js production --commit abc1234
 ### JSON через API
 ```bash
 # На сервере
-curl -H "Authorization: Bearer YOUR_ADMIN_TOKEN" \
+curl -H "Authorization: Bearer YOUR_ADMIN_TOKEN" -H "X-Admin-TOTP: CURRENT_6_DIGIT_CODE" \
   http://localhost:3000/api/subscribe
 
 # Через домен
-curl -H "Authorization: Bearer YOUR_ADMIN_TOKEN" \
+curl -H "Authorization: Bearer YOUR_ADMIN_TOKEN" -H "X-Admin-TOTP: CURRENT_6_DIGIT_CODE" \
   https://sklad-soft.ru/api/subscribe
 ```
 
 ### Экспорт в CSV
 ```bash
-curl -H "Authorization: Bearer YOUR_ADMIN_TOKEN" \
+curl -H "Authorization: Bearer YOUR_ADMIN_TOKEN" -H "X-Admin-TOTP: CURRENT_6_DIGIT_CODE" \
   "https://sklad-soft.ru/api/subscribe?format=csv" \
   -o leads-$(date +%Y-%m-%d).csv
 ```
@@ -375,6 +375,7 @@ pm2 set pm2-logrotate:compress true
 |---|---|
 | `PORT` | Порт Next.js (по умолч. 3000) |
 | `ADMIN_TOKEN` | Токен для API `/api/subscribe` |
+| `ADMIN_TOTP_SECRET` | Base32 TOTP-секрет для второго фактора выгрузки заявок |
 | `NODE_ENV` | `production` |
 
 ---
@@ -382,6 +383,7 @@ pm2 set pm2-logrotate:compress true
 ## Чеклист перед запуском
 
 - [ ] `ADMIN_TOKEN` задан и не равен `change_me_...`
+- [ ] `ADMIN_TOTP_SECRET` задан, не хранится в Git и подключён к приложению-аутентификатору
 - [ ] `npm run build` проходит без ошибок
 - [ ] `pm2 status` показывает `online`
 - [ ] Nginx проксирует на `localhost:3000`

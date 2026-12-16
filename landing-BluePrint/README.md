@@ -113,14 +113,14 @@ sklad-soft-landing/
 
 Просмотр и экспорт собранных лидов.
 
-**Headers:** `Authorization: Bearer <ADMIN_TOKEN>`
+**Headers:** `Authorization: Bearer <ADMIN_TOKEN>` и `X-Admin-TOTP: <одноразовый код>`.
 
 ```bash
 # Просмотр JSON
-curl -H "Authorization: Bearer your_token" https://yourdomain.ru/api/subscribe
+curl -H "Authorization: Bearer your_token" -H "X-Admin-TOTP: 123456" https://yourdomain.ru/api/subscribe
 
 # Экспорт CSV
-curl -H "Authorization: Bearer your_token" \
+curl -H "Authorization: Bearer your_token" -H "X-Admin-TOTP: 123456" \
   "https://yourdomain.ru/api/subscribe?format=csv" \
   -o leads.csv
 ```
@@ -137,6 +137,7 @@ id,email,name,phone,company,source,date,ip
 | Переменная | Обязательна | Описание |
 |---|---|---|
 | `ADMIN_TOKEN` | **Да** | Токен для доступа к GET /api/subscribe |
+| `ADMIN_TOTP_SECRET` | **Да** | Независимый Base32 TOTP-секрет, минимум 20 байт после декодирования |
 | `PORT` | Нет | Порт сервера (по умолчанию 3000) |
 
 Создать `.env.local`:
