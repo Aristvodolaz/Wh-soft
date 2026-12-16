@@ -11,51 +11,55 @@ import { BarcodeScanner } from '@/shared/ui/barcode-scanner'
 import Link from 'next/link'
 import { ArrowLeft, Package, CheckCircle } from 'lucide-react'
 import { OrderStatus, ORDER_STATUS_LABELS } from '@/entities/order/types'
+import { ordersApi } from '@/features/orders/api/orders-api'
+import { PickProgress } from './pick-progress'
 import toast from 'react-hot-toast'
 import { cn } from '@/shared/lib/cn'
 
 export default function PickingPage({ params }: { params: { id: string } }) {
   const { id } = params
-  const { data: order, isLoading } = useOrder(id)
+  const { data: order, isLoading, refetch } = useOrder(id)
   const transitions = useOrderTransition()
-  const [picked, setPicked] = useState<Set<string>>(new Set())
+  const [scanError, setScanError] = useState<string | null>(null)
 
   if (isLoading) return <FullPageSpinner />
   if (!order) return <div className="p-6"><EmptyState title="Заказ не найден" /></div>
 
-  const allPicked = order.items.length > 0 && picked.size === order.items.length
+  const items = order.items ?? []
+  const pickedCount = items.reduce((sum, item) => sum + (item.pickedQuantity ?? 0), 0)
+  const totalCount = items.reduce((sum, item) => sum + item.requestedQuantity, 0)
+  const allPicked = totalCount > 0 && pickedCount >= totalCount
 
-  const togglePick = (itemId: string) => {
-    setPicked((prev) => {
-      const next = new Set(prev)
-      if (next.has(itemId)) next.delete(itemId)
-      else next.add(itemId)
-      return next
-    })
-  }
-
-  const onScan = (barcode: string) => {
-    const item = order.items.find(
-      (i) => i.product?.sku === barcode
-    )
+  const onScan = async (barcode: string) => {
+    const code = barcode.trim()
+    const item = items.find((line) => line.product?.sku === code || line.product?.barcode === code)
     if (!item) {
-      toast.error(`Товар не найден в заказе: ${barcode}`)
+      const message = `Товар не найден в заказе: ${barcode}`
+      setScanError(message)
+      toast.error(message)
       return
     }
-    if (picked.has(item.id)) {
-      toast(`Уже отсканировано: ${item.product?.name}`, { icon: '✓' })
-      return
+    try {
+      await ordersApi.pick(order.id, {
+        commandId: crypto.randomUUID(),
+        barcode: code,
+        quantity: 1,
+        orderItemId: item.id,
+      })
+      setScanError(null)
+      await refetch()
+      toast.success(`Собрано: ${item.product?.name ?? code}`)
+    } catch {
+      const message = `Ошибка сканирования: ${barcode}`
+      setScanError(message)
+      toast.error(message)
     }
-    setPicked((prev) => new Set([...prev, item.id]))
-    toast.success(`Собрано: ${item.product?.name}`)
   }
 
   const onMarkPicked = () => {
     transitions.markPicked.mutate(order.id)
   }
 
-  const pickedCount = picked.size
-  const totalCount = order.items.length
   const progress = totalCount > 0 ? Math.round((pickedCount / totalCount) * 100) : 0
 
   return (
@@ -84,11 +88,8 @@ export default function PickingPage({ params }: { params: { id: string } }) {
 
       {/* Progress */}
       <Card className="p-4">
-        <div className="flex items-center justify-between mb-2">
-          <span className="text-sm font-medium text-neutral-700">Прогресс сборки</span>
-          <span className="text-sm font-bold text-neutral-900">{pickedCount} / {totalCount}</span>
-        </div>
-        <div className="h-2 bg-neutral-100 rounded-full overflow-hidden">
+        <PickProgress picked={pickedCount} total={totalCount} />
+        <div className="h-2 bg-neutral-100 rounded-full overflow-hidden mt-2">
           <div
             className={cn(
               'h-full rounded-full transition-all duration-300',
@@ -105,23 +106,22 @@ export default function PickingPage({ params }: { params: { id: string } }) {
         onScan={onScan}
       />
 
+      {scanError && <p className="text-sm text-danger-700">{scanError}</p>}
+
       {/* Items checklist */}
-      {order.items.length === 0 ? (
+      {items.length === 0 ? (
         <EmptyState title="Нет позиций" description="В заказе нет товаров для сборки" />
       ) : (
         <div className="space-y-2">
-          {order.items.map((item) => {
-            const isPicked = picked.has(item.id)
+          {items.map((item) => {
+            const pickedNow = item.pickedQuantity ?? 0
+            const isPicked = pickedNow >= item.requestedQuantity
             return (
-              <button
+              <div
                 key={item.id}
-                type="button"
-                onClick={() => togglePick(item.id)}
                 className={cn(
-                  'w-full flex items-center gap-4 p-4 rounded-lg border-2 text-left transition-all',
-                  isPicked
-                    ? 'border-success-500 bg-success-50'
-                    : 'border-neutral-200 bg-white hover:border-neutral-300'
+                  'w-full flex items-center gap-4 p-4 rounded-lg border-2 text-left',
+                  isPicked ? 'border-success-500 bg-success-50' : 'border-neutral-200 bg-white'
                 )}
               >
                 <div
@@ -152,11 +152,11 @@ export default function PickingPage({ params }: { params: { id: string } }) {
                 </div>
                 <div className="shrink-0 text-right">
                   <div className="text-lg font-bold text-neutral-900">
-                    {item.requestedQuantity}
+                    {pickedNow}/{item.requestedQuantity}
                   </div>
                   <div className="text-xs text-neutral-400">{item.product?.unit ?? 'шт'}</div>
                 </div>
-              </button>
+              </div>
             )
           })}
         </div>

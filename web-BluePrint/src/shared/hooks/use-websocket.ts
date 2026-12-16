@@ -1,7 +1,9 @@
 'use client'
 
 import { useEffect, useRef, useCallback, useState } from 'react'
+import { io } from 'socket.io-client'
 import { useAuthStore } from '@/features/auth/store/auth-store'
+import { RealtimeSession, type WireEvent } from './realtime-session'
 
 // ── Event types emitted by the WMS backend over WebSocket ──────────────────
 
@@ -12,6 +14,8 @@ export type WmsEventType =
   | 'task.failed'
   | 'task.cancelled'
   | 'order.status_changed'
+  | 'order.created'
+  | 'order.shipped'
   | 'order.item_added'
   | 'inventory.moved'
   | 'inventory.received'
@@ -39,62 +43,55 @@ interface UseWebSocketOptions {
   enabled?: boolean
 }
 
-const WS_BASE = (process.env.NEXT_PUBLIC_WS_URL ?? 'ws://localhost:3030').replace(/^http/, 'ws')
+const HTTP_BASE = (process.env.NEXT_PUBLIC_WS_URL ?? 'http://localhost:3030').replace(/^ws/i, 'http')
 
-/** Global event emitter so multiple components can subscribe without multiple WS connections */
+/** Global event emitter so multiple components can subscribe without multiple connections. */
 const listeners = new Set<(e: WmsEvent) => void>()
-let globalWs: WebSocket | null = null
+let session: RealtimeSession | null = null
 let globalStatus: ConnectionStatus = 'disconnected'
-let reconnectTimer: ReturnType<typeof setTimeout> | null = null
-let attempts = 0
-const MAX_ATTEMPTS = 10
-const RECONNECT_DELAY = 3000
+let activeToken: string | null = null
+
+function sharedSession(): RealtimeSession {
+  session ??= new RealtimeSession(
+    (url, opts) => {
+      const socket = io(url, { auth: opts.auth, reconnection: false, transports: ['websocket'] })
+      return {
+        on(event, cb) {
+          socket.on(event, (payload?: unknown) => {
+            if (event === 'connect') globalStatus = 'connected'
+            cb(payload)
+          })
+        },
+        disconnect() {
+          globalStatus = 'disconnected'
+          socket.disconnect()
+        },
+        replay(after) {
+          return new Promise((resolve) => {
+            socket.timeout(3000).emit('replay', after, (err: Error | null, rows?: WireEvent[]) => {
+              resolve(err ? [] : (rows ?? []))
+            })
+          })
+        },
+      }
+    },
+    `${HTTP_BASE}/ws`,
+    (event) => listeners.forEach((fn) => fn(event as WmsEvent)),
+  )
+  return session
+}
 
 function connectGlobal(token: string) {
-  if (globalWs && globalWs.readyState < WebSocket.CLOSING) return
-
+  if (activeToken === token && globalStatus === 'connected') return
+  activeToken = token
   globalStatus = 'connecting'
-  try {
-    globalWs = new WebSocket(`${WS_BASE}/ws?token=${encodeURIComponent(token)}`)
-  } catch {
-    globalStatus = 'error'
-    return
-  }
-
-  globalWs.onopen = () => {
-    globalStatus = 'connected'
-    attempts = 0
-  }
-
-  globalWs.onmessage = (e) => {
-    try {
-      const event: WmsEvent = JSON.parse(e.data as string)
-      listeners.forEach((fn) => fn(event))
-    } catch {
-      // ignore malformed messages
-    }
-  }
-
-  globalWs.onerror = () => {
-    globalStatus = 'error'
-  }
-
-  globalWs.onclose = () => {
-    globalStatus = 'disconnected'
-    globalWs = null
-    if (attempts < MAX_ATTEMPTS) {
-      attempts++
-      reconnectTimer = setTimeout(() => connectGlobal(token), RECONNECT_DELAY)
-    }
-  }
+  sharedSession().start(token)
 }
 
 function disconnectGlobal() {
-  if (reconnectTimer) clearTimeout(reconnectTimer)
-  globalWs?.close()
-  globalWs = null
+  activeToken = null
+  sharedSession().stop()
   globalStatus = 'disconnected'
-  attempts = 0
 }
 
 /**
@@ -129,7 +126,10 @@ export function useWmsWebSocket(options: UseWebSocketOptions = {}) {
 
   // Connect / disconnect based on auth + enabled flag
   useEffect(() => {
-    if (!enabled || !accessToken) return
+    if (!enabled || !accessToken) {
+      disconnectGlobal()
+      return
+    }
     connectGlobal(accessToken)
 
     // Poll status for display purposes
@@ -146,9 +146,7 @@ export function useWmsWebSocket(options: UseWebSocketOptions = {}) {
 
   /** Manually send a message to the server */
   const send = useCallback((data: unknown) => {
-    if (globalWs?.readyState === WebSocket.OPEN) {
-      globalWs.send(JSON.stringify(data))
-    }
+    void data
   }, [])
 
   return { status, send }

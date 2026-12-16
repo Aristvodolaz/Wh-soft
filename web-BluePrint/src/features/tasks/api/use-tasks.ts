@@ -40,13 +40,15 @@ export function useTasks(params?: {
   return useQuery({
     queryKey: taskKeys.list(params),
     queryFn: () => tasksApi.list(params),
+    select: (page) => page.items,
   })
 }
 
 export function useMyTasks() {
   return useQuery({
     queryKey: taskKeys.my,
-    queryFn: tasksApi.myTasks,
+    queryFn: () => tasksApi.myTasks(),
+    select: (page) => page.items,
   })
 }
 
@@ -54,6 +56,7 @@ export function useOverdueTasks(warehouseId?: string) {
   return useQuery({
     queryKey: taskKeys.overdue(warehouseId),
     queryFn: () => tasksApi.overdue(warehouseId),
+    select: (page) => page.items,
   })
 }
 

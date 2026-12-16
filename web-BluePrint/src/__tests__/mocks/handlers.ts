@@ -86,7 +86,7 @@ export const handlers = [
 
   // Warehouses
   http.get(`${BASE}/warehouses`, () =>
-    HttpResponse.json([mockWarehouse]),
+    HttpResponse.json({ items: [mockWarehouse], nextCursor: null }),
   ),
   http.get(`${BASE}/warehouses/:id`, () =>
     HttpResponse.json(mockWarehouse),
@@ -103,10 +103,25 @@ export const handlers = [
 
   // Tasks
   http.get(`${BASE}/tasks`, () =>
-    HttpResponse.json([mockTask]),
+    HttpResponse.json({ items: [mockTask], nextCursor: null }),
   ),
   http.get(`${BASE}/tasks/my`, () =>
-    HttpResponse.json([mockTask]),
+    HttpResponse.json({ items: [mockTask], nextCursor: null }),
+  ),
+  http.get(`${BASE}/orders`, () =>
+    HttpResponse.json({ items: [], nextCursor: null }),
+  ),
+  http.get(`${BASE}/users`, () =>
+    HttpResponse.json({ items: [], nextCursor: null }),
+  ),
+  http.get(`${BASE}/inventory/products`, () =>
+    HttpResponse.json({ items: [], nextCursor: null }),
+  ),
+  http.get(`${BASE}/inventory`, () =>
+    HttpResponse.json({ items: [], nextCursor: null }),
+  ),
+  http.get(`${BASE}/inventory/movements`, () =>
+    HttpResponse.json({ items: [], nextCursor: null }),
   ),
 
   // Analytics

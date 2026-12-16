@@ -23,7 +23,8 @@ export const warehouseKeys = {
 export function useWarehouses() {
   return useQuery({
     queryKey: warehouseKeys.all,
-    queryFn: warehouseApi.list,
+    queryFn: () => warehouseApi.list(),
+    select: (page) => page.items,
   })
 }
 

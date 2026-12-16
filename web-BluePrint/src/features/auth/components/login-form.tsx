@@ -35,14 +35,7 @@ export function LoginForm() {
   const { mutate: login, isPending } = useMutation({
     mutationFn: authApi.login,
     onSuccess: (data) => {
-      console.log('✅ Login response received:', {
-        hasAccessToken: !!data.accessToken,
-        hasRefreshToken: !!data.refreshToken,
-        accessTokenPreview: data.accessToken?.substring(0, 20) + '...',
-        role: data.role,
-      })
       setTokens(data.accessToken, data.refreshToken)
-      console.log('✅ Tokens saved to store, redirecting to /dashboard')
       toast.success('Добро пожаловать!')
       router.push('/dashboard')
     },

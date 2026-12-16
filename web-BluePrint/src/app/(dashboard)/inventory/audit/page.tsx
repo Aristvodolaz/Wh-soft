@@ -1,7 +1,8 @@
 'use client'
 
-import { useState, useMemo } from 'react'
-import { useInventory, useMoveInventory } from '@/features/inventory/api/use-inventory'
+import { useState, useMemo, useEffect } from 'react'
+import { useInventory } from '@/features/inventory/api/use-inventory'
+import { inventoryApi } from '@/features/inventory/api/inventory-api'
 import { useWarehouses } from '@/features/warehouses/api/use-warehouses'
 import { useAuthStore } from '@/features/auth/store/auth-store'
 import { MovementHistory } from '@/widgets/inventory/movement-history'
@@ -11,7 +12,6 @@ import { Badge } from '@/shared/ui/badge'
 import { Card } from '@/shared/ui/card'
 import { TableSkeleton } from '@/shared/ui/skeleton'
 import { EmptyState } from '@/shared/ui/empty-state'
-import { MovementType } from '@/entities/inventory/types'
 import type { InventoryItem } from '@/entities/inventory/types'
 import { ClipboardCheck, AlertTriangle, CheckCircle2, RefreshCw } from 'lucide-react'
 import toast from 'react-hot-toast'
@@ -22,15 +22,31 @@ interface AuditRow {
   adjusted: boolean
 }
 
+/** Reads the API error body. A version conflict stays a visible row error. */
+function adjustmentFailureText(error: unknown): string {
+  const data = (error as { response?: { data?: { message?: unknown } } }).response?.data
+  const raw = data?.message
+  if (Array.isArray(raw)) {
+    const text = raw.map(String).filter((part) => part.trim().length > 0).join('; ')
+    if (text) return text
+  }
+  if (typeof raw === 'string' && raw.trim()) return raw
+  return 'Ошибка корректировки'
+}
+
 export default function InventoryAuditPage() {
   const { data: warehouses } = useWarehouses()
   const { selectedWarehouseId, setWarehouse } = useAuthStore()
   const { data: items, isLoading, refetch } = useInventory(selectedWarehouseId ?? '')
-  const moveInventory = useMoveInventory()
 
-  // Local audit state: map itemId → row
   const [auditMap, setAuditMap] = useState<Record<string, AuditRow>>({})
   const [submitting, setSubmitting] = useState(false)
+  const [rowErrors, setRowErrors] = useState<Record<string, string>>({})
+
+  useEffect(() => {
+    setAuditMap({})
+    setRowErrors({})
+  }, [selectedWarehouseId])
 
   // Build current audit rows by merging server data with local counts
   const rows = useMemo<AuditRow[]>(() => {
@@ -67,45 +83,52 @@ export default function InventoryAuditPage() {
     }
 
     setSubmitting(true)
+    const errors: Record<string, string> = {}
     let successCount = 0
-    let errorCount = 0
 
     for (const row of toAdjust) {
-      const delta = Number(row.physicalCount) - row.item.quantity
-      if (delta === 0) continue
+      const actualQuantity = Number(row.physicalCount)
+      if (actualQuantity === row.item.quantity) continue
       try {
-        await moveInventory.mutateAsync({
+        await inventoryApi.adjust({
           inventoryItemId: row.item.id,
           warehouseId: selectedWarehouseId,
-          fromCellId: row.item.cellId,
-          toCellId: row.item.cellId,
-          type: MovementType.ADJUSTMENT,
-          quantity: Math.abs(delta),
-          notes: `Инвентаризация: ${row.item.quantity} → ${row.physicalCount}`,
+          expectedQuantity: row.item.quantity,
+          actualQuantity,
+          reason: `Инвентаризация: ${row.item.quantity} → ${actualQuantity}`,
         })
-        // Mark as adjusted
         setAuditMap((prev) => ({
           ...prev,
-          [row.item.id]: { ...prev[row.item.id], adjusted: true },
+          [row.item.id]: { ...prev[row.item.id], item: row.item, physicalCount: row.physicalCount, adjusted: true },
         }))
         successCount++
-      } catch {
-        errorCount++
+      } catch (error) {
+        errors[row.item.id] = adjustmentFailureText(error)
+        setAuditMap((prev) => ({
+          ...prev,
+          [row.item.id]: {
+            item: prev[row.item.id]?.item ?? row.item,
+            physicalCount: prev[row.item.id]?.physicalCount ?? row.physicalCount,
+            adjusted: false,
+          },
+        }))
       }
     }
 
     setSubmitting(false)
+    setRowErrors(errors)
 
-    if (errorCount === 0) {
+    if (Object.keys(errors).length === 0) {
       toast.success(`Скорректировано позиций: ${successCount}`)
     } else {
-      toast.error(`Ошибок: ${errorCount}, успешно: ${successCount}`)
+      toast.error(`Ошибок: ${Object.keys(errors).length}, успешно: ${successCount}`)
     }
     refetch()
   }
 
   const resetAudit = () => {
     setAuditMap({})
+    setRowErrors({})
     toast('Данные инвентаризации сброшены', { icon: '🔄' })
   }
 
@@ -146,6 +169,14 @@ export default function InventoryAuditPage() {
           )}
         </div>
       </div>
+
+      {Object.keys(rowErrors).length > 0 && (
+        <div className="rounded-lg border border-danger-200 bg-danger-50 p-3 text-sm text-danger-700">
+          {Object.entries(rowErrors).map(([itemId, error]) => (
+            <p key={itemId}>{error}</p>
+          ))}
+        </div>
+      )}
 
       {/* Summary cards */}
       <div className="grid grid-cols-3 gap-4">
@@ -230,10 +261,15 @@ export default function InventoryAuditPage() {
                         <p className="text-xs text-neutral-400 font-mono">
                           {row.item.product?.sku ?? ''}
                         </p>
+                        {rowErrors[row.item.id] && (
+                          <p role="alert" className="text-xs text-danger-700 mt-1">
+                            {rowErrors[row.item.id]}
+                          </p>
+                        )}
                       </td>
                       <td className="px-4 py-2.5">
                         <span className="font-mono text-xs bg-neutral-100 px-1.5 py-0.5 rounded">
-                          {row.item.cellId ?? '—'}
+                          {row.item.cell?.code ?? row.item.cellId ?? '—'}
                         </span>
                       </td>
                       <td className="px-4 py-2.5 text-right font-medium text-neutral-700">

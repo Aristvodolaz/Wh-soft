@@ -8,6 +8,7 @@ export const userKeys = {
 export function useUsers() {
   return useQuery({
     queryKey: userKeys.all,
-    queryFn: usersApi.list,
+    queryFn: () => usersApi.list(),
+    select: (page) => page.items,
   })
 }

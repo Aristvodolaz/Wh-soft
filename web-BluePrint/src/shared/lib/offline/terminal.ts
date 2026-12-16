@@ -41,6 +41,8 @@ export class OfflineTerminal {
     payload: Record<string, unknown>,
   ): Promise<OutboxEntry> {
     const seq = ((await tx.get<number>('meta', 'seq')) ?? 0) + 1
+    // One store, one sequence. Tabs share this database, so the transaction keeps seq unique.
+    // Another device has its own sequence. The server keeps each device's seq order.
     await tx.put('meta', 'seq', seq)
     const entry: OutboxEntry = {
       opId: this.newId(),
@@ -123,6 +125,21 @@ export class OfflineTerminal {
   }): Promise<OutboxEntry> {
     if (!Number.isInteger(args.quantity) || args.quantity < 1) throw new Error('quantity must be a positive integer')
     return this.store.transaction(['outbox', 'meta'], (tx) => this.enqueue(tx, 'INVENTORY_MOVE', { ...args }))
+  }
+
+  /** Rows waiting, in flight, or refused. Rejected rows stay until the operator retries them. */
+  async queue(): Promise<OutboxEntry[]> {
+    const all = await this.store.transaction(['outbox'], (tx) => tx.getAll<OutboxEntry>('outbox'))
+    return all.sort((a, b) => a.seq - b.seq)
+  }
+
+  /** Operator decision. The same opId is sent again; the server still will not apply it twice. */
+  retryRejected(opId: string): Promise<void> {
+    return this.store.transaction(['outbox'], async (tx) => {
+      const row = await tx.get<OutboxEntry>('outbox', opId)
+      if (!row || row.status !== 'REJECTED') return
+      await tx.put('outbox', opId, { ...row, status: 'PENDING', nextAttemptAt: 0, lastError: undefined })
+    })
   }
 
   /** Rows the server refused — shown to the supervisor, never retried automatically. */

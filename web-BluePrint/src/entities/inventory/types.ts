@@ -8,11 +8,14 @@ export enum ProductUnit {
 }
 
 export enum MovementType {
+  INBOUND = 'INBOUND',
+  OUTBOUND = 'OUTBOUND',
   TRANSFER = 'TRANSFER',
-  RECEIVE = 'RECEIVE',
-  DISPATCH = 'DISPATCH',
   ADJUSTMENT = 'ADJUSTMENT',
   RETURN = 'RETURN',
+  DAMAGED = 'DAMAGED',
+  RECEIVE = 'RECEIVE',
+  DISPATCH = 'DISPATCH',
   WRITE_OFF = 'WRITE_OFF',
 }
 
@@ -74,6 +77,7 @@ export interface InventoryItem {
   updatedAt: string
   // Populated relations
   product?: Product
+  cell?: { id: string; code: string }
 }
 
 // --- Scan Result ---

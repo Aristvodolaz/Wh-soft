@@ -2,6 +2,16 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import type { UserPayload, Role } from '@/entities/auth/types'
 import { storage } from '@/shared/lib/storage'
+import { runOfflineLogout } from '@/shared/lib/offline/offline-logout'
+import { useEmployeeStore } from '@/features/employees/store/employee-store'
+
+type QueryCache = { clear: () => void }
+let queryCache: QueryCache | null = null
+
+/** Providers register the React Query client so logout can drop user data. */
+export function registerAuthQueryClient(client: QueryCache): void {
+  queryCache = client
+}
 
 interface AuthState {
   accessToken: string | null
@@ -47,22 +57,10 @@ export const useAuthStore = create<AuthStore>()(
 
       // Actions
       setTokens: (accessToken, refreshToken) => {
-        console.log('🔐 setTokens called:', {
-          accessTokenLength: accessToken?.length,
-          refreshTokenLength: refreshToken?.length,
-          accessTokenPreview: accessToken?.substring(0, 30) + '...',
-        })
         storage.setAccessToken(accessToken)
         storage.setRefreshToken(refreshToken)
         const user = decodeJwt(accessToken)
-        console.log('🔐 JWT decoded:', {
-          user,
-          isValid: !!user,
-          exp: user?.exp,
-          expiresAt: user?.exp ? new Date(user.exp * 1000).toISOString() : 'N/A',
-        })
         set({ accessToken, refreshToken, user })
-        console.log('🔐 Tokens saved to Zustand store')
       },
 
       setUser: (user) => set({ user }),
@@ -70,34 +68,19 @@ export const useAuthStore = create<AuthStore>()(
       setWarehouse: (warehouseId) => set({ selectedWarehouseId: warehouseId }),
 
       logout: () => {
+        runOfflineLogout()
         storage.clearTokens()
+        useEmployeeStore.getState().clearEmployees()
+        queryCache?.clear()
         set({ accessToken: null, refreshToken: null, user: null, selectedWarehouseId: null })
       },
 
       isAuthenticated: () => {
         const { accessToken } = get()
-        console.log('🔍 isAuthenticated check:', {
-          hasAccessToken: !!accessToken,
-          accessTokenPreview: accessToken?.substring(0, 30) + '...',
-        })
-        if (!accessToken) {
-          console.log('❌ No access token in store')
-          return false
-        }
+        if (!accessToken) return false
         const user = decodeJwt(accessToken)
-        if (!user) {
-          console.log('❌ Failed to decode JWT')
-          return false
-        }
-        const isExpired = user.exp * 1000 <= Date.now()
-        console.log('🔍 Token validation:', {
-          exp: user.exp,
-          expiresAt: new Date(user.exp * 1000).toISOString(),
-          now: new Date().toISOString(),
-          isExpired,
-        })
-        // Check not expired
-        return !isExpired
+        if (!user?.exp) return false
+        return user.exp * 1000 > Date.now()
       },
 
       hasRole: (role) => {

@@ -1,6 +1,8 @@
 'use client'
 
 import { useMyTasks, useTaskTransition } from '@/features/tasks/api/use-tasks'
+import { useOnline } from '@/shared/hooks/use-online'
+import { OfflineDesk } from '@/widgets/offline/offline-desk'
 import { Card } from '@/shared/ui/card'
 import { Badge } from '@/shared/ui/badge'
 import { Button } from '@/shared/ui/button'
@@ -29,6 +31,7 @@ const PRIORITY_COLORS: Record<TaskPriority, string> = {
 }
 
 export default function MyTasksPage() {
+  const online = useOnline()
   const { data: tasks, isLoading } = useMyTasks()
   const transitions = useTaskTransition()
 
@@ -46,14 +49,16 @@ export default function MyTasksPage() {
         </p>
       </div>
 
-      {isLoading ? (
+      <OfflineDesk offline={!online} />
+
+      {online && isLoading ? (
         <Card><TableSkeleton rows={5} cols={4} /></Card>
-      ) : !tasks?.length ? (
+      ) : online && !tasks?.length ? (
         <EmptyState
           title="Нет задач"
           description="У вас пока нет назначенных задач"
         />
-      ) : (
+      ) : online ? (
         <div className="space-y-3">
           {(tasks as Task[]).map((task) => (
             <Card key={task.id} className="p-4">
@@ -111,7 +116,7 @@ export default function MyTasksPage() {
             </Card>
           ))}
         </div>
-      )}
+      ) : null}
     </div>
   )
 }

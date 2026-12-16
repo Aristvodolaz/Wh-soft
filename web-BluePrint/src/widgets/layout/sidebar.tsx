@@ -69,13 +69,14 @@ export function Sidebar() {
     { href: '/tasks/my',           label: 'Мои задачи',      icon: <UserCheck className="h-5 w-5" />,       permKey: 'myTasks' as NavKey },
     { href: '/employees',          label: 'Сотрудники',      icon: <Users className="h-5 w-5" />,           permKey: 'employees' as NavKey },
     { href: '/analytics',          label: 'Аналитика',       icon: <BarChart3 className="h-5 w-5" />,       permKey: 'analytics' as NavKey },
+    { href: '/analytics/recommendations', label: 'Рекомендации', icon: <BarChart3 className="h-5 w-5" />, permKey: 'analytics' as NavKey },
     { href: '/inventory/audit',    label: 'Инвентаризация',  icon: <ClipboardCheck className="h-5 w-5" />, permKey: 'audit' as NavKey },
     { href: '/integrations',       label: 'Интеграции',      icon: <Plug className="h-5 w-5" />,            permKey: 'integrations' as NavKey },
   ]
   const navItems = ALL_NAV.filter((item) => !item.permKey || nav[item.permKey])
 
   const isActive = (href: string) => {
-    if (href === '/dashboard') return pathname === '/dashboard'
+    if (href === '/dashboard' || href === '/analytics') return pathname === href
     return pathname.startsWith(href)
   }
 

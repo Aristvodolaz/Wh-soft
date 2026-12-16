@@ -11,8 +11,8 @@ import type {
 
 export const inventoryApi = {
   // Products
-  listProducts: async (): Promise<Product[]> => {
-    const { data } = await apiClient.get<Product[]>('/inventory/products')
+  listProducts: async (params?: { search?: string; cursor?: string; limit?: number }): Promise<{ items: Product[]; nextCursor: string | null }> => {
+    const { data } = await apiClient.get<{ items: Product[]; nextCursor: string | null }>('/inventory/products', { params })
     return data
   },
 
@@ -32,9 +32,12 @@ export const inventoryApi = {
   },
 
   // Inventory items
-  listInventory: async (warehouseId: string): Promise<InventoryItem[]> => {
-    const { data } = await apiClient.get<InventoryItem[]>('/inventory', {
-      params: { warehouseId },
+  listInventory: async (
+    warehouseId: string,
+    params?: { search?: string; cursor?: string; limit?: number },
+  ): Promise<{ items: InventoryItem[]; nextCursor: string | null }> => {
+    const { data } = await apiClient.get<{ items: InventoryItem[]; nextCursor: string | null }>('/inventory', {
+      params: { warehouseId, ...params },
     })
     return data
   },
@@ -51,13 +54,26 @@ export const inventoryApi = {
     return data
   },
 
+  adjust: async (dto: {
+    inventoryItemId: string
+    warehouseId: string
+    expectedQuantity: number
+    actualQuantity?: number
+    delta?: number
+    reason: string
+  }): Promise<{ before: number; after: number }> => {
+    const { data } = await apiClient.post<{ before: number; after: number }>('/inventory/adjust', dto)
+    return data
+  },
+
   listMovements: async (
     warehouseId: string,
-    params?: { inventoryItemId?: string; limit?: number },
-  ): Promise<MovementResponse[]> => {
-    const { data } = await apiClient.get<MovementResponse[]>('/inventory/movements', {
-      params: { warehouseId, ...params },
-    })
+    params?: { inventoryItemId?: string; limit?: number; cursor?: string },
+  ): Promise<{ items: MovementResponse[]; nextCursor: string | null }> => {
+    const { data } = await apiClient.get<{ items: MovementResponse[]; nextCursor: string | null }>(
+      '/inventory/movements',
+      { params: { warehouseId, ...params } },
+    )
     return data
   },
 }

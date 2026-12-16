@@ -7,6 +7,7 @@ import { Input } from '@/shared/ui/input'
 import { Badge } from '@/shared/ui/badge'
 import { cn } from '@/shared/lib/cn'
 import { Save, RefreshCw, CheckCircle, XCircle, Plug } from 'lucide-react'
+import { CONNECTOR_NOT_LINKED, webhookTargetAllowed } from '@/features/integrations/webhook-guard'
 import toast from 'react-hot-toast'
 
 interface IntegrationConfig {
@@ -80,20 +81,12 @@ function IntegrationCard({
   }
 
   const handleTest = () => {
-    if (!config.webhookUrl) {
-      toast.error('Укажите Webhook URL')
+    const check = webhookTargetAllowed(config.webhookUrl)
+    if (!check.ok) {
+      toast.error(check.reason)
       return
     }
-    // Simulate test
-    toast.promise(
-      new Promise((resolve) => setTimeout(resolve, 1500)),
-      {
-        loading: `Тест ${config.name}...`,
-        success: `${config.name}: соединение успешно`,
-        error: `${config.name}: ошибка соединения`,
-      }
-    )
-    onChange(config.id, { lastSync: new Date().toISOString() })
+    toast.error(CONNECTOR_NOT_LINKED)
   }
 
   return (
@@ -114,7 +107,7 @@ function IntegrationCard({
               {config.enabled ? (
                 <Badge variant="active"><CheckCircle className="h-3 w-3 mr-1" />Включено</Badge>
               ) : (
-                <Badge variant="cancelled"><XCircle className="h-3 w-3 mr-1" />Отключено</Badge>
+                <Badge variant="cancelled"><XCircle className="h-3 w-3 mr-1" />Не подключено</Badge>
               )}
             </div>
             <p className="text-xs text-neutral-500 mt-0.5">{config.description}</p>

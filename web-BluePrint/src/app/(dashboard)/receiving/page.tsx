@@ -17,6 +17,8 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { OrderType } from '@/entities/order/types'
 import type { Order, OrderItem } from '@/entities/order/types'
+import { ordersApi } from '@/features/orders/api/orders-api'
+import { ReceivingResult } from './receiving-result'
 import { Truck, Package, CheckCircle, Plus, ArrowRight, ArrowLeft } from 'lucide-react'
 import toast from 'react-hot-toast'
 
@@ -51,6 +53,12 @@ export default function ReceivingPage() {
   const [step, setStep] = useState(0)
   const [order, setOrder] = useState<Order | null>(null)
   const [warehouseId, setWarehouseId] = useState('')
+  const [actualQuantity, setActualQuantity] = useState('8')
+  const [lotNumber, setLotNumber] = useState('')
+  const [expiryDate, setExpiryDate] = useState('')
+  const [receipt, setReceipt] = useState<{ expected: number; received: number; placed: number; inventoryItemId: string | null } | null>(null)
+  const [cellId, setCellId] = useState('')
+  const [receiving, setReceiving] = useState(false)
 
   const { data: warehouses } = useWarehouses()
   const { data: products } = useProducts()
@@ -313,11 +321,67 @@ export default function ReceivingPage() {
         <Card className="p-8 text-center space-y-4">
           <CheckCircle className="h-16 w-16 text-success-500 mx-auto" />
           <div>
-            <h2 className="text-xl font-bold text-neutral-900">Поставка подтверждена!</h2>
+            <h2 className="text-xl font-bold text-neutral-900">Поставка подтверждена</h2>
             <p className="text-sm text-neutral-500 mt-1">
-              {order.orderNumber} · {order.items.length} позиций · {totalItems} единиц
+              Примите фактическое количество отдельно от подтверждения
             </p>
           </div>
+          <ReceivingResult
+            expected={receipt?.expected ?? totalItems}
+            received={receipt?.received ?? 0}
+            placed={receipt?.placed ?? 0}
+          />
+          {order.items[0] && (
+            <div className="space-y-3 text-left">
+              <Input label="Факт" type="number" min="0" value={actualQuantity} onChange={(event) => setActualQuantity(event.target.value)} />
+              <Input label="Партия" value={lotNumber} onChange={(event) => setLotNumber(event.target.value)} />
+              <Input label="Срок" type="date" value={expiryDate} onChange={(event) => setExpiryDate(event.target.value)} />
+              <Button
+                loading={receiving}
+                onClick={async () => {
+                  const line = order.items[0]
+                  setReceiving(true)
+                  try {
+                    const result = await ordersApi.receive(order.id, line.id, {
+                      commandId: crypto.randomUUID(),
+                      warehouseId,
+                      actualQuantity: Number(actualQuantity),
+                      lotNumber: lotNumber || undefined,
+                      expiryDate: expiryDate || undefined,
+                    })
+                    setReceipt({
+                      expected: result.expected,
+                      received: result.received,
+                      placed: result.placed,
+                      inventoryItemId: result.inventoryItemId,
+                    })
+                  } catch {
+                    toast.error('Ошибка приёмки')
+                  } finally {
+                    setReceiving(false)
+                  }
+                }}
+              >
+                Принять
+              </Button>
+              <Input label="Ячейка" value={cellId} onChange={(event) => setCellId(event.target.value)} />
+              <Button
+                variant="secondary"
+                disabled={!receipt?.inventoryItemId || !cellId}
+                onClick={async () => {
+                  if (!receipt?.inventoryItemId) return
+                  const placed = await ordersApi.place(order.id, order.items[0].id, {
+                    warehouseId,
+                    inventoryItemId: receipt.inventoryItemId,
+                    cellId,
+                  })
+                  setReceipt((prev) => prev ? { ...prev, placed: placed.quantity } : prev)
+                }}
+              >
+                Разместить
+              </Button>
+            </div>
+          )}
           <div className="flex justify-center gap-3 pt-2">
             <Button
               variant="secondary"

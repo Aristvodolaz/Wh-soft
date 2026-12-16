@@ -1,5 +1,5 @@
 import { act, renderHook } from '@testing-library/react'
-import { useEmployeeStore } from '../employee-store'
+import { useEmployeeStore, roleFromServer } from '../employee-store'
 import { Role } from '@/entities/auth/types'
 
 // Reset store state between tests
@@ -121,5 +121,12 @@ describe('useEmployeeStore', () => {
       result.current.removeEmployee('non-existent-id')
     })
     expect(result.current.employees).toHaveLength(1)
+  })
+
+  it('a local role does not replace the role stored on the server', () => {
+    expect(roleFromServer([{ id: sampleEmployee.id, role: Role.MANAGER }], sampleEmployee.id, Role.WORKER)).toBe(
+      Role.MANAGER,
+    )
+    expect(roleFromServer(undefined, sampleEmployee.id, Role.WORKER)).toBe(Role.WORKER)
   })
 })

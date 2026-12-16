@@ -14,7 +14,8 @@ export const inventoryKeys = {
 export function useProducts() {
   return useQuery({
     queryKey: inventoryKeys.products,
-    queryFn: inventoryApi.listProducts,
+    queryFn: () => inventoryApi.listProducts(),
+    select: (page) => page.items,
   })
 }
 
@@ -55,6 +56,7 @@ export function useInventory(warehouseId: string) {
   return useQuery({
     queryKey: inventoryKeys.inventory(warehouseId),
     queryFn: () => inventoryApi.listInventory(warehouseId),
+    select: (page) => page.items,
     enabled: !!warehouseId,
   })
 }
@@ -79,7 +81,10 @@ export function useScanBarcode(barcode: string, warehouseId: string) {
   })
 }
 
-export function useMovements(warehouseId: string, params?: { inventoryItemId?: string; limit?: number }) {
+export function useMovements(
+  warehouseId: string,
+  params?: { inventoryItemId?: string; limit?: number; cursor?: string },
+) {
   return useQuery({
     queryKey: [...inventoryKeys.movements(warehouseId), params],
     queryFn: () => inventoryApi.listMovements(warehouseId, params),

@@ -22,6 +22,7 @@ export function useOrders(params?: {
   return useQuery({
     queryKey: orderKeys.list(params),
     queryFn: () => ordersApi.list(params),
+    select: (page) => page.items,
   })
 }
 

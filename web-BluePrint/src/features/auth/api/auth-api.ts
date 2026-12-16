@@ -1,4 +1,4 @@
-import { apiClient } from '@/shared/api'
+import { apiClient, refreshClient } from '@/shared/api/interceptors'
 import type { LoginDto, MobilePinLoginDto, RefreshTokenDto, TokenResponse } from '@/entities/auth/types'
 
 export const authApi = {
@@ -8,8 +8,15 @@ export const authApi = {
   },
 
   refresh: async (dto: RefreshTokenDto): Promise<TokenResponse> => {
-    const { data } = await apiClient.post<TokenResponse>('/auth/refresh', dto)
-    return data
+    const { data } = await refreshClient.post<TokenResponse | { data: TokenResponse }>(
+      '/auth/refresh',
+      {},
+      { headers: { Authorization: `Bearer ${dto.refreshToken}` } },
+    )
+    if (data && typeof data === 'object' && 'data' in data && data.data?.accessToken) {
+      return data.data
+    }
+    return data as TokenResponse
   },
 
   mobilePin: async (dto: MobilePinLoginDto): Promise<TokenResponse> => {

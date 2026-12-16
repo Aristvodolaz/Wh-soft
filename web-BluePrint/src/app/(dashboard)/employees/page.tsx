@@ -2,8 +2,11 @@
 
 import { useState, useCallback, useMemo, useEffect } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { useEmployeeStore, type EmployeeProfile } from '@/features/employees/store/employee-store'
-import { useUsers } from '@/features/users/api/use-users'
+import { roleFromServer, type EmployeeProfile } from '@/features/employees/store/employee-store'
+import { employeesApi } from '@/features/employees/api/employees-api'
+import { useUsers, userKeys } from '@/features/users/api/use-users'
+import { useAuthStore } from '@/features/auth/store/auth-store'
+import { useQueryClient } from '@tanstack/react-query'
 import { useEmployeeKpi } from '@/features/analytics/api/use-analytics'
 import { useTasks, useAssignTask } from '@/features/tasks/api/use-tasks'
 import { Card, CardHeader, CardContent } from '@/shared/ui/card'
@@ -104,6 +107,7 @@ const employeeSchema = z.object({
   hiredAt: z.string().optional(),
   notes: z.string().optional(),
   isActive: z.boolean().default(true),
+  password: z.string().optional(),
 })
 type EmployeeForm = z.infer<typeof employeeSchema>
 
@@ -222,8 +226,18 @@ function EmployeeFormModal({
           error={form.formState.errors.email?.message}
           {...form.register('email')}
         />
+        {!initial && (
+          <Input
+            label="Пароль"
+            type="password"
+            required
+            helperText="Не короче 8 символов. Учётная запись создаётся на сервере."
+            error={form.formState.errors.password?.message}
+            {...form.register('password')}
+          />
+        )}
         <div className="grid grid-cols-2 gap-4">
-          <Select label="Роль" {...form.register('role')}>
+          <Select id="employee-role" label="Роль" {...form.register('role')}>
             {Object.values(Role).map((r) => (
               <option key={r} value={r}>{ROLE_LABELS[r]}</option>
             ))}
@@ -753,26 +767,22 @@ function EmployeeDetail({
 export default function EmployeesPage() {
   const router = useRouter()
   const searchParams = useSearchParams()
-  const { employees, addEmployee, updateEmployee, removeEmployee } = useEmployeeStore()
+  const queryClient = useQueryClient()
+  const warehouseId = useAuthStore((s) => s.selectedWarehouseId)
   const { data: tenantUsers } = useUsers()
   const { data: tasks } = useTasks()
-
-  // Sync backend users into local employee registry when empty
-  useEffect(() => {
-    if (employees.length > 0 || !tenantUsers?.length) return
-    for (const u of tenantUsers) {
-      if (!u.email) continue
-      addEmployee({
-        id: u.id,
-        firstName: u.firstName,
-        lastName: u.lastName,
-        email: u.email,
-        role: u.role,
-        isActive: u.isActive,
-        hiredAt: u.createdAt.slice(0, 10),
-      })
-    }
-  }, [employees.length, tenantUsers, addEmployee])
+  const employees: EmployeeProfile[] = (tenantUsers ?? []).flatMap((user) => {
+    if (!user.email) return []
+    return [{
+      id: user.id,
+      firstName: user.firstName,
+      lastName: user.lastName,
+      email: user.email,
+      role: roleFromServer(tenantUsers, user.id, Role.WORKER),
+      isActive: user.isActive,
+      createdAt: user.createdAt,
+    }]
+  })
 
   const [search, setSearch] = useState('')
   const [showAdd, setShowAdd] = useState(false)
@@ -822,23 +832,44 @@ export default function EmployeesPage() {
     return matchQ && matchRole && matchStatus
   })
 
-  const handleAdd = (data: EmployeeForm) => {
-    addEmployee({ ...data, isActive: data.isActive ?? true })
+  const handleAdd = async (data: EmployeeForm) => {
+    if (!warehouseId) {
+      toast.error('Выберите склад')
+      return
+    }
+    if (!data.password || data.password.length < 8) {
+      toast.error('Пароль не короче 8 символов')
+      return
+    }
+    await employeesApi.create({
+      email: data.email,
+      password: data.password,
+      firstName: data.firstName,
+      lastName: data.lastName,
+      role: data.role,
+      warehouseId,
+    })
+    await queryClient.invalidateQueries({ queryKey: userKeys.all })
     setShowAdd(false)
   }
 
-  const handleEdit = (data: EmployeeForm) => {
+  const handleEdit = async (data: EmployeeForm) => {
     if (!editEmployee) return
-    updateEmployee(editEmployee.id, data)
+    await employeesApi.updateProfile(editEmployee.id, { firstName: data.firstName, lastName: data.lastName })
+    const serverRole = roleFromServer(tenantUsers, editEmployee.id, data.role)
+    if (data.role !== serverRole) await employeesApi.changeRole(editEmployee.id, data.role)
+    if (data.isActive === false && editEmployee.isActive) await employeesApi.deactivate(editEmployee.id)
+    await queryClient.invalidateQueries({ queryKey: userKeys.all })
     setEditEmployee(null)
     if (detailEmployee?.id === editEmployee.id) {
-      setDetailEmployee({ ...detailEmployee, ...data })
+      setDetailEmployee({ ...detailEmployee, ...data, role: serverRole })
     }
   }
 
-  const handleDelete = () => {
+  const handleDelete = async () => {
     if (!deleteConfirm) return
-    removeEmployee(deleteConfirm.id)
+    await employeesApi.deactivate(deleteConfirm.id)
+    await queryClient.invalidateQueries({ queryKey: userKeys.all })
     setDeleteConfirm(null)
     if (detailEmployee?.id === deleteConfirm.id) setDetailEmployee(null)
   }
@@ -973,11 +1004,14 @@ export default function EmployeesPage() {
             {
               key: 'role',
               header: 'Роль',
-              render: (e) => (
-                <Badge variant={ROLE_BADGE[e.role]} dot={false}>
-                  {ROLE_LABELS[e.role]}
-                </Badge>
-              ),
+              render: (e) => {
+                const role = roleFromServer(tenantUsers, e.id, e.role)
+                return (
+                  <Badge variant={ROLE_BADGE[role]} dot={false}>
+                    {ROLE_LABELS[role]}
+                  </Badge>
+                )
+              },
             },
             {
               key: 'status',

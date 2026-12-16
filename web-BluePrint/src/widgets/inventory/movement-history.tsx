@@ -11,29 +11,38 @@ import type { MovementResponse } from '@/entities/inventory/types'
 import { ArrowRightLeft, PackagePlus, PackageMinus, RotateCcw, Trash2, SlidersHorizontal } from 'lucide-react'
 
 const MOVEMENT_LABELS: Record<MovementType, string> = {
+  [MovementType.INBOUND]: 'Приёмка',
+  [MovementType.OUTBOUND]: 'Отгрузка',
   [MovementType.TRANSFER]: 'Перемещение',
-  [MovementType.RECEIVE]: 'Приёмка',
-  [MovementType.DISPATCH]: 'Отгрузка',
   [MovementType.ADJUSTMENT]: 'Корректировка',
   [MovementType.RETURN]: 'Возврат',
+  [MovementType.DAMAGED]: 'Брак',
+  [MovementType.RECEIVE]: 'Приёмка',
+  [MovementType.DISPATCH]: 'Отгрузка',
   [MovementType.WRITE_OFF]: 'Списание',
 }
 
 const MOVEMENT_ICONS: Record<MovementType, React.ReactNode> = {
+  [MovementType.INBOUND]: <PackagePlus className="h-3.5 w-3.5" />,
+  [MovementType.OUTBOUND]: <PackageMinus className="h-3.5 w-3.5" />,
   [MovementType.TRANSFER]: <ArrowRightLeft className="h-3.5 w-3.5" />,
-  [MovementType.RECEIVE]: <PackagePlus className="h-3.5 w-3.5" />,
-  [MovementType.DISPATCH]: <PackageMinus className="h-3.5 w-3.5" />,
   [MovementType.ADJUSTMENT]: <SlidersHorizontal className="h-3.5 w-3.5" />,
   [MovementType.RETURN]: <RotateCcw className="h-3.5 w-3.5" />,
+  [MovementType.DAMAGED]: <Trash2 className="h-3.5 w-3.5" />,
+  [MovementType.RECEIVE]: <PackagePlus className="h-3.5 w-3.5" />,
+  [MovementType.DISPATCH]: <PackageMinus className="h-3.5 w-3.5" />,
   [MovementType.WRITE_OFF]: <Trash2 className="h-3.5 w-3.5" />,
 }
 
 const MOVEMENT_VARIANT: Record<MovementType, 'active' | 'pending' | 'in-progress' | 'completed' | 'cancelled' | 'failed' | 'draft'> = {
+  [MovementType.INBOUND]: 'active',
+  [MovementType.OUTBOUND]: 'completed',
   [MovementType.TRANSFER]: 'in-progress',
-  [MovementType.RECEIVE]: 'active',
-  [MovementType.DISPATCH]: 'completed',
   [MovementType.ADJUSTMENT]: 'pending',
   [MovementType.RETURN]: 'draft',
+  [MovementType.DAMAGED]: 'failed',
+  [MovementType.RECEIVE]: 'active',
+  [MovementType.DISPATCH]: 'completed',
   [MovementType.WRITE_OFF]: 'failed',
 }
 
@@ -50,7 +59,8 @@ export function MovementHistory({
   limit = 50,
   title = 'История движений',
 }: MovementHistoryProps) {
-  const { data: movements, isLoading } = useMovements(warehouseId, { inventoryItemId, limit })
+  const { data: page, isLoading } = useMovements(warehouseId, { inventoryItemId, limit })
+  const movements = page?.items
 
   return (
     <Card>
@@ -103,7 +113,7 @@ function MovementRow({ movement: m }: { movement: MovementResponse }) {
 
       <div className="text-right shrink-0">
         <p className="text-sm font-medium text-neutral-800">
-          {m.type === MovementType.DISPATCH || m.type === MovementType.WRITE_OFF ? '-' : '+'}
+          {m.type === MovementType.DISPATCH || m.type === MovementType.WRITE_OFF || m.type === MovementType.OUTBOUND || m.type === MovementType.DAMAGED ? '-' : '+'}
           {m.quantity}
         </p>
         <p className="text-xs text-neutral-400">{formatDateTime(m.createdAt)}</p>

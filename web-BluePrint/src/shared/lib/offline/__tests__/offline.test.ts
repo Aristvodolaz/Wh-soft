@@ -172,6 +172,25 @@ describe('SyncEngine.flush', () => {
     expect(server.calls.flat().every((id) => id === op.opId)).toBe(true)
   })
 
+  it('does not send a later operation ahead of an earlier one that is still waiting', async () => {
+    const { store, server, clock, terminal, engine } = setup()
+    await seed(store, task('t1'))
+    const start = await terminal.startTask('t1')
+    server.networkUp = false
+    expect((await engine.flush()).offline).toBe(true)
+
+    server.networkUp = true
+    const complete = await terminal.completeTask('t1')
+    const skipped = await engine.flush()
+    expect(skipped.sent).toBe(0)
+    expect(server.applied).toEqual([])
+
+    clock.advance(60_000)
+    const sent = await engine.flush()
+    expect(sent.applied).toBe(2)
+    expect(server.applied).toEqual([start.opId, complete.opId])
+  })
+
   it('exponential backoff grows and is capped, with jitter', () => {
     const { engine } = setup({ random: () => 1 })
     expect(engine.backoff(1)).toBe(2000)
@@ -294,5 +313,89 @@ describe('SyncEngine.pull + offline scan', () => {
     server.networkUp = false
     const off = await engine.sync()
     expect(off).toMatchObject({ pulled: false, flush: { offline: true } })
+  })
+
+  it('keeps an earlier task on a delta and drops it on the next snapshot', async () => {
+    const { store, server, terminal, engine } = setup()
+    server.tasks = [task('old')]
+    await engine.pull('w1')
+    await store.transaction(['tasks'], (tx) => tx.put('tasks', 'extra', task('extra')))
+    server.full = false
+    server.tasks = [task('new')]
+    await engine.pull('w1')
+    expect((await terminal.myTasks()).map((t) => t.id).sort()).toEqual(['extra', 'new', 'old'])
+
+    server.full = true
+    server.tasks = [task('new')]
+    await engine.pull('w1', { snapshot: true })
+    expect((await terminal.myTasks()).map((t) => t.id)).toEqual(['new'])
+  })
+
+  it('does not store the cursor when a later page fails', async () => {
+    const store = new MemoryStore()
+    await store.transaction(['tasks'], (tx) => tx.put('tasks', 'later', task('later')))
+    let page = 0
+    const engine = new SyncEngine({
+      store,
+      deviceId: 'd',
+      now: () => 0,
+      transport: {
+        async push() {
+          return { serverTime: '', results: [] }
+        },
+        async pull() {
+          page += 1
+          if (page > 1) throw new Error('offline')
+          return {
+            cursor: '2026-06-01T00:00:00.000Z',
+            nextCursor: '2026-05-01T00:00:00.000Z|t1',
+            full: true,
+            tasks: [task('t1')],
+            catalog: { products: [], cells: [] },
+          }
+        },
+      },
+    })
+    await expect(engine.pull('w1', { snapshot: true })).rejects.toThrow('offline')
+    expect(await store.transaction(['meta'], (tx) => tx.get('meta', 'cursor'))).toBeUndefined()
+    const ids = (await store.transaction(['tasks'], (tx) => tx.getAll<LocalTask>('tasks'))).map((t) => t.id)
+    expect(ids).toContain('later')
+  })
+})
+
+describe('operation order across tabs and devices', () => {
+  it('gives two tabs of one store a single increasing sequence', async () => {
+    const store = new MemoryStore()
+    const first = new OfflineTerminal({ store, newId: () => 'a' })
+    const second = new OfflineTerminal({ store, newId: () => 'b' })
+    const a = await first.moveInventory({ inventoryItemId: 'i', warehouseId: 'w', toCellId: 'c', type: 'TRANSFER', quantity: 1 })
+    const b = await second.moveInventory({ inventoryItemId: 'i', warehouseId: 'w', toCellId: 'c', type: 'TRANSFER', quantity: 1 })
+    expect(b.seq).toBeGreaterThan(a.seq)
+  })
+
+  it('starts each device at its own sequence', async () => {
+    const left = new OfflineTerminal({ store: new MemoryStore(), newId: () => 'a' })
+    const right = new OfflineTerminal({ store: new MemoryStore(), newId: () => 'b' })
+    const a = await left.moveInventory({ inventoryItemId: 'i', warehouseId: 'w', toCellId: 'c', type: 'TRANSFER', quantity: 1 })
+    const b = await right.moveInventory({ inventoryItemId: 'i', warehouseId: 'w', toCellId: 'c', type: 'TRANSFER', quantity: 1 })
+    expect(a.seq).toBe(1)
+    expect(b.seq).toBe(1)
+  })
+})
+
+describe('operator retry', () => {
+  it('keeps a rejected row until the operator asks to send it again', async () => {
+    const { server, terminal, engine } = setup()
+    server.rejectTypes.add('INVENTORY_MOVE')
+    const op = await terminal.moveInventory({ inventoryItemId: 'i', warehouseId: 'w', toCellId: 'c', type: 'TRANSFER', quantity: 1 })
+    expect((await engine.flush()).rejected).toBe(1)
+    expect((await engine.flush()).sent).toBe(0)
+    server.rejectTypes.clear()
+    await terminal.retryRejected(op.opId)
+    const again = await engine.flush()
+    expect(again.sent).toBe(1)
+    expect(again.applied).toBe(0)
+    expect(server.calls.at(-1)).toEqual([op.opId])
+    expect(server.applied).toEqual([])
   })
 })

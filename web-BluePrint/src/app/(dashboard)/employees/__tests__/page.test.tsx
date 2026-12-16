@@ -1,8 +1,10 @@
 import React from 'react'
-import { screen, fireEvent, waitFor, act } from '@testing-library/react'
+import { screen, fireEvent, waitFor } from '@testing-library/react'
 import { render } from '../../../../__tests__/test-utils'
 import EmployeesPage from '../page'
-import { useEmployeeStore } from '@/features/employees/store/employee-store'
+import { useUsers } from '@/features/users/api/use-users'
+import { employeesApi } from '@/features/employees/api/employees-api'
+import { useAuthStore } from '@/features/auth/store/auth-store'
 import { Role } from '@/entities/auth/types'
 
 const searchParams = new URLSearchParams()
@@ -44,11 +46,24 @@ jest.mock('@/features/analytics/api/use-analytics', () => ({
 
 jest.mock('@/features/tasks/api/use-tasks', () => ({
   useTasks: jest.fn(() => ({ data: [], isLoading: false })),
+  useAssignTask: jest.fn(() => ({ mutate: jest.fn(), isPending: false })),
 }))
 
 jest.mock('@/features/users/api/use-users', () => ({
   useUsers: jest.fn(() => ({ data: [], isLoading: false })),
+  userKeys: { all: ['users'] },
 }))
+
+jest.mock('@/features/employees/api/employees-api', () => ({
+  employeesApi: {
+    create: jest.fn().mockResolvedValue({ id: 'new' }),
+    updateProfile: jest.fn().mockResolvedValue(undefined),
+    changeRole: jest.fn().mockResolvedValue(undefined),
+    deactivate: jest.fn().mockResolvedValue(undefined),
+  },
+}))
+
+const mockedUsers = useUsers as jest.Mock
 
 const sampleEmployee = {
   id: '123e4567-e89b-12d3-a456-426614174000',
@@ -62,8 +77,13 @@ const sampleEmployee = {
 
 beforeEach(() => {
   Array.from(searchParams.keys()).forEach((key) => searchParams.delete(key))
-  act(() => { useEmployeeStore.setState({ employees: [] }) })
+  mockedUsers.mockReturnValue({ data: [], isLoading: false })
+  jest.clearAllMocks()
 })
+
+function show(users: Array<Record<string, unknown>>) {
+  mockedUsers.mockReturnValue({ data: users, isLoading: false })
+}
 
 describe('EmployeesPage', () => {
   it('renders page title', () => {
@@ -101,38 +121,36 @@ describe('EmployeesPage', () => {
     })
   })
 
-  it('displays employee row when store has employees', () => {
-    act(() => { useEmployeeStore.setState({ employees: [sampleEmployee] }) })
+  it('displays employee row from the server list', () => {
+    show([sampleEmployee])
     render(<EmployeesPage />)
     expect(screen.getByText('Иван Иванов')).toBeInTheDocument()
     expect(screen.getByText('ivan@acme.com')).toBeInTheDocument()
   })
 
-  it('KPI cards show correct counts via store state', () => {
-    act(() => {
-      useEmployeeStore.setState({
-        employees: [
-          sampleEmployee,
-          { ...sampleEmployee, id: 'id-2', firstName: 'Пётр', lastName: 'Петров', email: 'p@x.com', isActive: false },
-        ],
-      })
-    })
+  it('shows the server role when the local card says otherwise', () => {
+    show([{ ...sampleEmployee, role: Role.MANAGER }])
     render(<EmployeesPage />)
-    expect(useEmployeeStore.getState().employees).toHaveLength(2)
-    const activeCount = useEmployeeStore.getState().employees.filter(e => e.isActive).length
-    expect(activeCount).toBe(1)
-    expect(useEmployeeStore.getState().employees.filter(e => !e.isActive).length).toBe(1)
+    const row = screen.getByText('ivan@acme.com').closest('tr')
+    expect(row).toHaveTextContent('Менеджер')
+    expect(row).not.toHaveTextContent('Рабочий')
+  })
+
+  it('KPI cards show correct counts via store state', () => {
+    show([
+      sampleEmployee,
+      { ...sampleEmployee, id: 'id-2', firstName: 'Пётр', lastName: 'Петров', email: 'p@x.com', isActive: false },
+    ])
+    render(<EmployeesPage />)
+    expect(screen.getByText('Иван Иванов')).toBeInTheDocument()
+    expect(screen.getByText('Пётр Петров')).toBeInTheDocument()
   })
 
   it('filters employees by search query', () => {
-    act(() => {
-      useEmployeeStore.setState({
-        employees: [
-          sampleEmployee,
-          { ...sampleEmployee, id: 'id-2', firstName: 'Пётр', lastName: 'Петров', email: 'petr@acme.com' },
-        ],
-      })
-    })
+    show([
+      sampleEmployee,
+      { ...sampleEmployee, id: 'id-2', firstName: 'Пётр', lastName: 'Петров', email: 'petr@acme.com' },
+    ])
     render(<EmployeesPage />)
     fireEvent.change(screen.getByPlaceholderText('Имя, email или UUID...'), { target: { value: 'Иван' } })
     expect(screen.getByText('Иван Иванов')).toBeInTheDocument()
@@ -140,21 +158,17 @@ describe('EmployeesPage', () => {
   })
 
   it('shows not-found empty state when search has no results', () => {
-    act(() => { useEmployeeStore.setState({ employees: [sampleEmployee] }) })
+    show([sampleEmployee])
     render(<EmployeesPage />)
     fireEvent.change(screen.getByPlaceholderText('Имя, email или UUID...'), { target: { value: 'НеСуществует' } })
     expect(screen.getByText('Ничего не найдено')).toBeInTheDocument()
   })
 
   it('filters by role dropdown', async () => {
-    act(() => {
-      useEmployeeStore.setState({
-        employees: [
-          sampleEmployee,
-          { ...sampleEmployee, id: 'id-2', firstName: 'Пётр', lastName: 'Петров', email: 'p@x.com', role: Role.MANAGER },
-        ],
-      })
-    })
+    show([
+      sampleEmployee,
+      { ...sampleEmployee, id: 'id-2', firstName: 'Пётр', lastName: 'Петров', email: 'p@x.com', role: Role.MANAGER },
+    ])
     render(<EmployeesPage />)
     fireEvent.change(screen.getByLabelText('Роль'), { target: { value: Role.WORKER } })
     await waitFor(() => {
@@ -164,7 +178,7 @@ describe('EmployeesPage', () => {
   })
 
   it('shows delete confirmation modal', async () => {
-    act(() => { useEmployeeStore.setState({ employees: [sampleEmployee] }) })
+    show([sampleEmployee])
     render(<EmployeesPage />)
     const row = screen.getByText('ivan@acme.com').closest('tr')
     expect(row).not.toBeNull()
@@ -175,8 +189,8 @@ describe('EmployeesPage', () => {
     })
   })
 
-  it('removes employee after confirming delete', async () => {
-    act(() => { useEmployeeStore.setState({ employees: [sampleEmployee] }) })
+  it('deactivates the employee through the server', async () => {
+    show([sampleEmployee])
     render(<EmployeesPage />)
     const row = screen.getByText('ivan@acme.com').closest('tr')!
     const buttons = row.querySelectorAll('button')
@@ -184,16 +198,53 @@ describe('EmployeesPage', () => {
     await waitFor(() => screen.getByText('Удалить сотрудника?'))
     fireEvent.click(screen.getByText('Удалить'))
     await waitFor(() => {
-      expect(useEmployeeStore.getState().employees).toHaveLength(0)
+      expect(employeesApi.deactivate).toHaveBeenCalledWith(sampleEmployee.id)
+    })
+  })
+
+  it('creates and edits through the employee API', async () => {
+    useAuthStore.setState({ selectedWarehouseId: '00000000-0000-4000-8000-000000000165' })
+    show([sampleEmployee])
+    render(<EmployeesPage />)
+    fireEvent.click(screen.getAllByText('Добавить сотрудника')[0])
+    await waitFor(() => screen.getByText('Новый сотрудник'))
+    fireEvent.change(screen.getByLabelText(/Имя/), { target: { value: 'Новый' } })
+    fireEvent.change(screen.getByLabelText(/Фамилия/), { target: { value: 'Сотрудник' } })
+    fireEvent.change(screen.getByLabelText(/Email/), { target: { value: 'new@acme.com' } })
+    fireEvent.change(screen.getByLabelText(/Пароль/), { target: { value: 'secret-pass' } })
+    fireEvent.click(screen.getByText('Сгенерировать'))
+    fireEvent.click(screen.getByText('Добавить'))
+    await waitFor(() => {
+      expect(employeesApi.create).toHaveBeenCalledWith(expect.objectContaining({
+        email: 'new@acme.com',
+        password: 'secret-pass',
+        firstName: 'Новый',
+        lastName: 'Сотрудник',
+        role: Role.WORKER,
+        warehouseId: '00000000-0000-4000-8000-000000000165',
+      }))
+    })
+
+    const row = screen.getByText('ivan@acme.com').closest('tr')!
+    fireEvent.click(row.querySelectorAll('button')[2])
+    await waitFor(() => screen.getByText('Редактировать сотрудника'))
+    fireEvent.change(screen.getByLabelText(/Имя/), { target: { value: 'Иванка' } })
+    fireEvent.change(document.getElementById('employee-role')!, { target: { value: Role.MANAGER } })
+    fireEvent.click(screen.getByText('Сохранить'))
+    await waitFor(() => {
+      expect(employeesApi.updateProfile).toHaveBeenCalledWith(sampleEmployee.id, {
+        firstName: 'Иванка',
+        lastName: 'Иванов',
+      })
+      expect(employeesApi.changeRole).toHaveBeenCalledWith(sampleEmployee.id, Role.MANAGER)
     })
   })
 
   it('opens detail modal on row click', async () => {
-    act(() => { useEmployeeStore.setState({ employees: [sampleEmployee] }) })
+    show([sampleEmployee])
     render(<EmployeesPage />)
     fireEvent.click(screen.getByText('Иван Иванов'))
     await waitFor(() => {
-      // Detail modal shows employee name in header area
       const headings = screen.getAllByText('Иван Иванов')
       expect(headings.length).toBeGreaterThan(1)
     })

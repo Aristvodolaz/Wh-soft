@@ -3,6 +3,8 @@
 import { useCallback, useEffect } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
+import { useAuthStore } from '@/features/auth/store/auth-store'
+import { getOfflineSession, openOfflineSession, stopOfflineSession } from '@/shared/lib/offline/offline-session'
 import { Sidebar } from './sidebar'
 import { Topbar } from './topbar'
 import { OfflineBanner } from '@/shared/ui/offline-banner'
@@ -17,6 +19,8 @@ interface AppLayoutProps {
 
 export function AppLayout({ children }: AppLayoutProps) {
   const theme = useThemeStore((s) => s.theme)
+  const user = useAuthStore((s) => s.user)
+  const warehouseId = useAuthStore((s) => s.selectedWarehouseId)
   const qc = useQueryClient()
 
   const onEvent = useCallback((e: WmsEvent) => {
@@ -40,6 +44,8 @@ export function AppLayout({ children }: AppLayoutProps) {
         qc.invalidateQueries({ queryKey: ['tasks'] })
         break
       case 'order.status_changed':
+      case 'order.created':
+      case 'order.shipped':
         qc.invalidateQueries({ queryKey: ['orders'] })
         toast('Статус заказа изменён', { icon: '📦' })
         break
@@ -62,6 +68,21 @@ export function AppLayout({ children }: AppLayoutProps) {
   }, [qc])
 
   useWmsWebSocket({ onEvent })
+
+  useEffect(() => {
+    if (!user?.sub || !user.tenantId || !warehouseId) {
+      stopOfflineSession()
+      return
+    }
+    const session = openOfflineSession(
+      { tenantId: user.tenantId, userId: user.sub, warehouseId },
+      () => useAuthStore.getState().accessToken,
+    )
+    return () => {
+      session.stop()
+      if (getOfflineSession() === session) stopOfflineSession()
+    }
+  }, [user?.sub, user?.tenantId, warehouseId])
 
   useEffect(() => {
     const root = document.documentElement

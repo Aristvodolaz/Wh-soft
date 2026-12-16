@@ -19,6 +19,8 @@ export interface SyncEngineOptions {
   now?: () => number
   /** 0..1 — injectable for deterministic tests. */
   random?: () => number
+  /** Tasks per pull page. */
+  pageSize?: number
 }
 
 export interface FlushSummary {
@@ -46,6 +48,7 @@ export class SyncEngine {
   private readonly maxDelay: number
   private readonly now: () => number
   private readonly random: () => number
+  private readonly pageSize: number
   private running: Promise<unknown> | null = null
 
   constructor(o: SyncEngineOptions) {
@@ -57,6 +60,7 @@ export class SyncEngine {
     this.maxDelay = o.maxDelayMs ?? 5 * 60_000
     this.now = o.now ?? Date.now
     this.random = o.random ?? Math.random
+    this.pageSize = o.pageSize ?? 100
   }
 
   /** Exponential backoff with full jitter: delay ∈ [½·d, d], d = min(max, base·2^attempts). */
@@ -96,9 +100,12 @@ export class SyncEngine {
     for (;;) {
       // 1. Claim a batch (PENDING → SENDING) — persisted BEFORE the network call.
       const batch = await this.store.transaction(['outbox'], async (tx) => {
-        const due = (await tx.getAll<OutboxEntry>('outbox'))
-          .filter((e) => e.status === 'PENDING' && e.nextAttemptAt <= this.now())
+        const pending = (await tx.getAll<OutboxEntry>('outbox'))
+          .filter((e) => e.status === 'PENDING')
           .sort((a, b) => a.seq - b.seq)
+        const waiting = pending.find((e) => e.nextAttemptAt > this.now())
+        const due = pending
+          .filter((e) => e.nextAttemptAt <= this.now() && (waiting == null || e.seq < waiting.seq))
           .slice(0, this.batchSize)
         for (const e of due) await tx.put('outbox', e.opId, { ...e, status: 'SENDING' })
         return due
@@ -162,37 +169,84 @@ export class SyncEngine {
     })
   }
 
-  /** Download my tasks + scan catalogue; local-pending changes are never overwritten. */
-  pull(warehouseId?: string): Promise<PullResponse> {
-    return this.exclusive(async () => {
-      const since = await this.store.transaction(['meta'], (tx) => tx.get<string>('meta', 'cursor'))
-      const res = await this.transport.pull({ since, warehouseId })
+  /**
+   * Download my tasks and the scan catalogue.
+   * A snapshot (first sync, warehouse change, or an explicit request) drops tasks the server
+   * no longer assigns here. The cursor is stored only after the last page.
+   */
+  pull(warehouseId?: string, opts?: { snapshot?: boolean }): Promise<PullResponse> {
+    return this.exclusive(() => this.doPull(warehouseId, opts))
+  }
 
-      await this.store.transaction(['tasks', 'products', 'cells', 'outbox', 'meta'], async (tx) => {
-        const outbox = await tx.getAll<OutboxEntry>('outbox')
-        const touched = new Set(
-          outbox.map((o) => (o.payload.taskId as string | undefined) ?? '').filter(Boolean),
-        )
+  private async doPull(warehouseId?: string, opts?: { snapshot?: boolean }): Promise<PullResponse> {
+    const stored = await this.store.transaction(['meta'], (tx) => tx.get<string>('meta', 'cursor'))
+    const snapshot = opts?.snapshot === true || !stored
+    const since = snapshot ? undefined : stored
+    const touched = await this.store.transaction(['outbox'], async (tx) => {
+      const outbox = await tx.getAll<OutboxEntry>('outbox')
+      return new Set(outbox.map((o) => (o.payload.taskId as string | undefined) ?? '').filter(Boolean))
+    })
 
+    let afterUpdatedAt: string | undefined
+    let afterId: string | undefined
+    let until: string | undefined
+    const seenTasks = new Set<string>()
+    const seenProducts = new Set<string>()
+    const seenCells = new Set<string>()
+    let last: PullResponse | undefined
+
+    for (;;) {
+      const res = await this.transport.pull({
+        since: afterUpdatedAt ? undefined : since,
+        warehouseId,
+        afterUpdatedAt,
+        afterId,
+        until,
+        limit: this.pageSize,
+        snapshot,
+      })
+      until = res.cursor
+      last = res
+      const first = !afterUpdatedAt
+      await this.store.transaction(['tasks', 'products', 'cells'], async (tx) => {
         for (const t of res.tasks) {
-          if (touched.has(t.id)) continue // local intent wins until it is delivered
-          // Finished / cancelled tasks leave the device; active ones are upserted.
+          seenTasks.add(t.id)
+          if (touched.has(t.id)) continue
           if (ACTIVE_TASK.has(t.status)) await tx.put('tasks', t.id, t)
           else await tx.delete('tasks', t.id)
         }
-        if (res.full) {
-          // Snapshot: drop local tasks the server no longer lists as active (unless pending locally)
-          const keep = new Set(res.tasks.map((t) => t.id))
-          for (const t of await tx.getAll<LocalTask>('tasks')) {
-            if (!keep.has(t.id) && !touched.has(t.id)) await tx.delete('tasks', t.id)
+        if (first) {
+          for (const p of res.catalog.products as CatalogProduct[]) {
+            seenProducts.add(p.id)
+            await tx.put('products', p.id, p)
+          }
+          for (const c of res.catalog.cells as CatalogCell[]) {
+            seenCells.add(c.id)
+            await tx.put('cells', c.id, c)
           }
         }
-        for (const p of res.catalog.products as CatalogProduct[]) await tx.put('products', p.id, p)
-        for (const c of res.catalog.cells as CatalogCell[]) await tx.put('cells', c.id, c)
-        await tx.put('meta', 'cursor', res.cursor)
       })
-      return res
+      if (!res.nextCursor) break
+      const cut = res.nextCursor.lastIndexOf('|')
+      afterUpdatedAt = res.nextCursor.slice(0, cut)
+      afterId = res.nextCursor.slice(cut + 1)
+    }
+
+    await this.store.transaction(['tasks', 'products', 'cells', 'meta'], async (tx) => {
+      if (snapshot) {
+        for (const t of await tx.getAll<LocalTask>('tasks')) {
+          if (!seenTasks.has(t.id) && !touched.has(t.id)) await tx.delete('tasks', t.id)
+        }
+        for (const p of await tx.getAll<CatalogProduct>('products')) {
+          if (!seenProducts.has(p.id)) await tx.delete('products', p.id)
+        }
+        for (const c of await tx.getAll<CatalogCell>('cells')) {
+          if (!seenCells.has(c.id)) await tx.delete('cells', c.id)
+        }
+      }
+      if (until) await tx.put('meta', 'cursor', until)
     })
+    return last as PullResponse
   }
 
   /** Push first (so the server sees our work), then refresh. */

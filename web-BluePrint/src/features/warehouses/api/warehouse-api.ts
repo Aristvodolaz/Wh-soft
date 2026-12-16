@@ -11,8 +11,8 @@ import type {
 } from '@/entities/warehouse/types'
 
 export const warehouseApi = {
-  list: async (): Promise<Warehouse[]> => {
-    const { data } = await apiClient.get<Warehouse[]>('/warehouses')
+  list: async (params?: { search?: string; cursor?: string; limit?: number }): Promise<{ items: Warehouse[]; nextCursor: string | null }> => {
+    const { data } = await apiClient.get<{ items: Warehouse[]; nextCursor: string | null }>('/warehouses', { params })
     return data
   },
 

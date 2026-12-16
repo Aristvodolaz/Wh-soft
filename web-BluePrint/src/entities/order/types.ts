@@ -28,7 +28,8 @@ export interface OrderItem {
     id: string
     sku: string
     name: string
-    unit: string
+    barcode?: string | null
+    unit?: string
   }
 }
 

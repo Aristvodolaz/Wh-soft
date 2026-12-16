@@ -1,6 +1,8 @@
 'use client'
 
 import { useAuthStore } from '@/features/auth/store/auth-store'
+import { apiClient } from '@/shared/api/client'
+import { storage } from '@/shared/lib/storage'
 import { useRouter } from 'next/navigation'
 import { Bell, LogOut, ChevronDown, Search } from 'lucide-react'
 import { useState } from 'react'
@@ -14,7 +16,13 @@ export function Topbar() {
   const [userMenuOpen, setUserMenuOpen] = useState(false)
 
   const handleLogout = () => {
+    const token = storage.getAccessToken()
     logout()
+    if (token) {
+      void apiClient
+        .post('/auth/logout', {}, { headers: { Authorization: `Bearer ${token}` } })
+        .catch(() => undefined)
+    }
     toast.success('Вы вышли из системы')
     router.push('/login')
   }
