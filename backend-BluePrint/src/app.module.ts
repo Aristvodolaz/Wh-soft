@@ -29,6 +29,7 @@ import { TasksModule } from './modules/tasks/tasks.module';
 import { AnalyticsModule } from './modules/analytics/analytics.module';
 import { OptimizationModule } from './modules/optimization/optimization.module';
 import { SyncModule } from './modules/sync/sync.module';
+import { OrganizationModule } from './modules/organization/organization.module';
 
 import { HealthModule } from './health/health.module';
 
@@ -84,6 +85,7 @@ import { HealthModule } from './health/health.module';
     AnalyticsModule,
     OptimizationModule,
     SyncModule,
+    OrganizationModule,
   ],
   providers: [
     // Global rate-limit guard
