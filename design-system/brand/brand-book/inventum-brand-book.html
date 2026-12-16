@@ -1,0 +1,978 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>INVENTUM brand book (provisional, Direction C)</title>
+<style>
+/* GENERATED FROM design-system/tokens by design-system/scripts/build-tokens.mjs. Do not edit by hand. */
+:root {
+  --ds-color-primary-50: #EFF6FF;
+  --ds-color-primary-100: #DBEAFE;
+  --ds-color-primary-200: #BFDBFE;
+  --ds-color-primary-300: #93C5FD;
+  --ds-color-primary-400: #60A5FA;
+  --ds-color-primary-500: #3B82F6;
+  --ds-color-primary-600: #2563EB;
+  --ds-color-primary-700: #1D4ED8;
+  --ds-color-primary-800: #1E40AF;
+  --ds-color-primary-900: #1E3A8A;
+  --ds-color-primary-950: #172554;
+  --ds-color-neutral-50: #F8FAFC;
+  --ds-color-neutral-100: #F1F5F9;
+  --ds-color-neutral-200: #E2E8F0;
+  --ds-color-neutral-300: #CBD5E1;
+  --ds-color-neutral-400: #94A3B8;
+  --ds-color-neutral-500: #64748B;
+  --ds-color-neutral-600: #475569;
+  --ds-color-neutral-700: #334155;
+  --ds-color-neutral-800: #1E293B;
+  --ds-color-neutral-900: #0F172A;
+  --ds-color-neutral-950: #020617;
+  --ds-color-success-50: #F0FDF4;
+  --ds-color-success-100: #DCFCE7;
+  --ds-color-success-400: #4ADE80;
+  --ds-color-success-500: #22C55E;
+  --ds-color-success-600: #16A34A;
+  --ds-color-success-700: #15803D;
+  --ds-color-success-950: #052E16;
+  --ds-color-warning-50: #FFFBEB;
+  --ds-color-warning-100: #FEF3C7;
+  --ds-color-warning-400: #FBBF24;
+  --ds-color-warning-500: #F59E0B;
+  --ds-color-warning-600: #D97706;
+  --ds-color-warning-700: #B45309;
+  --ds-color-warning-950: #451A03;
+  --ds-color-danger-50: #FEF2F2;
+  --ds-color-danger-100: #FEE2E2;
+  --ds-color-danger-400: #F87171;
+  --ds-color-danger-500: #EF4444;
+  --ds-color-danger-600: #DC2626;
+  --ds-color-danger-700: #B91C1C;
+  --ds-color-danger-950: #450A0A;
+  --ds-color-info-100: #CFFAFE;
+  --ds-color-info-400: #22D3EE;
+  --ds-color-info-500: #06B6D4;
+  --ds-color-info-600: #0891B2;
+  --ds-color-info-700: #0E7490;
+  --ds-color-info-950: #083344;
+  --ds-color-accent-100: #FFEDD5;
+  --ds-color-accent-600: #C2410C;
+  --ds-color-accent-700: #9A3409;
+  --ds-color-accent-950: #431407;
+  --ds-color-paper-default: #F4EFE6;
+  --ds-color-paper-raised: #FBF8F2;
+  --ds-color-ink-default: #14110E;
+  --ds-color-ink-soft: #4A433C;
+  --ds-color-white: #FFFFFF;
+  --ds-space-0: 0px;
+  --ds-space-1: 4px;
+  --ds-space-2: 8px;
+  --ds-space-3: 12px;
+  --ds-space-4: 16px;
+  --ds-space-5: 20px;
+  --ds-space-6: 24px;
+  --ds-space-8: 32px;
+  --ds-space-10: 40px;
+  --ds-space-12: 48px;
+  --ds-space-16: 64px;
+  --ds-radius-none: 0px;
+  --ds-radius-sm: 4px;
+  --ds-radius-md: 8px;
+  --ds-radius-lg: 12px;
+  --ds-radius-xl: 16px;
+  --ds-radius-2xl: 24px;
+  --ds-radius-full: 9999px;
+  --ds-border-width-default: 1px;
+  --ds-border-width-strong: 2px;
+  --ds-breakpoint-sm: 640px;
+  --ds-breakpoint-md: 768px;
+  --ds-breakpoint-lg: 1024px;
+  --ds-breakpoint-xl: 1280px;
+  --ds-breakpoint-2xl: 1536px;
+  --ds-typography-font-family-sans: DM Sans, system-ui, sans-serif;
+  --ds-typography-font-family-mono: IBM Plex Mono, Menlo, monospace;
+  --ds-typography-font-weight-regular: 400;
+  --ds-typography-font-weight-medium: 500;
+  --ds-typography-font-weight-semibold: 600;
+  --ds-typography-font-weight-bold: 700;
+  --ds-typography-font-size-11: 11px;
+  --ds-typography-font-size-13: 13px;
+  --ds-typography-font-size-14: 14px;
+  --ds-typography-font-size-15: 15px;
+  --ds-typography-font-size-16: 16px;
+  --ds-typography-font-size-17: 17px;
+  --ds-typography-font-size-20: 20px;
+  --ds-typography-font-size-24: 24px;
+  --ds-typography-font-size-30: 30px;
+  --ds-typography-font-size-36: 36px;
+  --ds-typography-line-height-16: 16px;
+  --ds-typography-line-height-20: 20px;
+  --ds-typography-line-height-22: 22px;
+  --ds-typography-line-height-24: 24px;
+  --ds-typography-line-height-26: 26px;
+  --ds-typography-line-height-28: 28px;
+  --ds-typography-line-height-32: 32px;
+  --ds-typography-line-height-38: 38px;
+  --ds-typography-line-height-44: 44px;
+  --ds-typography-letter-spacing-tight: -0.02em;
+  --ds-typography-letter-spacing-normal: 0em;
+  --ds-typography-letter-spacing-wide: 0.08em;
+  --ds-motion-duration-instant: 80ms;
+  --ds-motion-duration-fast: 120ms;
+  --ds-motion-duration-standard: 200ms;
+  --ds-motion-duration-deliberate: 320ms;
+  --ds-motion-easing-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ds-motion-easing-entering: cubic-bezier(0, 0, 0.2, 1);
+  --ds-motion-easing-exiting: cubic-bezier(0.4, 0, 1, 1);
+  --ds-elevation-none: none;
+  --ds-elevation-xs: 0 1px 2px rgba(15,23,42,0.05);
+  --ds-elevation-sm: 0 1px 3px rgba(15,23,42,0.10);
+  --ds-elevation-md: 0 4px 8px rgba(15,23,42,0.10), 0 1px 2px rgba(15,23,42,0.06);
+  --ds-elevation-lg: 0 10px 24px rgba(15,23,42,0.12), 0 2px 6px rgba(15,23,42,0.08);
+  --ds-elevation-xl: 0 20px 48px rgba(15,23,42,0.16);
+  --ds-layout-page-padding: 16px;
+  --ds-layout-section-gap: 32px;
+  --ds-layout-gutter: 16px;
+  --ds-layout-card-padding: 16px;
+  --ds-radius-control: 8px;
+  --ds-radius-card: 12px;
+  --ds-radius-pill: 9999px;
+  --ds-elevation-card: 0 1px 3px rgba(15,23,42,0.10);
+  --ds-elevation-overlay: 0 10px 24px rgba(15,23,42,0.12), 0 2px 6px rgba(15,23,42,0.08);
+  --ds-motion-feedback: 80ms;
+  --ds-motion-transition: 200ms;
+  --ds-motion-emphasis: 320ms;
+  --ds-typography-display-font-family: DM Sans, system-ui, sans-serif;
+  --ds-typography-display-font-weight: 700;
+  --ds-typography-display-font-size: 36px;
+  --ds-typography-display-line-height: 44px;
+  --ds-typography-display-letter-spacing: -0.02em;
+  --ds-typography-heading1-font-family: DM Sans, system-ui, sans-serif;
+  --ds-typography-heading1-font-weight: 700;
+  --ds-typography-heading1-font-size: 30px;
+  --ds-typography-heading1-line-height: 38px;
+  --ds-typography-heading1-letter-spacing: -0.02em;
+  --ds-typography-heading2-font-family: DM Sans, system-ui, sans-serif;
+  --ds-typography-heading2-font-weight: 600;
+  --ds-typography-heading2-font-size: 24px;
+  --ds-typography-heading2-line-height: 32px;
+  --ds-typography-heading2-letter-spacing: 0em;
+  --ds-typography-heading3-font-family: DM Sans, system-ui, sans-serif;
+  --ds-typography-heading3-font-weight: 600;
+  --ds-typography-heading3-font-size: 20px;
+  --ds-typography-heading3-line-height: 28px;
+  --ds-typography-heading3-letter-spacing: 0em;
+  --ds-typography-heading4-font-family: DM Sans, system-ui, sans-serif;
+  --ds-typography-heading4-font-weight: 600;
+  --ds-typography-heading4-font-size: 17px;
+  --ds-typography-heading4-line-height: 26px;
+  --ds-typography-heading4-letter-spacing: 0em;
+  --ds-typography-title-font-family: DM Sans, system-ui, sans-serif;
+  --ds-typography-title-font-weight: 600;
+  --ds-typography-title-font-size: 15px;
+  --ds-typography-title-line-height: 24px;
+  --ds-typography-title-letter-spacing: 0em;
+  --ds-typography-body-large-font-family: DM Sans, system-ui, sans-serif;
+  --ds-typography-body-large-font-weight: 400;
+  --ds-typography-body-large-font-size: 16px;
+  --ds-typography-body-large-line-height: 24px;
+  --ds-typography-body-large-letter-spacing: 0em;
+  --ds-typography-body-medium-font-family: DM Sans, system-ui, sans-serif;
+  --ds-typography-body-medium-font-weight: 400;
+  --ds-typography-body-medium-font-size: 14px;
+  --ds-typography-body-medium-line-height: 22px;
+  --ds-typography-body-medium-letter-spacing: 0em;
+  --ds-typography-body-small-font-family: DM Sans, system-ui, sans-serif;
+  --ds-typography-body-small-font-weight: 400;
+  --ds-typography-body-small-font-size: 13px;
+  --ds-typography-body-small-line-height: 20px;
+  --ds-typography-body-small-letter-spacing: 0em;
+  --ds-typography-label-font-family: DM Sans, system-ui, sans-serif;
+  --ds-typography-label-font-weight: 500;
+  --ds-typography-label-font-size: 13px;
+  --ds-typography-label-line-height: 20px;
+  --ds-typography-label-letter-spacing: 0em;
+  --ds-typography-caption-font-family: DM Sans, system-ui, sans-serif;
+  --ds-typography-caption-font-weight: 500;
+  --ds-typography-caption-font-size: 11px;
+  --ds-typography-caption-line-height: 16px;
+  --ds-typography-caption-letter-spacing: 0em;
+  --ds-typography-overline-font-family: DM Sans, system-ui, sans-serif;
+  --ds-typography-overline-font-weight: 600;
+  --ds-typography-overline-font-size: 11px;
+  --ds-typography-overline-line-height: 16px;
+  --ds-typography-overline-letter-spacing: 0.08em;
+  --ds-typography-numeric-display-font-family: DM Sans, system-ui, sans-serif;
+  --ds-typography-numeric-display-font-weight: 600;
+  --ds-typography-numeric-display-font-size: 30px;
+  --ds-typography-numeric-display-line-height: 38px;
+  --ds-typography-numeric-display-letter-spacing: 0em;
+  --ds-typography-table-font-family: DM Sans, system-ui, sans-serif;
+  --ds-typography-table-font-weight: 400;
+  --ds-typography-table-font-size: 13px;
+  --ds-typography-table-line-height: 20px;
+  --ds-typography-table-letter-spacing: 0em;
+  --ds-typography-mono-font-family: IBM Plex Mono, Menlo, monospace;
+  --ds-typography-mono-font-weight: 400;
+  --ds-typography-mono-font-size: 13px;
+  --ds-typography-mono-line-height: 20px;
+  --ds-typography-mono-letter-spacing: 0em;
+  --ds-color-canvas: #F8FAFC;
+  --ds-color-surface-default: #FFFFFF;
+  --ds-color-surface-elevated: #FFFFFF;
+  --ds-color-surface-sunken: #F1F5F9;
+  --ds-color-overlay-scrim: #0F172A8C;
+  --ds-color-text-primary: #0F172A;
+  --ds-color-text-secondary: #475569;
+  --ds-color-text-muted: #64748B;
+  --ds-color-text-disabled: #94A3B8;
+  --ds-color-text-inverse: #FFFFFF;
+  --ds-color-text-link: #1D4ED8;
+  --ds-color-border-default: #E2E8F0;
+  --ds-color-border-strong: #64748B;
+  --ds-color-divider: #E2E8F0;
+  --ds-color-action-primary-background: #2563EB;
+  --ds-color-action-primary-background-hover: #1D4ED8;
+  --ds-color-action-primary-background-pressed: #1E40AF;
+  --ds-color-action-primary-text: #FFFFFF;
+  --ds-color-action-secondary-background: #FFFFFF;
+  --ds-color-action-secondary-background-hover: #F1F5F9;
+  --ds-color-action-secondary-text: #1E293B;
+  --ds-color-action-secondary-border: #64748B;
+  --ds-color-action-destructive-background: #DC2626;
+  --ds-color-action-destructive-text: #FFFFFF;
+  --ds-color-action-disabled-background: #F1F5F9;
+  --ds-color-focus-ring: #2563EB;
+  --ds-color-selection-background: #DBEAFE;
+  --ds-color-selection-text: #1E3A8A;
+  --ds-color-interactive-hover: #F1F5F9;
+  --ds-color-interactive-pressed: #E2E8F0;
+  --ds-color-status-success-text: #15803D;
+  --ds-color-status-success-background: #DCFCE7;
+  --ds-color-status-warning-text: #B45309;
+  --ds-color-status-warning-background: #FEF3C7;
+  --ds-color-status-danger-text: #B91C1C;
+  --ds-color-status-danger-background: #FEE2E2;
+  --ds-color-status-info-text: #0E7490;
+  --ds-color-status-info-background: #CFFAFE;
+  --ds-color-inventory-available-text: #15803D;
+  --ds-color-inventory-available-background: #DCFCE7;
+  --ds-color-inventory-low-text: #B45309;
+  --ds-color-inventory-low-background: #FEF3C7;
+  --ds-color-inventory-out-text: #B91C1C;
+  --ds-color-inventory-out-background: #FEE2E2;
+  --ds-color-inventory-reserved-text: #1E40AF;
+  --ds-color-inventory-reserved-background: #DBEAFE;
+  --ds-color-inventory-incoming-text: #0E7490;
+  --ds-color-inventory-incoming-background: #CFFAFE;
+  --ds-color-inventory-outgoing-text: #1E293B;
+  --ds-color-inventory-outgoing-background: #E2E8F0;
+  --ds-color-inventory-pending-text: #0E7490;
+  --ds-color-inventory-pending-background: #CFFAFE;
+  --ds-color-inventory-completed-text: #15803D;
+  --ds-color-inventory-completed-background: #DCFCE7;
+  --ds-color-inventory-failed-text: #B91C1C;
+  --ds-color-inventory-failed-background: #FEE2E2;
+  --ds-color-inventory-damaged-text: #9A3409;
+  --ds-color-inventory-damaged-background: #FFEDD5;
+  --ds-color-inventory-expiring-text: #B45309;
+  --ds-color-inventory-expiring-background: #FEF3C7;
+  --ds-color-inventory-expired-text: #B91C1C;
+  --ds-color-inventory-expired-background: #FEE2E2;
+  --ds-color-inventory-blocked-text: #1E293B;
+  --ds-color-inventory-blocked-background: #E2E8F0;
+  --ds-color-inventory-discrepancy-text: #9A3409;
+  --ds-color-inventory-discrepancy-background: #FFEDD5;
+  --ds-density-control-height: 40px;
+  --ds-density-control-padding-x: 12px;
+  --ds-density-row-height: 48px;
+  --ds-density-touch-target-min: 44px;
+  --ds-density-page-padding: 24px;
+  --ds-density-section-gap: 24px;
+}
+
+[data-theme="dark"],
+.dark {
+  --ds-color-canvas: #020617;
+  --ds-color-surface-default: #0F172A;
+  --ds-color-surface-elevated: #1E293B;
+  --ds-color-surface-sunken: #020617;
+  --ds-color-overlay-scrim: #020617B3;
+  --ds-color-text-primary: #F8FAFC;
+  --ds-color-text-secondary: #CBD5E1;
+  --ds-color-text-muted: #94A3B8;
+  --ds-color-text-disabled: #475569;
+  --ds-color-text-inverse: #020617;
+  --ds-color-text-link: #93C5FD;
+  --ds-color-border-default: #1E293B;
+  --ds-color-border-strong: #94A3B8;
+  --ds-color-divider: #1E293B;
+  --ds-color-action-primary-background: #60A5FA;
+  --ds-color-action-primary-background-hover: #93C5FD;
+  --ds-color-action-primary-background-pressed: #BFDBFE;
+  --ds-color-action-primary-text: #020617;
+  --ds-color-action-secondary-background: #1E293B;
+  --ds-color-action-secondary-background-hover: #334155;
+  --ds-color-action-secondary-text: #F8FAFC;
+  --ds-color-action-secondary-border: #94A3B8;
+  --ds-color-action-destructive-background: #F87171;
+  --ds-color-action-destructive-text: #020617;
+  --ds-color-action-disabled-background: #1E293B;
+  --ds-color-focus-ring: #93C5FD;
+  --ds-color-selection-background: #172554;
+  --ds-color-selection-text: #DBEAFE;
+  --ds-color-interactive-hover: #1E293B;
+  --ds-color-interactive-pressed: #334155;
+  --ds-color-status-success-text: #4ADE80;
+  --ds-color-status-success-background: #052E16;
+  --ds-color-status-warning-text: #FBBF24;
+  --ds-color-status-warning-background: #451A03;
+  --ds-color-status-danger-text: #F87171;
+  --ds-color-status-danger-background: #450A0A;
+  --ds-color-status-info-text: #22D3EE;
+  --ds-color-status-info-background: #083344;
+  --ds-color-inventory-available-text: #4ADE80;
+  --ds-color-inventory-available-background: #052E16;
+  --ds-color-inventory-low-text: #FBBF24;
+  --ds-color-inventory-low-background: #451A03;
+  --ds-color-inventory-out-text: #F87171;
+  --ds-color-inventory-out-background: #450A0A;
+  --ds-color-inventory-reserved-text: #93C5FD;
+  --ds-color-inventory-reserved-background: #172554;
+  --ds-color-inventory-incoming-text: #22D3EE;
+  --ds-color-inventory-incoming-background: #083344;
+  --ds-color-inventory-outgoing-text: #E2E8F0;
+  --ds-color-inventory-outgoing-background: #1E293B;
+  --ds-color-inventory-pending-text: #22D3EE;
+  --ds-color-inventory-pending-background: #083344;
+  --ds-color-inventory-completed-text: #4ADE80;
+  --ds-color-inventory-completed-background: #052E16;
+  --ds-color-inventory-failed-text: #F87171;
+  --ds-color-inventory-failed-background: #450A0A;
+  --ds-color-inventory-damaged-text: #FFEDD5;
+  --ds-color-inventory-damaged-background: #431407;
+  --ds-color-inventory-expiring-text: #FBBF24;
+  --ds-color-inventory-expiring-background: #451A03;
+  --ds-color-inventory-expired-text: #F87171;
+  --ds-color-inventory-expired-background: #450A0A;
+  --ds-color-inventory-blocked-text: #E2E8F0;
+  --ds-color-inventory-blocked-background: #1E293B;
+  --ds-color-inventory-discrepancy-text: #FFEDD5;
+  --ds-color-inventory-discrepancy-background: #431407;
+}
+
+[data-density="compact"] {
+  --ds-density-control-height: 32px;
+  --ds-density-control-padding-x: 8px;
+  --ds-density-row-height: 32px;
+  --ds-density-touch-target-min: 24px;
+  --ds-density-page-padding: 16px;
+  --ds-density-section-gap: 16px;
+}
+
+[data-density="handheld"] {
+  --ds-density-control-height: 56px;
+  --ds-density-control-padding-x: 16px;
+  --ds-density-row-height: 64px;
+  --ds-density-touch-target-min: 56px;
+  --ds-density-page-padding: 16px;
+  --ds-density-section-gap: 16px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --ds-motion-duration-instant: 0ms;
+    --ds-motion-duration-fast: 0ms;
+    --ds-motion-duration-standard: 0ms;
+    --ds-motion-duration-deliberate: 0ms;
+    --ds-motion-feedback: 0ms;
+    --ds-motion-transition: 0ms;
+    --ds-motion-emphasis: 0ms;
+  }
+}
+
+
+@page { size: A4 landscape; margin: 12mm 14mm 14mm 14mm;
+  @bottom-left { content: "INVENTUM brand book · provisional · Direction C (Adaptive Operations)"; font: 8pt DM Sans, system-ui, sans-serif; color: #475569; }
+  @bottom-right { content: "Page " counter(page); font: 8pt DM Sans, system-ui, sans-serif; color: #475569; } }
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body { font-family: DM Sans, system-ui, sans-serif; color: #0F172A; background: #E2E8F0; font-size: 11pt; line-height: 1.45; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.page { background: #FFFFFF; width: 269mm; margin: 10mm auto; padding: 10mm 12mm; box-shadow: 0 1px 3px rgba(15,23,42,.25); break-after: page; page-break-after: always; }
+.page:last-child { break-after: auto; page-break-after: auto; }
+@media print { body { background: #FFFFFF; } .page { width: auto; margin: 0; padding: 0; box-shadow: none; } }
+@media screen and (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+h1 { font-size: 36pt; line-height: 1.1; margin: 0 0 6pt; letter-spacing: -0.02em; font-weight: 700; }
+h2 { font-size: 22pt; line-height: 1.2; margin: 0 0 8pt; font-weight: 700; letter-spacing: -0.01em; }
+h3 { font-size: 13pt; line-height: 1.3; margin: 12pt 0 4pt; font-weight: 600; }
+p { margin: 0 0 6pt; max-width: 180mm; }
+.eyebrow { font-size: 9pt; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: #334155; margin: 0 0 4pt; }
+.lead { font-size: 13pt; color: #334155; max-width: 200mm; }
+.note { font-size: 9.5pt; color: #334155; border-left: 3px solid #2563EB; padding: 4pt 8pt; background: #F8FAFC; margin: 8pt 0; max-width: 220mm; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10mm; }
+.grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6mm; }
+.grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5mm; }
+.card { border: 1px solid #CBD5E1; border-radius: 4pt; padding: 6pt 8pt; break-inside: avoid; }
+.cap { font-size: 8.5pt; color: #334155; margin-top: 4pt; }
+.tile { display: flex; align-items: center; justify-content: center; border: 1px solid #CBD5E1; border-radius: 4pt; min-height: 40mm; padding: 6mm; }
+.tile.dark { background: #020617; border-color: #1E293B; }
+.tile.paper { background: #F4EFE6; border-color: #D6CEBE; }
+.tile.primary { background: #2563EB; border-color: #2563EB; }
+.row { display: flex; gap: 6mm; align-items: flex-end; flex-wrap: wrap; }
+table { border-collapse: collapse; width: 100%; font-size: 8.5pt; }
+th, td { border-bottom: 1px solid #E2E8F0; padding: 2.2pt 5pt; text-align: left; vertical-align: middle; }
+th { font-weight: 600; background: #F1F5F9; color: #0F172A; }
+.ct { table-layout: fixed; font-size: 7.5pt; }
+.ct th, .ct td { overflow-wrap: anywhere; padding: 1.6pt 4pt; }
+.ct td:nth-child(n+3) { font-variant-numeric: tabular-nums; }
+.hx { font-family: IBM Plex Mono, Menlo, monospace; font-size: 8pt; color: #0F172A; }
+.sw-inline { display: inline-block; width: 9mm; height: 4mm; border: 1px solid #94A3B8; border-radius: 2pt; vertical-align: middle; margin-right: 2mm; }
+.swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(26mm, 1fr)); gap: 2.5mm; }
+.sw .chip { height: 14mm; border-radius: 3pt; display: flex; align-items: flex-end; padding: 2pt 4pt; font-size: 7.5pt; font-weight: 600; border: 1px solid rgba(15,23,42,.15); }
+.sw .hex { font-family: IBM Plex Mono, Menlo, monospace; font-size: 7.5pt; margin-top: 1pt; }
+.pal-title { font-weight: 600; font-size: 10pt; margin: 5pt 0 1pt; }
+.pal-role { font-size: 8.5pt; color: #334155; margin-bottom: 3pt; }
+.logo-stage svg { display: block; }
+.ico { width: 20px; height: 20px; flex: none; }
+.ico.s16 { width: 16px; height: 16px; } .ico.s24 { width: 24px; height: 24px; }
+.do, .dont { font-size: 9.5pt; margin: 0 0 4pt; }
+.dont::before { content: "Do not: "; font-weight: 700; color: #7F1D1D; }
+ul.tight { margin: 0; padding-left: 5mm; font-size: 10pt; } ul.tight li { margin-bottom: 2pt; }
+/* application page: every value below is a generated CSS custom property */
+.app { font-family: var(--ds-typography-font-family-sans); background: var(--ds-color-canvas); color: var(--ds-color-text-primary); border: 1px solid var(--ds-color-border-default); border-radius: 6pt; padding: 8pt 10pt; }
+.app-head { display: flex; align-items: center; gap: 3mm; border-bottom: 1px solid var(--ds-color-border-default); padding-bottom: 5pt; margin-bottom: 7pt; }
+.app-head .word { font-weight: 700; letter-spacing: .08em; font-size: 10pt; }
+.app-surface { background: var(--ds-color-surface-default); border: 1px solid var(--ds-color-border-default); border-radius: 5pt; padding: 8pt; }
+.app-muted { color: var(--ds-color-text-secondary); font-size: 9pt; }
+.app-label { display: block; font-size: 9pt; font-weight: 500; margin-bottom: 2pt; color: var(--ds-color-text-primary); }
+.btn { display: inline-flex; align-items: center; gap: 4pt; font: inherit; font-size: 9.5pt; font-weight: 600; border-radius: 4pt; padding: 4pt 9pt; border: 1px solid transparent; min-height: 22pt; }
+.btn-primary { background: var(--ds-color-action-primary-background); color: var(--ds-color-action-primary-text); }
+.btn-primary:hover { background: var(--ds-color-action-primary-background-hover); }
+.btn-secondary { background: var(--ds-color-action-secondary-background); color: var(--ds-color-action-secondary-text); border-color: var(--ds-color-action-secondary-border); }
+.btn-destructive { background: var(--ds-color-action-destructive-background); color: var(--ds-color-action-destructive-text); }
+.btn-disabled { background: var(--ds-color-action-disabled-background); color: var(--ds-color-text-disabled); border-color: var(--ds-color-border-default); }
+.chip-status { display: inline-flex; align-items: center; gap: 3pt; font-size: 8.5pt; font-weight: 600; padding: 1.5pt 6pt; border-radius: 9pt; }
+.chip-status .ico { width: 13px; height: 13px; }
+.field { width: 100%; font: inherit; font-size: 9.5pt; padding: 4pt 6pt; border-radius: 4pt; border: 1px solid var(--ds-color-border-strong); background: var(--ds-color-surface-default); color: var(--ds-color-text-primary); }
+.field.focus { outline: 2px solid var(--ds-color-focus-ring); outline-offset: 1px; }
+.field.error { border: 2px solid var(--ds-color-status-danger-text); }
+.field.disabled { background: var(--ds-color-action-disabled-background); color: var(--ds-color-text-disabled); border-color: var(--ds-color-border-default); }
+.msg { font-size: 8.5pt; display: flex; gap: 3pt; align-items: flex-start; margin-top: 2pt; }
+.msg.err { color: var(--ds-color-status-danger-text); font-weight: 600; }
+.msg.help { color: var(--ds-color-text-secondary); }
+.msg .ico { width: 13px; height: 13px; margin-top: 1pt; }
+.app-link { color: var(--ds-color-text-link); text-decoration: underline; font-size: 9pt; }
+
+</style>
+</head>
+<body>
+
+<section class="page" id="cover">
+  <p class="eyebrow">Brand book · initial visual edition (DS-P2-01)</p>
+  <h1>INVENTUM</h1>
+  <p class="lead">Inventory and warehouse management that starts with one shelf and grows into a distribution center.</p>
+  <div class="row" style="margin-top:14mm">
+    <div class="card" style="width:90mm"><strong>Status</strong><br>Provisional. Direction C (Adaptive Operations) is the owner-approved working direction (2026-12-16). This is not a final brand approval.</div>
+    <div class="card" style="width:90mm"><strong>Not yet cleared</strong><br>Trademark and legal clearance for the name and mark have not been done. Do not use the name or mark in commerce until that review is complete.</div>
+  </div>
+  <p class="cap" style="margin-top:10mm">Colour values and contrast ratios in this book are read from the canonical token files (design-system/tokens) through the token library. Logo files are the existing SVGs in design-system/brand/logo. Type families are the token stacks; font files are not bundled.</p>
+</section>
+
+<section class="page" id="purpose">
+  <p class="eyebrow">1 · Purpose and positioning</p>
+  <h2>Why INVENTUM exists</h2>
+  <p class="lead">Make it simple to know what stock you have, where it is, and what to do next.</p>
+  <div class="grid2" style="margin-top:4mm">
+    <div>
+      <h3>Concept</h3>
+      <p><strong>From a single shelf to a distribution center.</strong> The working tagline. It explains the three operational profiles (MICRO, BUSINESS, WMS) without naming them.</p>
+      <h3>Category line</h3>
+      <p>Adaptive inventory and warehouse management.</p>
+      <h3>Positioning (internal)</h3>
+      <p>For small and growing businesses that hold physical stock, INVENTUM starts with the first product on the first shelf and grows into full warehouse operations without changing tools. It is not positioned as industrial-only software.</p>
+      <h3>Primary offer</h3>
+      <div class="note"><strong>Three months of free access.</strong> This is a commercial offer from the brief. The strategy document says it must be confirmed by the business owner before it is published. It is not an approved claim yet.</div>
+    </div>
+    <div>
+      <h3>Mission, vision, promise</h3>
+      <ul class="tight">
+        <li><strong>Mission:</strong> make it simple to know what stock you have, where it is, and what to do next.</li>
+        <li><strong>Vision:</strong> one inventory system from the smallest stock room to a professional distribution center.</li>
+        <li><strong>Promise:</strong> the same clear product, with more power unlocked as your operation grows.</li>
+      </ul>
+      <h3>Values</h3>
+      <ul class="tight">
+        <li><strong>Clarity:</strong> numbers, locations and statuses are readable at a glance, on a phone or a handheld scanner.</li>
+        <li><strong>Control:</strong> every stock change is traceable.</li>
+        <li><strong>Reliability:</strong> the product behaves the same way every time, including offline.</li>
+        <li><strong>Growth without relearning:</strong> capabilities appear progressively.</li>
+      </ul>
+      <h3>Audiences</h3>
+      <ul class="tight">
+        <li><strong>MICRO:</strong> individual entrepreneurs, small shops, workshops. Speed, plain words, one-step actions.</li>
+        <li><strong>BUSINESS:</strong> multi-location retail, e-commerce, manufacturers. Locations, teams, reports, filters.</li>
+        <li><strong>WMS:</strong> professional warehouses and logistics. Density, keyboard and scanner speed, batch actions.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+<section class="page" id="personality">
+  <p class="eyebrow">1 · Purpose and positioning</p>
+  <h2>Personality and claims</h2>
+  <table>
+    <thead><tr><th>Trait</th><th>We are</th><th>We are not</th></tr></thead>
+    <tbody>
+      <tr><td>Professional</td><td>calm, exact, dependable</td><td>bureaucratic, legalistic</td></tr>
+      <tr><td>Modern</td><td>current, clean</td><td>futuristic, sci-fi</td></tr>
+      <tr><td>Intelligent</td><td>explains things plainly</td><td>jargon-first</td></tr>
+      <tr><td>Confident</td><td>states facts</td><td>arrogant, boastful</td></tr>
+      <tr><td>Minimal</td><td>uncluttered, purposeful</td><td>empty, bare</td></tr>
+      <tr><td>Practical</td><td>useful first</td><td>generic "corporate blue" for its own sake</td></tr>
+    </tbody>
+  </table>
+  <h3>Claims policy</h3>
+  <ul class="tight">
+    <li>Use only capabilities present in code and tests. Check the task graph status before writing a claim.</li>
+    <li>No customer names, logos, testimonials, percentages or time savings are published. Proof points: none yet.</li>
+    <li>Errors say what happened and what to do next. Example: "Quantity is higher than stock on hand (4). Enter 4 or less." Not "Invalid input."</li>
+  </ul>
+</section>
+
+<section class="page" id="logo">
+  <p class="eyebrow">2 · Logo</p>
+  <h2>Symbol, wordmark and favicon</h2>
+  <p>The mark is six modules in a staircase. The bottom-left module is the accent colour: it is the first shelf. The other five are the primary blue.</p>
+  <div class="grid4" style="margin-top:4mm">
+    <div>
+      <div class="tile logo-stage" style="min-height:52mm"><svg class="" width="90" height="90" aria-label="INVENTUM symbol on light background" style="" viewBox="0 0 48 48" role="img">
+  <title>INVENTUM symbol: modules growing from one shelf</title>
+  
+  <g fill="#2563EB">
+    <rect x="3" y="3" width="12" height="12" rx="2.5"/>
+    <rect x="3" y="18" width="12" height="12" rx="2.5"/>
+    <rect x="18" y="18" width="12" height="12" rx="2.5"/>
+    <rect x="18" y="33" width="12" height="12" rx="2.5"/>
+    <rect x="33" y="33" width="12" height="12" rx="2.5"/>
+  </g>
+  <rect x="3" y="33" width="12" height="12" rx="2.5" fill="#C2410C"/>
+</svg></div>
+      <p class="cap"><strong>Primary, light backgrounds.</strong> inventum-symbol.svg</p>
+    </div>
+    <div>
+      <div class="tile dark logo-stage" data-theme="dark" style="min-height:52mm"><svg class="" width="90" height="90" aria-label="INVENTUM symbol on dark background" style="" viewBox="0 0 48 48" role="img">
+  <title>INVENTUM symbol for dark backgrounds</title>
+  <g fill="#60A5FA">
+    <rect x="3" y="3" width="12" height="12" rx="2.5"/>
+    <rect x="3" y="18" width="12" height="12" rx="2.5"/>
+    <rect x="18" y="18" width="12" height="12" rx="2.5"/>
+    <rect x="18" y="33" width="12" height="12" rx="2.5"/>
+    <rect x="33" y="33" width="12" height="12" rx="2.5"/>
+  </g>
+  <rect x="3" y="33" width="12" height="12" rx="2.5" fill="#EA580C"/>
+</svg></div>
+      <p class="cap"><strong>Dark version.</strong> inventum-symbol-dark.svg</p>
+    </div>
+    <div>
+      <div class="tile paper logo-stage" style="min-height:52mm;color:#14110E"><svg class="" width="90" height="90" aria-label="INVENTUM mono symbol" style="color:#14110E" viewBox="0 0 48 48" role="img">
+  <title>INVENTUM symbol, single colour (uses currentColor)</title>
+  <g fill="currentColor">
+    <rect x="3" y="3" width="12" height="12" rx="2.5"/>
+    <rect x="3" y="18" width="12" height="12" rx="2.5"/>
+    <rect x="18" y="18" width="12" height="12" rx="2.5"/>
+    <rect x="18" y="33" width="12" height="12" rx="2.5"/>
+    <rect x="33" y="33" width="12" height="12" rx="2.5"/>
+    <rect x="3" y="33" width="12" height="12" rx="2.5"/>
+  </g>
+</svg></div>
+      <p class="cap"><strong>Mono (single colour).</strong> Shown in ink on paper. Contrast 16.43:1 (computed from tokens).</p>
+    </div>
+    <div>
+      <div class="tile logo-stage" style="min-height:52mm;gap:6mm;flex-direction:column">
+        <div style="display:flex;align-items:flex-end;gap:5mm"><svg class="" width="16" height="16" aria-label="INVENTUM favicon 16 px" style="" viewBox="0 0 16 16" role="img">
+  <title>INVENTUM</title>
+  
+  <g fill="#2563EB">
+    <rect x="1" y="1" width="4" height="4" rx="1"/>
+    <rect x="1" y="6" width="4" height="4" rx="1"/>
+    <rect x="6" y="6" width="4" height="4" rx="1"/>
+    <rect x="6" y="11" width="4" height="4" rx="1"/>
+    <rect x="11" y="11" width="4" height="4" rx="1"/>
+  </g>
+  <rect x="1" y="11" width="4" height="4" rx="1" fill="#C2410C"/>
+</svg><svg class="" width="32" height="32" aria-label="INVENTUM favicon 32 px" style="" viewBox="0 0 16 16" role="img">
+  <title>INVENTUM</title>
+  
+  <g fill="#2563EB">
+    <rect x="1" y="1" width="4" height="4" rx="1"/>
+    <rect x="1" y="6" width="4" height="4" rx="1"/>
+    <rect x="6" y="6" width="4" height="4" rx="1"/>
+    <rect x="6" y="11" width="4" height="4" rx="1"/>
+    <rect x="11" y="11" width="4" height="4" rx="1"/>
+  </g>
+  <rect x="1" y="11" width="4" height="4" rx="1" fill="#C2410C"/>
+</svg><svg class="" width="64" height="64" aria-label="INVENTUM favicon 64 px" style="" viewBox="0 0 16 16" role="img">
+  <title>INVENTUM</title>
+  
+  <g fill="#2563EB">
+    <rect x="1" y="1" width="4" height="4" rx="1"/>
+    <rect x="1" y="6" width="4" height="4" rx="1"/>
+    <rect x="6" y="6" width="4" height="4" rx="1"/>
+    <rect x="6" y="11" width="4" height="4" rx="1"/>
+    <rect x="11" y="11" width="4" height="4" rx="1"/>
+  </g>
+  <rect x="1" y="11" width="4" height="4" rx="1" fill="#C2410C"/>
+</svg></div>
+      </div>
+      <p class="cap"><strong>Favicon.</strong> 16 px optimised grid (larger modules, 1-unit gaps). Shown at 16, 32 and 64 px.</p>
+    </div>
+  </div>
+  <h3>Lockup</h3>
+  <div class="row">
+    <div class="tile logo-stage" style="min-width:150mm;min-height:34mm"><svg class="" aria-label="INVENTUM horizontal lockup" style="width:150mm;height:auto" viewBox="0 0 252 48" role="img">
+  <title>INVENTUM</title>
+  
+  <g fill="#2563EB">
+    <rect x="3" y="3" width="12" height="12" rx="2.5"/>
+    <rect x="3" y="18" width="12" height="12" rx="2.5"/>
+    <rect x="18" y="18" width="12" height="12" rx="2.5"/>
+    <rect x="18" y="33" width="12" height="12" rx="2.5"/>
+    <rect x="33" y="33" width="12" height="12" rx="2.5"/>
+  </g>
+  <rect x="3" y="33" width="12" height="12" rx="2.5" fill="#C2410C"/>
+  <text x="60" y="34" font-family="DM Sans, system-ui, sans-serif" font-weight="700" font-size="26" letter-spacing="1.5" fill="#0F172A">INVENTUM</text>
+</svg></div>
+  </div>
+  <p class="cap">The wordmark is live text in DM Sans Bold (fallback: system-ui). Convert it to outlines in a vector editor before any print or external use. This is open in BLOCKERS item 3.</p>
+</section>
+<section class="page" id="logo-rules">
+  <p class="eyebrow">2 · Logo</p>
+  <h2>Clear space, minimum size and rules</h2>
+  <div class="grid2">
+    <div>
+      <h3>Clear space: one module on every side</h3>
+      <div class="row" style="align-items:center">
+        <svg viewBox="0 0 108 108" width="150" height="150" role="img" aria-label="Clear space diagram: one module of empty space around the symbol">
+          <rect x="0.5" y="0.5" width="107" height="107" fill="none" style="stroke:#64748B" stroke-dasharray="3 2"/>
+          <svg x="12" y="12" width="48" height="48" viewBox="0 0 48 48">
+  
+  
+  <g fill="#2563EB">
+    <rect x="3" y="3" width="12" height="12" rx="2.5"/>
+    <rect x="3" y="18" width="12" height="12" rx="2.5"/>
+    <rect x="18" y="18" width="12" height="12" rx="2.5"/>
+    <rect x="18" y="33" width="12" height="12" rx="2.5"/>
+    <rect x="33" y="33" width="12" height="12" rx="2.5"/>
+  </g>
+  <rect x="3" y="33" width="12" height="12" rx="2.5" fill="#C2410C"/>
+</svg>
+          <rect x="12" y="12" width="48" height="48" fill="none" style="stroke:#2563EB" stroke-dasharray="2 2"/>
+        </svg>
+        <div class="app-muted" style="font-size:10pt">
+          <p>Outer dashed line: the clear-space boundary. Keep at least one module (one quarter of the 48-unit mark grid) free on every side.</p>
+          <p>Inner dashed line: the mark artwork boundary.</p>
+        </div>
+      </div>
+      <h3>Minimum size</h3>
+      <ul class="tight">
+        <li><strong>16 px</strong> digital: use the favicon version.</li>
+        <li><strong>24 px</strong> digital: full mark.</li>
+        <li><strong>6 mm</strong> in print.</li>
+      </ul>
+      <p class="cap">The 24 px and 6 mm values are design proposals from BRAND_IDENTITY.md. They are not yet checked on physical print or on device screens.</p>
+      <h3>Background rules</h3>
+      <ul class="tight">
+        <li>Light mark on the light surface and paper.</li>
+        <li>Dark mark on the dark canvas and dark surface.</li>
+        <li>Mono mark on any single-colour background with at least 3:1 contrast for non-text graphics.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Colour values for the mark</h3>
+      <table>
+        <thead><tr><th>Element</th><th>Value</th><th>Source</th></tr></thead>
+        <tbody>
+          <tr><td>Primary modules (light)</td><td><span class="sw-inline" style="background:#2563EB"></span><span class="hx">#2563EB</span></td><td>token color.primary.600</td></tr>
+          <tr><td>Origin module (light)</td><td><span class="sw-inline" style="background:#C2410C"></span><span class="hx">#C2410C</span></td><td>token color.accent.600</td></tr>
+          <tr><td>Primary modules (dark)</td><td><span class="sw-inline" style="background:#60A5FA"></span><span class="hx">#60A5FA</span></td><td>token color.primary.400</td></tr>
+          <tr><td>Origin module (dark)</td><td><span class="sw-inline" style="background:#EA580C"></span><span class="hx">#EA580C</span></td><td>logo file only. Not a token value. Gap recorded in BRAND_BOOK_NOTES.md.</td></tr>
+          <tr><td>Wordmark</td><td><span class="sw-inline" style="background:#0F172A"></span><span class="hx">#0F172A</span></td><td>token color.neutral.900</td></tr>
+        </tbody>
+      </table>
+      <p class="cap">Do not use primary.500 (#3B82F6) for the mark: it is below 3:1 on white. primary.600 on white is 5.17:1 (computed).</p>
+      <h3>Do not</h3>
+      <p class="dont">rotate, skew, outline or add shadows to the mark.</p>
+      <p class="dont">recolour the origin module with any colour other than the accent.</p>
+      <p class="dont">add, remove or re-order modules.</p>
+      <p class="dont">place the mark on busy photography without a solid container.</p>
+      <p class="dont">use the symbol alone in place of the full name in legal or contract text.</p>
+      <div class="note"><strong>Trademark.</strong> The name and mark have not been checked for trademark availability. A separate legal review is required before use in commerce. This book does not claim that they are available.</div>
+    </div>
+  </div>
+</section>
+
+<section class="page" id="colour">
+  <p class="eyebrow">3 · Colour</p>
+  <h2>Palette</h2>
+  <p>Every swatch below is a token from design-system/tokens/primitives. Use semantic roles in product code, never raw primitives.</p>
+  <div class="pal-title">Primary (blue)</div><div class="pal-role">Actions, focus, links (700), selection. Anchor 600.</div><div class="swatches" style="margin-bottom:3mm"><div class="sw"><div class="chip" style="background:#EFF6FF;color:#020617">primary.50</div><div class="hex">#EFF6FF</div></div><div class="sw"><div class="chip" style="background:#DBEAFE;color:#020617">primary.100</div><div class="hex">#DBEAFE</div></div><div class="sw"><div class="chip" style="background:#BFDBFE;color:#020617">primary.200</div><div class="hex">#BFDBFE</div></div><div class="sw"><div class="chip" style="background:#93C5FD;color:#020617">primary.300</div><div class="hex">#93C5FD</div></div><div class="sw"><div class="chip" style="background:#60A5FA;color:#020617">primary.400</div><div class="hex">#60A5FA</div></div><div class="sw"><div class="chip" style="background:#3B82F6;color:#020617">primary.500</div><div class="hex">#3B82F6</div></div><div class="sw"><div class="chip" style="background:#2563EB;color:#FFFFFF">primary.600</div><div class="hex">#2563EB</div></div><div class="sw"><div class="chip" style="background:#1D4ED8;color:#FFFFFF">primary.700</div><div class="hex">#1D4ED8</div></div><div class="sw"><div class="chip" style="background:#1E40AF;color:#FFFFFF">primary.800</div><div class="hex">#1E40AF</div></div><div class="sw"><div class="chip" style="background:#1E3A8A;color:#FFFFFF">primary.900</div><div class="hex">#1E3A8A</div></div><div class="sw"><div class="chip" style="background:#172554;color:#FFFFFF">primary.950</div><div class="hex">#172554</div></div></div><div class="pal-title">Accent (burnt orange)</div><div class="pal-role">Origin module, highlights, marketing calls to action. Never status.</div><div class="swatches" style="margin-bottom:3mm"><div class="sw"><div class="chip" style="background:#FFEDD5;color:#020617">accent.100</div><div class="hex">#FFEDD5</div></div><div class="sw"><div class="chip" style="background:#C2410C;color:#FFFFFF">accent.600</div><div class="hex">#C2410C</div></div><div class="sw"><div class="chip" style="background:#9A3409;color:#FFFFFF">accent.700</div><div class="hex">#9A3409</div></div><div class="sw"><div class="chip" style="background:#431407;color:#FFFFFF">accent.950</div><div class="hex">#431407</div></div></div><div class="pal-title">Neutral (slate)</div><div class="pal-role">Text, borders, surfaces. Anchor 900 for wordmark.</div><div class="swatches" style="margin-bottom:3mm"><div class="sw"><div class="chip" style="background:#F8FAFC;color:#020617">neutral.50</div><div class="hex">#F8FAFC</div></div><div class="sw"><div class="chip" style="background:#F1F5F9;color:#020617">neutral.100</div><div class="hex">#F1F5F9</div></div><div class="sw"><div class="chip" style="background:#E2E8F0;color:#020617">neutral.200</div><div class="hex">#E2E8F0</div></div><div class="sw"><div class="chip" style="background:#CBD5E1;color:#020617">neutral.300</div><div class="hex">#CBD5E1</div></div><div class="sw"><div class="chip" style="background:#94A3B8;color:#020617">neutral.400</div><div class="hex">#94A3B8</div></div><div class="sw"><div class="chip" style="background:#64748B;color:#FFFFFF">neutral.500</div><div class="hex">#64748B</div></div><div class="sw"><div class="chip" style="background:#475569;color:#FFFFFF">neutral.600</div><div class="hex">#475569</div></div><div class="sw"><div class="chip" style="background:#334155;color:#FFFFFF">neutral.700</div><div class="hex">#334155</div></div><div class="sw"><div class="chip" style="background:#1E293B;color:#FFFFFF">neutral.800</div><div class="hex">#1E293B</div></div><div class="sw"><div class="chip" style="background:#0F172A;color:#FFFFFF">neutral.900</div><div class="hex">#0F172A</div></div><div class="sw"><div class="chip" style="background:#020617;color:#FFFFFF">neutral.950</div><div class="hex">#020617</div></div></div><div class="pal-title">Status</div><div class="pal-role">Always shown with text and an icon.</div><div class="swatches" style="margin-bottom:3mm"><div class="sw"><div class="chip" style="background:#DCFCE7;color:#020617">success.100</div><div class="hex">#DCFCE7</div></div><div class="sw"><div class="chip" style="background:#16A34A;color:#020617">success.600</div><div class="hex">#16A34A</div></div><div class="sw"><div class="chip" style="background:#15803D;color:#FFFFFF">success.700</div><div class="hex">#15803D</div></div><div class="sw"><div class="chip" style="background:#FEF3C7;color:#020617">warning.100</div><div class="hex">#FEF3C7</div></div><div class="sw"><div class="chip" style="background:#D97706;color:#020617">warning.600</div><div class="hex">#D97706</div></div><div class="sw"><div class="chip" style="background:#B45309;color:#FFFFFF">warning.700</div><div class="hex">#B45309</div></div><div class="sw"><div class="chip" style="background:#FEE2E2;color:#020617">danger.100</div><div class="hex">#FEE2E2</div></div><div class="sw"><div class="chip" style="background:#DC2626;color:#FFFFFF">danger.600</div><div class="hex">#DC2626</div></div><div class="sw"><div class="chip" style="background:#B91C1C;color:#FFFFFF">danger.700</div><div class="hex">#B91C1C</div></div><div class="sw"><div class="chip" style="background:#CFFAFE;color:#020617">info.100</div><div class="hex">#CFFAFE</div></div><div class="sw"><div class="chip" style="background:#0891B2;color:#020617">info.600</div><div class="hex">#0891B2</div></div><div class="sw"><div class="chip" style="background:#0E7490;color:#FFFFFF">info.700</div><div class="hex">#0E7490</div></div></div><div class="pal-title">Marketing paper and ink</div><div class="pal-role">Marketing pages only. Not used for product UI.</div><div class="swatches" style="margin-bottom:3mm"><div class="sw"><div class="chip" style="background:#F4EFE6;color:#020617">paper.default</div><div class="hex">#F4EFE6</div></div><div class="sw"><div class="chip" style="background:#FBF8F2;color:#020617">paper.raised</div><div class="hex">#FBF8F2</div></div><div class="sw"><div class="chip" style="background:#14110E;color:#FFFFFF">ink.default</div><div class="hex">#14110E</div></div><div class="sw"><div class="chip" style="background:#4A433C;color:#FFFFFF">ink.soft</div><div class="hex">#4A433C</div></div></div>
+</section>
+<section class="page" id="roles">
+  <p class="eyebrow">3 · Colour</p>
+  <h2>Light and dark theme roles</h2>
+  <p>Roles are the semantic tokens in themes/light.json and themes/dark.json. Both themes define the same keys. The dark theme is a first proposal and has not yet had a designer or on-device review (BLOCKERS item 9).</p>
+  <table class="rt"><thead><tr><th>Role (token path without "color.")</th><th>Light theme</th><th>Dark theme</th></tr></thead><tbody><tr><td>canvas</td><td><span class="sw-inline" style="background:#F8FAFC"></span><span class="hx">#F8FAFC</span></td><td><span class="sw-inline" style="background:#020617"></span><span class="hx">#020617</span></td></tr><tr><td>surface.default</td><td><span class="sw-inline" style="background:#FFFFFF"></span><span class="hx">#FFFFFF</span></td><td><span class="sw-inline" style="background:#0F172A"></span><span class="hx">#0F172A</span></td></tr><tr><td>surface.elevated</td><td><span class="sw-inline" style="background:#FFFFFF"></span><span class="hx">#FFFFFF</span></td><td><span class="sw-inline" style="background:#1E293B"></span><span class="hx">#1E293B</span></td></tr><tr><td>surface.sunken</td><td><span class="sw-inline" style="background:#F1F5F9"></span><span class="hx">#F1F5F9</span></td><td><span class="sw-inline" style="background:#020617"></span><span class="hx">#020617</span></td></tr><tr><td>text.primary</td><td><span class="sw-inline" style="background:#0F172A"></span><span class="hx">#0F172A</span></td><td><span class="sw-inline" style="background:#F8FAFC"></span><span class="hx">#F8FAFC</span></td></tr><tr><td>text.secondary</td><td><span class="sw-inline" style="background:#475569"></span><span class="hx">#475569</span></td><td><span class="sw-inline" style="background:#CBD5E1"></span><span class="hx">#CBD5E1</span></td></tr><tr><td>text.muted</td><td><span class="sw-inline" style="background:#64748B"></span><span class="hx">#64748B</span></td><td><span class="sw-inline" style="background:#94A3B8"></span><span class="hx">#94A3B8</span></td></tr><tr><td>text.link</td><td><span class="sw-inline" style="background:#1D4ED8"></span><span class="hx">#1D4ED8</span></td><td><span class="sw-inline" style="background:#93C5FD"></span><span class="hx">#93C5FD</span></td></tr><tr><td>border.default (decorative only)</td><td><span class="sw-inline" style="background:#E2E8F0"></span><span class="hx">#E2E8F0</span></td><td><span class="sw-inline" style="background:#1E293B"></span><span class="hx">#1E293B</span></td></tr><tr><td>border.strong (input boundary)</td><td><span class="sw-inline" style="background:#64748B"></span><span class="hx">#64748B</span></td><td><span class="sw-inline" style="background:#94A3B8"></span><span class="hx">#94A3B8</span></td></tr><tr><td>action.primary.background</td><td><span class="sw-inline" style="background:#2563EB"></span><span class="hx">#2563EB</span></td><td><span class="sw-inline" style="background:#60A5FA"></span><span class="hx">#60A5FA</span></td></tr><tr><td>action.primary.text</td><td><span class="sw-inline" style="background:#FFFFFF"></span><span class="hx">#FFFFFF</span></td><td><span class="sw-inline" style="background:#020617"></span><span class="hx">#020617</span></td></tr><tr><td>action.secondary.border</td><td><span class="sw-inline" style="background:#64748B"></span><span class="hx">#64748B</span></td><td><span class="sw-inline" style="background:#94A3B8"></span><span class="hx">#94A3B8</span></td></tr><tr><td>action.destructive.background</td><td><span class="sw-inline" style="background:#DC2626"></span><span class="hx">#DC2626</span></td><td><span class="sw-inline" style="background:#F87171"></span><span class="hx">#F87171</span></td></tr><tr><td>focus.ring</td><td><span class="sw-inline" style="background:#2563EB"></span><span class="hx">#2563EB</span></td><td><span class="sw-inline" style="background:#93C5FD"></span><span class="hx">#93C5FD</span></td></tr><tr><td>selection.background</td><td><span class="sw-inline" style="background:#DBEAFE"></span><span class="hx">#DBEAFE</span></td><td><span class="sw-inline" style="background:#172554"></span><span class="hx">#172554</span></td></tr><tr><td>status.success.text</td><td><span class="sw-inline" style="background:#15803D"></span><span class="hx">#15803D</span></td><td><span class="sw-inline" style="background:#4ADE80"></span><span class="hx">#4ADE80</span></td></tr><tr><td>status.danger.text</td><td><span class="sw-inline" style="background:#B91C1C"></span><span class="hx">#B91C1C</span></td><td><span class="sw-inline" style="background:#F87171"></span><span class="hx">#F87171</span></td></tr><tr><td>inventory.low.text</td><td><span class="sw-inline" style="background:#B45309"></span><span class="hx">#B45309</span></td><td><span class="sw-inline" style="background:#FBBF24"></span><span class="hx">#FBBF24</span></td></tr></tbody></table>
+  <p class="cap">66 colour roles exist per theme; the 19 shown are the ones used in components. Values are read from the theme token files.</p>
+</section>
+<section class="page" id="contrast">
+  <p class="eyebrow">3 · Colour · WCAG 2.2 AA</p>
+  <h2>Contrast results for every checked pair</h2>
+  <p>Ratios are computed by the token library's checkContrast (WCAG relative luminance) on the same pairs listed in design-system/tokens/contrast-pairs.json. Text pairs need 4.5:1. Non-text boundaries and focus need 3:1. All 33 pairs pass in both themes.</p>
+  <table class="ct"><colgroup><col style="width:34%"><col style="width:5%"><col style="width:8%"><col style="width:8%"><col style="width:7%"><col style="width:5%"><col style="width:8%"><col style="width:8%"><col style="width:7%"><col style="width:5%"></colgroup><thead><tr><th>Pair (text on background)</th><th>Min</th><th>Light text</th><th>Light background</th><th>Light ratio</th><th>Light result</th><th>Dark text</th><th>Dark background</th><th>Dark ratio</th><th>Dark result</th></tr></thead><tbody><tr><td>text.primary on canvas</td><td>4.5:1</td><td><span class="hx">#0F172A</span></td><td><span class="hx">#F8FAFC</span></td><td>17.06:1</td><td>Pass</td><td><span class="hx">#F8FAFC</span></td><td><span class="hx">#020617</span></td><td>19.28:1</td><td>Pass</td></tr><tr><td>text.primary on surface.default</td><td>4.5:1</td><td><span class="hx">#0F172A</span></td><td><span class="hx">#FFFFFF</span></td><td>17.85:1</td><td>Pass</td><td><span class="hx">#F8FAFC</span></td><td><span class="hx">#0F172A</span></td><td>17.06:1</td><td>Pass</td></tr><tr><td>text.secondary on surface.default</td><td>4.5:1</td><td><span class="hx">#475569</span></td><td><span class="hx">#FFFFFF</span></td><td>7.58:1</td><td>Pass</td><td><span class="hx">#CBD5E1</span></td><td><span class="hx">#0F172A</span></td><td>12.02:1</td><td>Pass</td></tr><tr><td>text.muted on surface.default</td><td>4.5:1</td><td><span class="hx">#64748B</span></td><td><span class="hx">#FFFFFF</span></td><td>4.76:1</td><td>Pass</td><td><span class="hx">#94A3B8</span></td><td><span class="hx">#0F172A</span></td><td>6.96:1</td><td>Pass</td></tr><tr><td>text.secondary on surface.sunken</td><td>4.5:1</td><td><span class="hx">#475569</span></td><td><span class="hx">#F1F5F9</span></td><td>6.92:1</td><td>Pass</td><td><span class="hx">#CBD5E1</span></td><td><span class="hx">#020617</span></td><td>13.59:1</td><td>Pass</td></tr><tr><td>text.link on surface.default</td><td>4.5:1</td><td><span class="hx">#1D4ED8</span></td><td><span class="hx">#FFFFFF</span></td><td>6.70:1</td><td>Pass</td><td><span class="hx">#93C5FD</span></td><td><span class="hx">#0F172A</span></td><td>9.90:1</td><td>Pass</td></tr><tr><td>action.primary.text on action.primary.background</td><td>4.5:1</td><td><span class="hx">#FFFFFF</span></td><td><span class="hx">#2563EB</span></td><td>5.17:1</td><td>Pass</td><td><span class="hx">#020617</span></td><td><span class="hx">#60A5FA</span></td><td>7.93:1</td><td>Pass</td></tr><tr><td>action.primary.text on action.primary.backgroundHover</td><td>4.5:1</td><td><span class="hx">#FFFFFF</span></td><td><span class="hx">#1D4ED8</span></td><td>6.70:1</td><td>Pass</td><td><span class="hx">#020617</span></td><td><span class="hx">#93C5FD</span></td><td>11.19:1</td><td>Pass</td></tr><tr><td>action.secondary.text on action.secondary.background</td><td>4.5:1</td><td><span class="hx">#1E293B</span></td><td><span class="hx">#FFFFFF</span></td><td>14.63:1</td><td>Pass</td><td><span class="hx">#F8FAFC</span></td><td><span class="hx">#1E293B</span></td><td>13.98:1</td><td>Pass</td></tr><tr><td>action.destructive.text on action.destructive.background</td><td>4.5:1</td><td><span class="hx">#FFFFFF</span></td><td><span class="hx">#DC2626</span></td><td>4.83:1</td><td>Pass</td><td><span class="hx">#020617</span></td><td><span class="hx">#F87171</span></td><td>7.29:1</td><td>Pass</td></tr><tr><td>action.secondary.border on surface.default</td><td>3:1</td><td><span class="hx">#64748B</span></td><td><span class="hx">#FFFFFF</span></td><td>4.76:1</td><td>Pass</td><td><span class="hx">#94A3B8</span></td><td><span class="hx">#0F172A</span></td><td>6.96:1</td><td>Pass</td></tr><tr><td>border.strong on surface.default</td><td>3:1</td><td><span class="hx">#64748B</span></td><td><span class="hx">#FFFFFF</span></td><td>4.76:1</td><td>Pass</td><td><span class="hx">#94A3B8</span></td><td><span class="hx">#0F172A</span></td><td>6.96:1</td><td>Pass</td></tr><tr><td>focus.ring on canvas</td><td>3:1</td><td><span class="hx">#2563EB</span></td><td><span class="hx">#F8FAFC</span></td><td>4.94:1</td><td>Pass</td><td><span class="hx">#93C5FD</span></td><td><span class="hx">#020617</span></td><td>11.19:1</td><td>Pass</td></tr><tr><td>focus.ring on surface.default</td><td>3:1</td><td><span class="hx">#2563EB</span></td><td><span class="hx">#FFFFFF</span></td><td>5.17:1</td><td>Pass</td><td><span class="hx">#93C5FD</span></td><td><span class="hx">#0F172A</span></td><td>9.90:1</td><td>Pass</td></tr><tr><td>selection.text on selection.background</td><td>4.5:1</td><td><span class="hx">#1E3A8A</span></td><td><span class="hx">#DBEAFE</span></td><td>8.49:1</td><td>Pass</td><td><span class="hx">#DBEAFE</span></td><td><span class="hx">#172554</span></td><td>12.04:1</td><td>Pass</td></tr><tr><td>status.success.text on status.success.background</td><td>4.5:1</td><td><span class="hx">#15803D</span></td><td><span class="hx">#DCFCE7</span></td><td>4.57:1</td><td>Pass</td><td><span class="hx">#4ADE80</span></td><td><span class="hx">#052E16</span></td><td>8.55:1</td><td>Pass</td></tr><tr><td>status.warning.text on status.warning.background</td><td>4.5:1</td><td><span class="hx">#B45309</span></td><td><span class="hx">#FEF3C7</span></td><td>4.51:1</td><td>Pass</td><td><span class="hx">#FBBF24</span></td><td><span class="hx">#451A03</span></td><td>8.97:1</td><td>Pass</td></tr><tr><td>status.danger.text on status.danger.background</td><td>4.5:1</td><td><span class="hx">#B91C1C</span></td><td><span class="hx">#FEE2E2</span></td><td>5.30:1</td><td>Pass</td><td><span class="hx">#F87171</span></td><td><span class="hx">#450A0A</span></td><td>5.84:1</td><td>Pass</td></tr><tr><td>status.info.text on status.info.background</td><td>4.5:1</td><td><span class="hx">#0E7490</span></td><td><span class="hx">#CFFAFE</span></td><td>4.79:1</td><td>Pass</td><td><span class="hx">#22D3EE</span></td><td><span class="hx">#083344</span></td><td>7.41:1</td><td>Pass</td></tr><tr><td>inventory.available.text on inventory.available.background</td><td>4.5:1</td><td><span class="hx">#15803D</span></td><td><span class="hx">#DCFCE7</span></td><td>4.57:1</td><td>Pass</td><td><span class="hx">#4ADE80</span></td><td><span class="hx">#052E16</span></td><td>8.55:1</td><td>Pass</td></tr><tr><td>inventory.low.text on inventory.low.background</td><td>4.5:1</td><td><span class="hx">#B45309</span></td><td><span class="hx">#FEF3C7</span></td><td>4.51:1</td><td>Pass</td><td><span class="hx">#FBBF24</span></td><td><span class="hx">#451A03</span></td><td>8.97:1</td><td>Pass</td></tr><tr><td>inventory.out.text on inventory.out.background</td><td>4.5:1</td><td><span class="hx">#B91C1C</span></td><td><span class="hx">#FEE2E2</span></td><td>5.30:1</td><td>Pass</td><td><span class="hx">#F87171</span></td><td><span class="hx">#450A0A</span></td><td>5.84:1</td><td>Pass</td></tr><tr><td>inventory.reserved.text on inventory.reserved.background</td><td>4.5:1</td><td><span class="hx">#1E40AF</span></td><td><span class="hx">#DBEAFE</span></td><td>7.15:1</td><td>Pass</td><td><span class="hx">#93C5FD</span></td><td><span class="hx">#172554</span></td><td>8.15:1</td><td>Pass</td></tr><tr><td>inventory.incoming.text on inventory.incoming.background</td><td>4.5:1</td><td><span class="hx">#0E7490</span></td><td><span class="hx">#CFFAFE</span></td><td>4.79:1</td><td>Pass</td><td><span class="hx">#22D3EE</span></td><td><span class="hx">#083344</span></td><td>7.41:1</td><td>Pass</td></tr><tr><td>inventory.outgoing.text on inventory.outgoing.background</td><td>4.5:1</td><td><span class="hx">#1E293B</span></td><td><span class="hx">#E2E8F0</span></td><td>11.87:1</td><td>Pass</td><td><span class="hx">#E2E8F0</span></td><td><span class="hx">#1E293B</span></td><td>11.87:1</td><td>Pass</td></tr><tr><td>inventory.pending.text on inventory.pending.background</td><td>4.5:1</td><td><span class="hx">#0E7490</span></td><td><span class="hx">#CFFAFE</span></td><td>4.79:1</td><td>Pass</td><td><span class="hx">#22D3EE</span></td><td><span class="hx">#083344</span></td><td>7.41:1</td><td>Pass</td></tr><tr><td>inventory.completed.text on inventory.completed.background</td><td>4.5:1</td><td><span class="hx">#15803D</span></td><td><span class="hx">#DCFCE7</span></td><td>4.57:1</td><td>Pass</td><td><span class="hx">#4ADE80</span></td><td><span class="hx">#052E16</span></td><td>8.55:1</td><td>Pass</td></tr><tr><td>inventory.failed.text on inventory.failed.background</td><td>4.5:1</td><td><span class="hx">#B91C1C</span></td><td><span class="hx">#FEE2E2</span></td><td>5.30:1</td><td>Pass</td><td><span class="hx">#F87171</span></td><td><span class="hx">#450A0A</span></td><td>5.84:1</td><td>Pass</td></tr><tr><td>inventory.damaged.text on inventory.damaged.background</td><td>4.5:1</td><td><span class="hx">#9A3409</span></td><td><span class="hx">#FFEDD5</span></td><td>6.39:1</td><td>Pass</td><td><span class="hx">#FFEDD5</span></td><td><span class="hx">#431407</span></td><td>13.66:1</td><td>Pass</td></tr><tr><td>inventory.expiring.text on inventory.expiring.background</td><td>4.5:1</td><td><span class="hx">#B45309</span></td><td><span class="hx">#FEF3C7</span></td><td>4.51:1</td><td>Pass</td><td><span class="hx">#FBBF24</span></td><td><span class="hx">#451A03</span></td><td>8.97:1</td><td>Pass</td></tr><tr><td>inventory.expired.text on inventory.expired.background</td><td>4.5:1</td><td><span class="hx">#B91C1C</span></td><td><span class="hx">#FEE2E2</span></td><td>5.30:1</td><td>Pass</td><td><span class="hx">#F87171</span></td><td><span class="hx">#450A0A</span></td><td>5.84:1</td><td>Pass</td></tr><tr><td>inventory.blocked.text on inventory.blocked.background</td><td>4.5:1</td><td><span class="hx">#1E293B</span></td><td><span class="hx">#E2E8F0</span></td><td>11.87:1</td><td>Pass</td><td><span class="hx">#E2E8F0</span></td><td><span class="hx">#1E293B</span></td><td>11.87:1</td><td>Pass</td></tr><tr><td>inventory.discrepancy.text on inventory.discrepancy.background</td><td>4.5:1</td><td><span class="hx">#9A3409</span></td><td><span class="hx">#FFEDD5</span></td><td>6.39:1</td><td>Pass</td><td><span class="hx">#FFEDD5</span></td><td><span class="hx">#431407</span></td><td>13.66:1</td><td>Pass</td></tr></tbody></table>
+  <p class="cap">Note: border.default (neutral.200 on white) is a decorative divider. It is not in the contrast-pairs file and must not carry meaning alone. Use border.strong or action.secondary.border for input and control boundaries.</p>
+</section>
+
+<section class="page" id="type">
+  <p class="eyebrow">4 · Typography</p>
+  <h2>Type families and scale</h2>
+  <div class="grid2">
+    <div>
+      <h3>Product UI and display</h3>
+      <p style="font-family:DM Sans, system-ui, sans-serif;font-size:22pt;font-weight:700;margin:0">DM Sans</p>
+      <p class="hx">DM Sans, system-ui, sans-serif</p>
+      <p>Weights used: regular 400, medium 500, semibold 600, bold 700.</p>
+      <h3>Figures, SKUs and codes</h3>
+      <p style="font-family:IBM Plex Mono, Menlo, monospace;font-size:16pt;margin:0">IBM Plex Mono 0123 SKU-4471</p>
+      <p class="hx">IBM Plex Mono, Menlo, monospace</p>
+      <p>Operational quantities and prices use tabular numerals.</p>
+      <div class="note">Font files are not bundled in the repository. The stacks fall back to system-ui and monospace on machines without these fonts. Open Font License 1.1 is expected for both families; confirm before bundling (see ASSET_LICENSES.md).</div>
+      <p>Landing page (current): Exo 2 and Manrope. Migration to DM Sans is recommended but not applied (BLOCKERS item 8).</p>
+    </div>
+    <div>
+      <table>
+        <thead><tr><th>Style</th><th>Size / line</th><th>Weight</th><th>Sample</th></tr></thead>
+        <tbody>
+          <tr><td>display</td><td>36px / 44px</td><td>700</td><td style="font-family:DM Sans, system-ui, sans-serif;font-size:36px;line-height:44px;font-weight:700;letter-spacing:-0.02em;">Stock on hand</td></tr><tr><td>heading1</td><td>30px / 38px</td><td>700</td><td style="font-family:DM Sans, system-ui, sans-serif;font-size:30px;line-height:38px;font-weight:700;letter-spacing:-0.02em;">Stock in hand</td></tr><tr><td>heading2</td><td>24px / 32px</td><td>600</td><td style="font-family:DM Sans, system-ui, sans-serif;font-size:24px;line-height:32px;font-weight:600;letter-spacing:0em;">Stock in hand</td></tr><tr><td>heading3</td><td>20px / 28px</td><td>600</td><td style="font-family:DM Sans, system-ui, sans-serif;font-size:20px;line-height:28px;font-weight:600;letter-spacing:0em;">Stock in hand</td></tr><tr><td>heading4</td><td>17px / 26px</td><td>600</td><td style="font-family:DM Sans, system-ui, sans-serif;font-size:17px;line-height:26px;font-weight:600;letter-spacing:0em;">Stock in hand</td></tr><tr><td>title</td><td>15px / 24px</td><td>600</td><td style="font-family:DM Sans, system-ui, sans-serif;font-size:15px;line-height:24px;font-weight:600;letter-spacing:0em;">Stock in hand</td></tr><tr><td>bodyLarge</td><td>16px / 24px</td><td>400</td><td style="font-family:DM Sans, system-ui, sans-serif;font-size:16px;line-height:24px;font-weight:400;letter-spacing:0em;">Stock in hand</td></tr><tr><td>bodyMedium</td><td>14px / 22px</td><td>400</td><td style="font-family:DM Sans, system-ui, sans-serif;font-size:14px;line-height:22px;font-weight:400;letter-spacing:0em;">Stock in hand</td></tr><tr><td>bodySmall</td><td>13px / 20px</td><td>400</td><td style="font-family:DM Sans, system-ui, sans-serif;font-size:13px;line-height:20px;font-weight:400;letter-spacing:0em;">Stock in hand</td></tr><tr><td>label</td><td>13px / 20px</td><td>500</td><td style="font-family:DM Sans, system-ui, sans-serif;font-size:13px;line-height:20px;font-weight:500;letter-spacing:0em;">Stock in hand</td></tr><tr><td>caption</td><td>11px / 16px</td><td>500</td><td style="font-family:DM Sans, system-ui, sans-serif;font-size:11px;line-height:16px;font-weight:500;letter-spacing:0em;">Updated 2 min ago</td></tr><tr><td>overline</td><td>11px / 16px</td><td>600</td><td style="font-family:DM Sans, system-ui, sans-serif;font-size:11px;line-height:16px;font-weight:600;letter-spacing:0.08em;">STOCK LOCATIONS</td></tr><tr><td>numericDisplay</td><td>30px / 38px</td><td>600</td><td style="font-family:DM Sans, system-ui, sans-serif;font-size:30px;line-height:38px;font-weight:600;letter-spacing:0em;font-variant-numeric:tabular-nums;">1 240 units</td></tr><tr><td>table</td><td>13px / 20px</td><td>400</td><td style="font-family:DM Sans, system-ui, sans-serif;font-size:13px;line-height:20px;font-weight:400;letter-spacing:0em;">Stock in hand</td></tr><tr><td>mono</td><td>13px / 20px</td><td>400</td><td style="font-family:IBM Plex Mono, Menlo, monospace;font-size:13px;line-height:20px;font-weight:400;letter-spacing:0em;">SKU-4471 · 12 units</td></tr>
+        </tbody>
+      </table>
+      <p class="cap">Scale and weights come from semantic/typography.json. Long labels: layouts must tolerate about 30% longer localised strings. This is not yet tested in the product.</p>
+    </div>
+  </div>
+</section>
+
+<section class="page" id="icons">
+  <p class="eyebrow">5 · Iconography</p>
+  <h2>Lucide icons on web</h2>
+  <p>One icon family on the web: Lucide (lucide-react, ISC licence). Icons are copied from the installed package. Stroke width 2, rounded caps and joins. Never use emoji as an operational icon.</p>
+  <div class="grid2">
+    <div>
+      <div class="row" style="gap:8mm;align-items:center">
+        <div style="text-align:center"><svg class="ico s16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m7.5 4.27 9 5.15"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg><div class="cap">16 px dense table</div></div>
+        <div style="text-align:center"><svg class="ico " viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg><div class="cap">20 px control</div></div>
+        <div style="text-align:center"><svg class="ico s24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><div class="cap">24 px navigation</div></div>
+        <div style="text-align:center"><svg class="ico " viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h14"/><path d="M12 5v14"/></svg><div class="cap">20 px button</div></div>
+        <div style="text-align:center"><svg class="ico " viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg><div class="cap">20 px button</div></div>
+      </div>
+      <h3>Rules</h3>
+      <ul class="tight">
+        <li>Default size 20 px in controls, 16 px in dense tables, 24 px in navigation.</li>
+        <li>Every icon has an accessible name or a visible text label. Decorative icons are hidden from assistive technology.</li>
+        <li>Icons inherit colour from their text (currentColor), so they follow the theme.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Android</h3>
+      <p>Not decided. The platform default is Material Symbols (Apache 2.0). Using it would add a second icon family. The recommended option is Lucide-equivalent glyphs. This remains an open decision.</p>
+    </div>
+  </div>
+</section>
+
+<section class="page" id="principles">
+  <p class="eyebrow">6 · UI principles</p>
+  <h2>Status, focus, themes and motion</h2>
+  <div class="grid2">
+    <div>
+      <h3>1. Status is never colour alone</h3>
+      <p>Every status shows text, and an icon where possible. The left example is the rule. The right example is not allowed.</p>
+      <div class="row" style="align-items:center;gap:8mm">
+        <div><span class="chip-status" style="color:#B91C1C;background:#FEE2E2"><svg class="ico s16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></svg><span>Out of stock</span></span></div>
+        <div style="display:flex;align-items:center;gap:3mm"><span style="width:6mm;height:6mm;border-radius:50%;background:#B91C1C;display:inline-block"></span><span class="app-muted" style="font-size:9pt">Colour dot without text: not allowed</span></div>
+      </div>
+      <h3>2. Visible focus</h3>
+      <p>Focus uses the focus.ring token at 3:1 or better on the canvas and on surfaces (tested pairs). Keyboard focus must always be visible.</p>
+      <h3>3. Both themes</h3>
+      <p>Every new surface is checked in light and dark themes. Dark values are a first proposal and need design and on-device review.</p>
+    </div>
+    <div>
+      <h3>4. Reduced motion</h3>
+      <p>Durations come from motion tokens. When the user prefers reduced motion, every duration token is set to 0 ms in the generated CSS.</p>
+      <table>
+        <thead><tr><th>Token</th><th>Duration</th><th>With reduced motion</th></tr></thead>
+        <tbody><tr><td>motion.duration.instant</td><td>80ms</td><td>0ms</td></tr><tr><td>motion.duration.fast</td><td>120ms</td><td>0ms</td></tr><tr><td>motion.duration.standard</td><td>200ms</td><td>0ms</td></tr><tr><td>motion.duration.deliberate</td><td>320ms</td><td>0ms</td></tr></tbody>
+      </table>
+      <h3>5. Density and touch</h3>
+      <p>Comfortable is the default. Handheld controls are 56 px. Compact allows 24 px touch targets for pointer-only tables; this is a documented exception (BLOCKERS item 10).</p>
+      <h3>6. Plain language</h3>
+      <p>Say what happened and what to do next. Avoid abbreviations for MICRO users ("Stock in hand", not "On-hand qty").</p>
+    </div>
+  </div>
+</section>
+
+<section class="page" id="application">
+  <p class="eyebrow">7 · Application page</p>
+  <h2>Components built from token values</h2>
+  <p>The panels below use the generated CSS custom properties (--ds-color-*) from the token build, not hand-typed colours. Left: light theme. Right: dark theme. Each state shows a text label and, where possible, an icon.</p>
+  <div class="grid2" style="grid-template-columns:1fr 1fr;gap:6mm">
+    <div>
+  <div class="app" style="width:131mm">
+    <div class="app-head"><svg class="" width="22" height="22" aria-label="INVENTUM symbol" style="" viewBox="0 0 48 48" role="img">
+  <title>INVENTUM symbol: modules growing from one shelf</title>
+  
+  <g fill="#2563EB">
+    <rect x="3" y="3" width="12" height="12" rx="2.5"/>
+    <rect x="3" y="18" width="12" height="12" rx="2.5"/>
+    <rect x="18" y="18" width="12" height="12" rx="2.5"/>
+    <rect x="18" y="33" width="12" height="12" rx="2.5"/>
+    <rect x="33" y="33" width="12" height="12" rx="2.5"/>
+  </g>
+  <rect x="3" y="33" width="12" height="12" rx="2.5" fill="#C2410C"/>
+</svg><span class="word">INVENTUM</span><span class="app-muted" style="margin-left:auto">Light theme</span></div>
+    <div class="app-surface">
+      <p style="font-weight:600;font-size:11pt;margin:0 0 6pt">Item 4471 · Storage locations</p>
+      <div style="display:flex;gap:4pt;flex-wrap:wrap;margin-bottom:8pt">
+        <button class="btn btn-primary" type="button"><svg class="ico s16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h14"/><path d="M12 5v14"/></svg>Receive stock</button>
+        <button class="btn btn-secondary" type="button">Cancel</button>
+        <button class="btn btn-destructive" type="button"><svg class="ico s16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg>Delete item</button>
+        <button class="btn btn-disabled" type="button" disabled>Print labels</button>
+      </div>
+      <div style="display:flex;gap:4pt;flex-wrap:wrap;margin-bottom:8pt">
+        <span class="chip-status" style="color:var(--ds-color-inventory-available-text);background:var(--ds-color-inventory-available-background)"><svg class="ico s16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg><span>Available</span></span>
+        <span class="chip-status" style="color:var(--ds-color-inventory-low-text);background:var(--ds-color-inventory-low-background)"><svg class="ico s16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 9v4"/><path d="M12 17h.01"/></svg><span>Low stock</span></span>
+        <span class="chip-status" style="color:var(--ds-color-inventory-out-text);background:var(--ds-color-inventory-out-background)"><svg class="ico s16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></svg><span>Out of stock</span></span>
+        <span class="chip-status" style="color:var(--ds-color-inventory-reserved-text);background:var(--ds-color-inventory-reserved-background)"><svg class="ico s16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg><span>Reserved</span></span>
+        <span class="chip-status" style="color:var(--ds-color-inventory-damaged-text);background:var(--ds-color-inventory-damaged-background)"><svg class="ico s16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 9v4"/><path d="M12 17h.01"/></svg><span>Damaged</span></span>
+        <span class="chip-status" style="color:var(--ds-color-inventory-pending-text);background:var(--ds-color-inventory-pending-background)"><svg class="ico s16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg><span>Pending</span></span>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8pt">
+        <div>
+          <label class="app-label" for="q-light">Quantity to issue</label>
+          <input id="q-light" class="field focus" value="4" aria-describedby="h-light" />
+          <div id="h-light" class="msg help">Enter a whole number.</div>
+        </div>
+        <div>
+          <label class="app-label" for="e-light">Quantity (error)</label>
+          <input id="e-light" class="field error" value="9" aria-describedby="er-light" aria-invalid="true" />
+          <div id="er-light" class="msg err"><svg class="ico s16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 9v4"/><path d="M12 17h.01"/></svg><span>Quantity is higher than stock on hand (4). Enter 4 or less.</span></div>
+        </div>
+        <div>
+          <label class="app-label" for="d-light">Location (disabled)</label>
+          <input id="d-light" class="field disabled" value="Bay B-02" disabled />
+        </div>
+        <div>
+          <label class="app-label" for="s-light">Search</label>
+          <input id="s-light" class="field" placeholder="Search by SKU" />
+          <div class="msg help"><svg class="ico s16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><span>Press Enter to search.</span></div>
+        </div>
+      </div>
+      <p style="margin:8pt 0 0"><a class="app-link" href="#roles">Stock history</a></p>
+    </div>
+  </div></div>
+    <div>
+  <div class="app" data-theme="dark" style="width:131mm">
+    <div class="app-head"><svg class="" width="22" height="22" aria-label="INVENTUM symbol" style="" viewBox="0 0 48 48" role="img">
+  <title>INVENTUM symbol for dark backgrounds</title>
+  <g fill="#60A5FA">
+    <rect x="3" y="3" width="12" height="12" rx="2.5"/>
+    <rect x="3" y="18" width="12" height="12" rx="2.5"/>
+    <rect x="18" y="18" width="12" height="12" rx="2.5"/>
+    <rect x="18" y="33" width="12" height="12" rx="2.5"/>
+    <rect x="33" y="33" width="12" height="12" rx="2.5"/>
+  </g>
+  <rect x="3" y="33" width="12" height="12" rx="2.5" fill="#EA580C"/>
+</svg><span class="word">INVENTUM</span><span class="app-muted" style="margin-left:auto">Dark theme</span></div>
+    <div class="app-surface">
+      <p style="font-weight:600;font-size:11pt;margin:0 0 6pt">Item 4471 · Storage locations</p>
+      <div style="display:flex;gap:4pt;flex-wrap:wrap;margin-bottom:8pt">
+        <button class="btn btn-primary" type="button"><svg class="ico s16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h14"/><path d="M12 5v14"/></svg>Receive stock</button>
+        <button class="btn btn-secondary" type="button">Cancel</button>
+        <button class="btn btn-destructive" type="button"><svg class="ico s16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg>Delete item</button>
+        <button class="btn btn-disabled" type="button" disabled>Print labels</button>
+      </div>
+      <div style="display:flex;gap:4pt;flex-wrap:wrap;margin-bottom:8pt">
+        <span class="chip-status" style="color:var(--ds-color-inventory-available-text);background:var(--ds-color-inventory-available-background)"><svg class="ico s16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg><span>Available</span></span>
+        <span class="chip-status" style="color:var(--ds-color-inventory-low-text);background:var(--ds-color-inventory-low-background)"><svg class="ico s16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 9v4"/><path d="M12 17h.01"/></svg><span>Low stock</span></span>
+        <span class="chip-status" style="color:var(--ds-color-inventory-out-text);background:var(--ds-color-inventory-out-background)"><svg class="ico s16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></svg><span>Out of stock</span></span>
+        <span class="chip-status" style="color:var(--ds-color-inventory-reserved-text);background:var(--ds-color-inventory-reserved-background)"><svg class="ico s16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg><span>Reserved</span></span>
+        <span class="chip-status" style="color:var(--ds-color-inventory-damaged-text);background:var(--ds-color-inventory-damaged-background)"><svg class="ico s16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 9v4"/><path d="M12 17h.01"/></svg><span>Damaged</span></span>
+        <span class="chip-status" style="color:var(--ds-color-inventory-pending-text);background:var(--ds-color-inventory-pending-background)"><svg class="ico s16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg><span>Pending</span></span>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8pt">
+        <div>
+          <label class="app-label" for="q-dark">Quantity to issue</label>
+          <input id="q-dark" class="field focus" value="4" aria-describedby="h-dark" />
+          <div id="h-dark" class="msg help">Enter a whole number.</div>
+        </div>
+        <div>
+          <label class="app-label" for="e-dark">Quantity (error)</label>
+          <input id="e-dark" class="field error" value="9" aria-describedby="er-dark" aria-invalid="true" />
+          <div id="er-dark" class="msg err"><svg class="ico s16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 9v4"/><path d="M12 17h.01"/></svg><span>Quantity is higher than stock on hand (4). Enter 4 or less.</span></div>
+        </div>
+        <div>
+          <label class="app-label" for="d-dark">Location (disabled)</label>
+          <input id="d-dark" class="field disabled" value="Bay B-02" disabled />
+        </div>
+        <div>
+          <label class="app-label" for="s-dark">Search</label>
+          <input id="s-dark" class="field" placeholder="Search by SKU" />
+          <div class="msg help"><svg class="ico s16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><span>Press Enter to search.</span></div>
+        </div>
+      </div>
+      <p style="margin:8pt 0 0"><a class="app-link" href="#roles">Stock history</a></p>
+    </div>
+  </div></div>
+  </div>
+  <p class="cap">Buttons: primary, secondary, destructive, disabled. Status labels: text plus Lucide icon. Inputs: default, focus (2 px focus.ring), error (text message with icon, boundary in status.danger.text), disabled. Error copy follows the plain-language example from the brand strategy.</p>
+</section>
+
+<section class="page" id="appendix">
+  <p class="eyebrow">Appendix A · reference only</p>
+  <h2>Other creative directions (not selected)</h2>
+  <p>Directions A and B are kept for future review. They are not used in this book. Full board: design-system/brand/concepts/creative-directions.html.</p>
+  <table>
+    <thead><tr><th></th><th>A · Precision and Control</th><th>B · Approachable Intelligence</th><th>C · Adaptive Operations (approved)</th></tr></thead>
+    <tbody>
+      <tr><td>Concept</td><td>Structured modules, measured, enterprise</td><td>Warm, guiding, plain language</td><td>Modular and growing; one system at any scale</td></tr>
+      <tr><td>Mark</td><td>2×2 modules, one outlined</td><td>Rounded shelf frame with a status dot</td><td>Staircase of modules growing from one accent module</td></tr>
+      <tr><td>Palette</td><td>slate + teal</td><td>warm paper + ink + green/amber</td><td>blue primary + burnt-orange accent</td></tr>
+      <tr><td>Type</td><td>IBM Plex</td><td>Manrope + Exo 2 (landing)</td><td>DM Sans + IBM Plex Mono</td></tr>
+      <tr><td>Scorecard total (of 45)</td><td>33</td><td>31</td><td>38</td></tr>
+    </tbody>
+  </table>
+  <p class="cap">Scorecard values are design-director judgement from CREATIVE_DIRECTION_REVIEW.md, untested.</p>
+</section>
+<section class="page" id="sources">
+  <p class="eyebrow">Appendix B · sources and checks</p>
+  <h2>Where each value comes from</h2>
+  <table>
+    <thead><tr><th>Content</th><th>Source file</th></tr></thead>
+    <tbody>
+      <tr><td>Colour primitives and themes, contrast pairs</td><td>design-system/tokens/** (read through design-system/scripts/tokens-lib.mjs)</td></tr>
+      <tr><td>Generated CSS custom properties used by the application page</td><td>Output of the token library renderCss (same content as design-system/generated/**)</td></tr>
+      <tr><td>Logo SVGs</td><td>design-system/brand/logo/*.svg (inlined, namespace attributes removed)</td></tr>
+      <tr><td>Icons</td><td>lucide-react v0.400.0 (ISC), installed package</td></tr>
+      <tr><td>Positioning, claims, audiences, tone</td><td>docs/design-system/brand/BRAND_STRATEGY.md</td></tr>
+      <tr><td>Logo rules, typography, iconography, motion</td><td>docs/design-system/brand/BRAND_IDENTITY.md</td></tr>
+      <tr><td>Direction approval</td><td>docs/design-system/brand/CREATIVE_DIRECTION_REVIEW.md (commit 61f2d554)</td></tr>
+    </tbody>
+  </table>
+  <h3>Open items that limit this edition</h3>
+  <ul class="tight">
+    <li>Trademark and legal clearance for the name and mark (BLOCKERS item 4).</li>
+    <li>Wordmark is live text; outlines and PNG exports are not made (BLOCKERS item 3).</li>
+    <li>Three-month offer must be confirmed by the business owner before publication.</li>
+    <li>Font files are not bundled; the page uses system fallbacks where DM Sans or IBM Plex Mono are not installed.</li>
+    <li>Dark theme values and the Android palette are not yet reviewed (BLOCKERS items 7 and 9).</li>
+  </ul>
+</section>
+</body>
+</html>
