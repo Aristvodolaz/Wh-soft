@@ -20,12 +20,22 @@ interface PgClient {
 
 const { Client } = require('pg') as { Client: new (config: object) => PgClient };
 
+/** Isolated test database only. Settings come from the environment; there are no defaults. */
+const REQUIRED_PG_ENV = ["STOCK_PG_PORT", "STOCK_PG_DATABASE", "STOCK_PG_USER", "STOCK_PG_PASSWORD"] as const;
+if (process.env.RUN_STOCK_PG === "1") {
+  for (const key of REQUIRED_PG_ENV) {
+    if (!process.env[key]) throw new Error(`${key} is required when RUN_STOCK_PG=1`);
+  }
+  if (!process.env.STOCK_PG_DATABASE!.endsWith("_test")) {
+    throw new Error("STOCK_PG_DATABASE must be a test database (name ends with _test)");
+  }
+}
 const DB = {
-  host: '127.0.0.1',
-  port: Number(process.env.STOCK_PG_PORT ?? 5433),
-  database: process.env.STOCK_PG_DATABASE ?? 'wms_test',
-  user: process.env.STOCK_PG_USER ?? 'wms_user',
-  password: process.env.STOCK_PG_PASSWORD ?? 'wms_password',
+  host: "127.0.0.1",
+  port: Number(process.env.STOCK_PG_PORT),
+  database: process.env.STOCK_PG_DATABASE!,
+  user: process.env.STOCK_PG_USER!,
+  password: process.env.STOCK_PG_PASSWORD!,
 };
 
 const TENANT = '00000000-0000-4000-8000-000000000161';
