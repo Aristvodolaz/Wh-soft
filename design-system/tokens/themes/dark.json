@@ -1,0 +1,75 @@
+{
+  "color": {
+    "$type": "color",
+    "canvas": { "$value": "{color.neutral.950}" },
+    "surface": {
+      "default": { "$value": "{color.neutral.900}" },
+      "elevated": { "$value": "{color.neutral.800}" },
+      "sunken": { "$value": "{color.neutral.950}" }
+    },
+    "overlay": { "scrim": { "$value": "#020617B3" } },
+    "text": {
+      "primary": { "$value": "{color.neutral.50}" },
+      "secondary": { "$value": "{color.neutral.300}" },
+      "muted": { "$value": "{color.neutral.400}" },
+      "disabled": { "$value": "{color.neutral.600}" },
+      "inverse": { "$value": "{color.neutral.950}" },
+      "link": { "$value": "{color.primary.300}" }
+    },
+    "border": {
+      "default": { "$value": "{color.neutral.800}" },
+      "strong": { "$value": "{color.neutral.400}" }
+    },
+    "divider": { "$value": "{color.neutral.800}" },
+    "action": {
+      "primary": {
+        "background": { "$value": "{color.primary.400}" },
+        "backgroundHover": { "$value": "{color.primary.300}" },
+        "backgroundPressed": { "$value": "{color.primary.200}" },
+        "text": { "$value": "{color.neutral.950}" }
+      },
+      "secondary": {
+        "background": { "$value": "{color.neutral.800}" },
+        "backgroundHover": { "$value": "{color.neutral.700}" },
+        "text": { "$value": "{color.neutral.50}" },
+        "border": { "$value": "{color.neutral.400}" }
+      },
+      "destructive": {
+        "background": { "$value": "{color.danger.400}" },
+        "text": { "$value": "{color.neutral.950}" }
+      },
+      "disabled": { "background": { "$value": "{color.neutral.800}" } }
+    },
+    "focus": { "ring": { "$value": "{color.primary.300}" } },
+    "selection": {
+      "background": { "$value": "{color.primary.950}" },
+      "text": { "$value": "{color.primary.100}" }
+    },
+    "interactive": {
+      "hover": { "$value": "{color.neutral.800}" },
+      "pressed": { "$value": "{color.neutral.700}" }
+    },
+    "status": {
+      "success": { "text": { "$value": "{color.success.400}" }, "background": { "$value": "{color.success.950}" } },
+      "warning": { "text": { "$value": "{color.warning.400}" }, "background": { "$value": "{color.warning.950}" } },
+      "danger": { "text": { "$value": "{color.danger.400}" }, "background": { "$value": "{color.danger.950}" } },
+      "info": { "text": { "$value": "{color.info.400}" }, "background": { "$value": "{color.info.950}" } }
+    },
+    "inventory": {
+      "available": { "text": { "$value": "{color.success.400}" }, "background": { "$value": "{color.success.950}" } },
+      "low": { "text": { "$value": "{color.warning.400}" }, "background": { "$value": "{color.warning.950}" } },
+      "out": { "text": { "$value": "{color.danger.400}" }, "background": { "$value": "{color.danger.950}" } },
+      "reserved": { "text": { "$value": "{color.primary.300}" }, "background": { "$value": "{color.primary.950}" } },
+      "incoming": { "text": { "$value": "{color.info.400}" }, "background": { "$value": "{color.info.950}" } },
+      "outgoing": { "text": { "$value": "{color.neutral.200}" }, "background": { "$value": "{color.neutral.800}" } },
+      "pending": { "text": { "$value": "{color.info.400}" }, "background": { "$value": "{color.info.950}" } },
+      "completed": { "text": { "$value": "{color.success.400}" }, "background": { "$value": "{color.success.950}" } },
+      "failed": { "text": { "$value": "{color.danger.400}" }, "background": { "$value": "{color.danger.950}" } },
+      "damaged": { "text": { "$value": "{color.accent.100}" }, "background": { "$value": "{color.accent.950}" } },
+      "expiring": { "text": { "$value": "{color.warning.400}" }, "background": { "$value": "{color.warning.950}" } },
+      "expired": { "text": { "$value": "{color.danger.400}" }, "background": { "$value": "{color.danger.950}" } },
+      "blocked": { "text": { "$value": "{color.neutral.200}" }, "background": { "$value": "{color.neutral.800}" } },
+      "discrepancy": { "text": { "$value": "{color.accent.100}" }, "background": { "$value": "{color.accent.950}" } }
+    }
+  }
+}

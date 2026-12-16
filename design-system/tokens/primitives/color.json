@@ -1,0 +1,43 @@
+{
+  "color": {
+    "$type": "color",
+    "primary": {
+      "50": { "$value": "#EFF6FF" }, "100": { "$value": "#DBEAFE" }, "200": { "$value": "#BFDBFE" },
+      "300": { "$value": "#93C5FD" }, "400": { "$value": "#60A5FA" }, "500": { "$value": "#3B82F6" },
+      "600": { "$value": "#2563EB" }, "700": { "$value": "#1D4ED8" }, "800": { "$value": "#1E40AF" },
+      "900": { "$value": "#1E3A8A" }, "950": { "$value": "#172554" }
+    },
+    "neutral": {
+      "50": { "$value": "#F8FAFC" }, "100": { "$value": "#F1F5F9" }, "200": { "$value": "#E2E8F0" },
+      "300": { "$value": "#CBD5E1" }, "400": { "$value": "#94A3B8" }, "500": { "$value": "#64748B" },
+      "600": { "$value": "#475569" }, "700": { "$value": "#334155" }, "800": { "$value": "#1E293B" },
+      "900": { "$value": "#0F172A" }, "950": { "$value": "#020617" }
+    },
+    "success": {
+      "50": { "$value": "#F0FDF4" }, "100": { "$value": "#DCFCE7" }, "400": { "$value": "#4ADE80" },
+      "500": { "$value": "#22C55E" }, "600": { "$value": "#16A34A" }, "700": { "$value": "#15803D" },
+      "950": { "$value": "#052E16" }
+    },
+    "warning": {
+      "50": { "$value": "#FFFBEB" }, "100": { "$value": "#FEF3C7" }, "400": { "$value": "#FBBF24" },
+      "500": { "$value": "#F59E0B" }, "600": { "$value": "#D97706" }, "700": { "$value": "#B45309" },
+      "950": { "$value": "#451A03" }
+    },
+    "danger": {
+      "50": { "$value": "#FEF2F2" }, "100": { "$value": "#FEE2E2" }, "400": { "$value": "#F87171" },
+      "500": { "$value": "#EF4444" }, "600": { "$value": "#DC2626" }, "700": { "$value": "#B91C1C" },
+      "950": { "$value": "#450A0A" }
+    },
+    "info": {
+      "100": { "$value": "#CFFAFE" }, "400": { "$value": "#22D3EE" }, "500": { "$value": "#06B6D4" },
+      "600": { "$value": "#0891B2" }, "700": { "$value": "#0E7490" }, "950": { "$value": "#083344" }
+    },
+    "accent": {
+      "100": { "$value": "#FFEDD5" }, "600": { "$value": "#C2410C" }, "700": { "$value": "#9A3409" },
+      "950": { "$value": "#431407" }
+    },
+    "paper": { "default": { "$value": "#F4EFE6" }, "raised": { "$value": "#FBF8F2" } },
+    "ink": { "default": { "$value": "#14110E" }, "soft": { "$value": "#4A433C" } },
+    "white": { "$value": "#FFFFFF" }
+  }
+}

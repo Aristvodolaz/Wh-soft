@@ -1,0 +1,22 @@
+{
+  "layout": {
+    "page": { "padding": { "$type": "dimension", "$value": "{space.4}" } },
+    "section": { "gap": { "$type": "dimension", "$value": "{space.8}" } },
+    "gutter": { "$type": "dimension", "$value": "{space.4}" },
+    "card": { "padding": { "$type": "dimension", "$value": "{space.4}" } }
+  },
+  "radius": {
+    "control": { "$type": "dimension", "$value": "{radius.md}" },
+    "card": { "$type": "dimension", "$value": "{radius.lg}" },
+    "pill": { "$type": "dimension", "$value": "{radius.full}" }
+  },
+  "elevation": {
+    "card": { "$type": "shadow", "$value": "{elevation.sm}" },
+    "overlay": { "$type": "shadow", "$value": "{elevation.lg}" }
+  },
+  "motion": {
+    "feedback": { "$type": "duration", "$value": "{motion.duration.instant}" },
+    "transition": { "$type": "duration", "$value": "{motion.duration.standard}" },
+    "emphasis": { "$type": "duration", "$value": "{motion.duration.deliberate}" }
+  }
+}

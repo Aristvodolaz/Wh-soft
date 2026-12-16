@@ -1,0 +1,9 @@
+{
+  "density": {
+    "control": { "height": { "$type": "dimension", "$value": "56px" }, "paddingX": { "$type": "dimension", "$value": "16px" } },
+    "row": { "height": { "$type": "dimension", "$value": "64px" } },
+    "touchTarget": { "min": { "$type": "dimension", "$value": "56px" } },
+    "page": { "padding": { "$type": "dimension", "$value": "16px" } },
+    "section": { "gap": { "$type": "dimension", "$value": "16px" } }
+  }
+}

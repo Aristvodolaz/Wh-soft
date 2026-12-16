@@ -1,0 +1,22 @@
+{
+  "space": {
+    "$type": "dimension",
+    "0": { "$value": "0px" }, "1": { "$value": "4px" }, "2": { "$value": "8px" }, "3": { "$value": "12px" },
+    "4": { "$value": "16px" }, "5": { "$value": "20px" }, "6": { "$value": "24px" }, "8": { "$value": "32px" },
+    "10": { "$value": "40px" }, "12": { "$value": "48px" }, "16": { "$value": "64px" }
+  },
+  "radius": {
+    "$type": "dimension",
+    "none": { "$value": "0px" }, "sm": { "$value": "4px" }, "md": { "$value": "8px" }, "lg": { "$value": "12px" },
+    "xl": { "$value": "16px" }, "2xl": { "$value": "24px" }, "full": { "$value": "9999px" }
+  },
+  "border": {
+    "$type": "dimension",
+    "width": { "default": { "$value": "1px" }, "strong": { "$value": "2px" } }
+  },
+  "breakpoint": {
+    "$type": "dimension",
+    "sm": { "$value": "640px" }, "md": { "$value": "768px" }, "lg": { "$value": "1024px" },
+    "xl": { "$value": "1280px" }, "2xl": { "$value": "1536px" }
+  }
+}
