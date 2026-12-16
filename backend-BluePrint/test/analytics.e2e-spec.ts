@@ -28,9 +28,30 @@ describe('Analytics & Metrics (e2e)', () => {
   // ── GET /metrics ──────────────────────────────────────────────────────────────
 
   describe('GET /api/metrics', () => {
-    it('returns Prometheus text format without authentication', () => {
+    // Metrics are not public: a per-run monitoring token is required (approved decision).
+    const metricsToken = `e2e-${Math.random().toString(36).slice(2)}`;
+    beforeAll(() => {
+      process.env.METRICS_TOKEN = metricsToken;
+    });
+    afterAll(() => {
+      delete process.env.METRICS_TOKEN;
+    });
+
+    it('refuses metrics without the monitoring token', () => {
+      return request(app.getHttpServer()).get('/api/metrics').expect(401);
+    });
+
+    it('refuses metrics with a wrong monitoring token', () => {
       return request(app.getHttpServer())
         .get('/api/metrics')
+        .set('Authorization', 'Bearer wrong-token')
+        .expect(401);
+    });
+
+    it('returns Prometheus text format with the monitoring token', () => {
+      return request(app.getHttpServer())
+        .get('/api/metrics')
+        .set('Authorization', `Bearer ${metricsToken}`)
         .expect(200)
         .expect('Content-Type', /text\/plain/)
         .expect((res) => {
