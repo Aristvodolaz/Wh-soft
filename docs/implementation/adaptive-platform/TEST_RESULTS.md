@@ -11,9 +11,11 @@ Status date: 2026-12-16. Only results actually executed are listed.
 | Landing type check | `npx tsc --noEmit` | landing-BluePrint | 0 | pass | Type check only. |
 | Web Jest | not run | web-BluePrint | - | NOT_RUN | Known configuration failure (B-06). |
 | Web lint and production build | not run | web-BluePrint | - | NOT_RUN | Not attempted in this wave. |
-| Android Gradle tests and build | not run | android-BluePrint | - | BLOCKED | No Java runtime (B-02). |
-| Migration chain on PostgreSQL | not run | - | - | BLOCKED | No isolated database (B-01). |
-| Backend e2e and PG specs | not run | backend-BluePrint | - | BLOCKED | No isolated database (B-01). |
+| Android unit tests (before B-07 fix) | `gradlew.bat testDebugUnitTest` (JAVA_HOME = Corretto 17.0.16) | android-BluePrint | 0 | BUILD SUCCESSFUL; 43 tests, 0 failures | Baseline. |
+| Android unit tests, debug and release assembles | `gradlew.bat testDebugUnitTest assembleDebug assembleRelease` | android-BluePrint | 0 | BUILD SUCCESSFUL; 44 tests, 0 failures, 0 skipped; app-debug.apk and app-release-unsigned.apk produced | Release APK is unsigned. Device or emulator run not performed. |
+| Android manifest check | merged manifests in app/build | android-BluePrint | - | release: no usesCleartextTraffic, networkSecurityConfig set; debug: networkSecurityConfig set | Read from build output. |
+| Migration chain on PostgreSQL | see section below | backend-BluePrint | 0 | Verified on isolated PostgreSQL 16.14 | |
+| Backend e2e and PG specs (RUN_STOCK_PG) | not run | backend-BluePrint | - | NOT_RUN | Migrated database now available; not yet executed. |
 
 ## 2026-12-16 — isolated PostgreSQL 16 verification
 

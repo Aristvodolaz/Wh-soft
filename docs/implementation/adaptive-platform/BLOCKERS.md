@@ -2,31 +2,29 @@
 
 Status date: 2026-12-16. Branch `feature/adaptive-inventory-platform`.
 
-## B-01 PostgreSQL environment — RESOLVED 2026-12-16 (isolated instance on 127.0.0.1:15432; see TEST_RESULTS.md)
-- Docker is not installed. No `psql` or `pg_ctl` on PATH.
-- Something accepts TCP connections on 127.0.0.1:5432. The example test settings (`wms_user`) were rejected with SQLSTATE 28P01. The owner, the database contents and the credentials are unknown.
-- The example settings point to port 5433, which refuses connections.
-- Decision needed: an isolated test database with dedicated credentials, which the user provides. Nothing was created or changed on the server at 5432.
+## B-01 PostgreSQL environment — RESOLVED
+- Isolated PostgreSQL 16.14 on 127.0.0.1:15432 with its own role and data directory (outside the repository). Migrations, contract tests and the upgrade simulation ran there. See TEST_RESULTS.md.
+- The unknown instance on 127.0.0.1:5432 was not used, modified or given databases.
 
-## B-02 No Java runtime (blocks P0-11, P1-08)
-- `java` is not on PATH, so Gradle cannot run. Installing a JDK needs approval.
+## B-02 Java runtime — RESOLVED
+- JDK 17 (Amazon Corretto 17.0.16) is used through `JAVA_HOME`. Gradle 9.6 wrapper and AGP run; unit tests and debug/release assembles pass (TEST_RESULTS.md).
 
-## B-03 Tracked local configuration
-- `.claude/settings.local.json` is tracked in the repository root, `landing-BluePrint/` and `web-BluePrint/`. Removing them from the index (`git rm --cached`) changes Git history of the branch and needs approval.
+## B-03 Tracked local configuration — RESOLVED
+- Local settings files removed from the index in commit 53f37ce1; physical files kept.
 
-## B-04 Sensitive research material in the working tree (not committed)
-- `research/` and `output/` contain lead lists with contact data, outreach letters and a commercial PDF. They are excluded from all commits. Recommended: add ignore rules and move them outside the repository. Needs approval.
+## B-04 Sensitive research material — RESOLVED
+- `research/`, `output/` and `docs/BUSINESS_PLAN_CHECKLIST.md` are gitignored and never committed.
 
-## B-05 PICKED semantics (blocks P0-03 completion)
-- Business decision: must a PICKED status require the full quantity in `order_picks`, or may it be partial? Current code allows PICKED with no picks.
+## B-05 PICKED semantics — DECIDED, implementation pending
+- Decision (user, 2026-12-16): PICKED means the full required scope was picked. Partial picks are allowed. Shipping reduces stock. A partial shipment must not mark the whole order shipped. Cancellation releases only the remaining reservation. Example: 100 ordered, 40 + 60 picked.
+- Not yet implemented. Migration 023 only enforces that a pick line belongs to its order.
 
 ## B-06 Web Jest configuration (blocks P0-09)
 - `web-BluePrint/jest.config.ts` fails to compile (TS2345). Fix is in scope but not yet done.
 
-## B-07 Android security findings from automated review of commit 700f5a16 (open)
-- MEDIUM: `scanner/HardwareScannerReceiver.kt` registers the scan receiver with `RECEIVER_EXPORTED` and no permission. Any app can send scan intents. Planned fix: signature-level permission, `setPackage` for vendor broadcasts, `RECEIVER_NOT_EXPORTED` where the vendor allows it.
-- MEDIUM: `AndroidManifest.xml` sets `usesCleartextTraffic="true"`. Planned fix: remove it, add `network_security_config.xml` that allows cleartext only for debug builds and the emulator host, and reject non-https base URLs in release builds.
-- Status: recorded, not fixed in this wave. Belongs to P0-06 / Workstream B with Android build verification (P0-11).
-
-## B-08 Port 5432 instance (status)
-- An unknown PostgreSQL instance on 127.0.0.1:5432 rejected the example credentials (28P01). It was not used, not modified and no database was created on it. The project's isolated instance runs on 15432.
+## B-07 Android security findings — PARTIALLY REMEDIATED
+- Cleartext traffic: FIXED. Release manifest no longer sets `usesCleartextTraffic`; `network_security_config.xml` refuses cleartext in release. A debug-only overlay allows cleartext for 10.0.2.2, localhost and 127.0.0.1. The release build still uses `DEFAULT_API_BASE_URL` (http, emulator host): release users must enter an https base URL, and the emulator default needs a per-build value (open).
+- Exported scan receiver: PARTIALLY FIXED. Payloads are now bounded to 512 characters at the trust boundary (`MAX_RAW_VALUE_LENGTH`).
+  - Residual risk, accepted for now: the receiver stays `RECEIVER_EXPORTED` because Zebra DataWedge, Honeywell and Urovo deliver scans from their own processes. Any installed app can therefore send a scan broadcast.
+  - Consequence is limited: scan handling calls only read endpoints (`GET /inventory/scan`, task lookup). An injected scan cannot change stock, but it can drive lookups and change what is shown.
+  - Not done: `RECEIVER_NOT_EXPORTED` for the custom `com.wmsplatform.SCAN_ACTION` would break a DataWedge profile if one uses that action. Needs confirmation from the people who configure the devices before changing it.

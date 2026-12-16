@@ -172,6 +172,9 @@ class KeyboardWedgeBuffer(
 }
 
 /** Dispatches vendor Intent actions and suppresses duplicate scans inside debounceWindowMs. */
+/** Longest accepted scan payload; real barcodes and QR tokens are far shorter. */
+const val MAX_RAW_VALUE_LENGTH = 512
+
 class HardwareScannerDispatcher(
     private val adapters: List<HardwareScanAdapter> = listOf(
         ZebraDataWedgeAdapter(),
@@ -198,7 +201,8 @@ class HardwareScannerDispatcher(
     @Synchronized
     fun acceptEvent(event: HardwareScanEvent): HardwareScanEvent? {
         val cleaned = event.rawValue.trim()
-        if (cleaned.isEmpty()) return null
+        // Broadcast senders are not authenticated, so bound the payload before it reaches the lookup.
+        if (cleaned.isEmpty() || cleaned.length > MAX_RAW_VALUE_LENGTH) return null
         val now = event.timestampMs
         if (lastRawValue == cleaned && lastAcceptedAtMs != Long.MIN_VALUE && now - lastAcceptedAtMs < debounceWindowMs) {
             return null

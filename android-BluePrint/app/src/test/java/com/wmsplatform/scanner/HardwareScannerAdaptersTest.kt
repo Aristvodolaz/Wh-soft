@@ -160,6 +160,18 @@ class HardwareScannerAdaptersTest {
     }
 
     @Test
+    fun dispatcherRejectsEmptyAndOversizedPayloadsFromUnauthenticatedBroadcasts() {
+        val dispatcher = HardwareScannerDispatcher(clockMs = { 0L })
+        val oversized = "A".repeat(MAX_RAW_VALUE_LENGTH + 1)
+        assertNull(dispatcher.acceptEvent(HardwareScanEvent(oversized, ScanCodeFormat.UNKNOWN, ScannerVendor.ZEBRA_DATAWEDGE, timestampMs = 1L)))
+        assertNull(dispatcher.acceptEvent(HardwareScanEvent("   ", ScanCodeFormat.UNKNOWN, ScannerVendor.ZEBRA_DATAWEDGE, timestampMs = 2L)))
+
+        val atLimit = "B".repeat(MAX_RAW_VALUE_LENGTH)
+        val accepted = dispatcher.acceptEvent(HardwareScanEvent(atLimit, ScanCodeFormat.UNKNOWN, ScannerVendor.ZEBRA_DATAWEDGE, timestampMs = 3L))
+        assertNotNull(accepted)
+    }
+
+    @Test
     fun keyboardWedgeBufferCapturesFastScannerBurstAndIgnoresSlowTyping() {
         val wedge = KeyboardWedgeBuffer(maxInterCharGapMs = 120L, minBarcodeLength = 3)
 
