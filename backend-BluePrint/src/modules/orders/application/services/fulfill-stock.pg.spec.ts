@@ -12,10 +12,10 @@ const { Client } = require('pg') as { Client: new (config: object) => PgClient }
 /** Isolated test database only. Never the developer .env database. */
 const DB = {
   host: '127.0.0.1',
-  port: 5433,
-  database: 'wms_test',
-  user: 'wms_user',
-  password: 'wms_password',
+  port: Number(process.env.STOCK_PG_PORT ?? 5433),
+  database: process.env.STOCK_PG_DATABASE ?? 'wms_test',
+  user: process.env.STOCK_PG_USER ?? 'wms_user',
+  password: process.env.STOCK_PG_PASSWORD ?? 'wms_password',
 };
 
 const TENANT = '00000000-0000-4000-8000-0000000000a1';
@@ -65,10 +65,15 @@ describePg('postgres pick and ship', () => {
       type varchar NOT NULL, status varchar NOT NULL, shipped_at timestamptz)`);
     await db.query(`CREATE TABLE order_items (
       id uuid PRIMARY KEY, tenant_id uuid NOT NULL, order_id uuid NOT NULL, product_id uuid NOT NULL,
-      requested_quantity int NOT NULL, picked_quantity int NOT NULL DEFAULT 0)`);
+      requested_quantity int NOT NULL, picked_quantity int NOT NULL DEFAULT 0,
+      status varchar NOT NULL DEFAULT 'ALLOCATED')`);
     await db.query(`CREATE TABLE order_picks (
       id uuid PRIMARY KEY, tenant_id uuid NOT NULL, order_id uuid NOT NULL, order_item_id uuid NOT NULL,
-      inventory_item_id uuid NOT NULL, cell_id uuid, lot_number varchar, quantity int NOT NULL, barcode varchar NOT NULL)`);
+      inventory_item_id uuid NOT NULL, cell_id uuid, lot_number varchar, quantity int NOT NULL, barcode varchar NOT NULL,
+      shipped_quantity int NOT NULL DEFAULT 0)`);
+    await db.query(`CREATE TABLE order_reservations (
+      id uuid PRIMARY KEY, tenant_id uuid NOT NULL, order_id uuid NOT NULL, order_item_id uuid NOT NULL,
+      inventory_item_id uuid NOT NULL, quantity int NOT NULL, released boolean NOT NULL DEFAULT false)`);
     await db.query(`CREATE TABLE order_shipments (
       id uuid PRIMARY KEY, tenant_id uuid NOT NULL, order_id uuid NOT NULL, deducted int NOT NULL, partial boolean NOT NULL)`);
     await db.query(`CREATE TABLE inventory_movements (
@@ -83,6 +88,11 @@ describePg('postgres pick and ship', () => {
       `INSERT INTO inventory_items (id, tenant_id, warehouse_id, product_id, cell_id, quantity, reserved_quantity, lot_number)
        VALUES ($1,$2,$3,$4,$5,10,5,'LOT-1')`,
       [STOCK, TENANT, WAREHOUSE, PRODUCT, CELL],
+    );
+    await db.query(
+      `INSERT INTO order_reservations (id, tenant_id, order_id, order_item_id, inventory_item_id, quantity, released)
+       VALUES ('00000000-0000-4000-8000-000000000081',$1,$2,$3,$4,5,false)`,
+      [TENANT, ORDER, LINE, STOCK],
     );
     await db.query(
       `INSERT INTO orders (id, tenant_id, warehouse_id, type, status) VALUES ($1,$2,$3,'OUTBOUND','IN_PICKING')`,
@@ -107,7 +117,7 @@ describePg('postgres pick and ship', () => {
     return db;
   }
 
-  it('keeps a partial pick after reload, refuses an incomplete ship, and does not deduct twice', async () => {
+  it('keeps a partial pick after reload, refuses an incomplete ship, ships partially once, and keeps IN_PICKING', async () => {
     const client = needDb();
     await expect(
       applyPick(sqlOf(client), {
@@ -163,7 +173,7 @@ describePg('postgres pick and ship', () => {
     expect(Number(held.rows[0].reserved_quantity)).toBe(5);
 
     const shipped = await applyShip(sqlOf(client), { ...ship, allowPartial: true });
-    expect(shipped).toEqual({ deducted: 3, status: 'SHIPPED' });
+    expect(shipped).toEqual({ deducted: 3, status: 'IN_PICKING' });
     const repeat = await applyShip(sqlOf(client), { ...ship, allowPartial: true });
     expect(repeat.deducted).toBe(0);
     const stock = await client.query(
@@ -177,7 +187,7 @@ describePg('postgres pick and ship', () => {
       `SELECT type, SUM(quantity)::int AS quantity FROM inventory_movements GROUP BY type`,
     );
     expect(Number(stock.rows[0].quantity)).toBe(7);
-    expect(Number(stock.rows[0].reserved_quantity)).toBe(0);
+    expect(Number(stock.rows[0].reserved_quantity)).toBe(2);
     expect(Number(line.rows[0].picked_quantity)).toBe(3);
     expect(journal.rows).toEqual([{ type: 'OUTBOUND', quantity: 3 }]);
   });

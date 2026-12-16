@@ -15,7 +15,11 @@ export interface PickResult {
   pickedTotal: number;
 }
 
-/** Save one pick. The same command id does not insert a second row. */
+/**
+ * Save one pick. Lock order: orders, then order_items, then inventory_items (same as reserve and cancel).
+ * Every command takes the order row lock first, so the idempotency check below cannot race.
+ * PICKED is set only when every line has picked_quantity equal to requested_quantity.
+ */
 export async function applyPick(
   sql: Sql,
   input: {
@@ -30,20 +34,6 @@ export async function applyPick(
     lotNumber?: string | null;
   },
 ): Promise<PickResult> {
-  const saved = list<PickResult>(
-    await sql.query(
-      `SELECT order_item_id AS "orderItemId", inventory_item_id AS "inventoryItemId",
-              cell_id AS "cellId", lot_number AS "lotNumber", quantity
-       FROM order_picks WHERE id = $1 AND tenant_id = $2`,
-      [input.commandId, input.tenantId],
-    ),
-  );
-  if (saved[0]) {
-    return { ...saved[0], quantity: 0, pickedTotal: Number(saved[0].quantity) };
-  }
-  if (!Number.isInteger(input.quantity) || input.quantity < 1) {
-    throw AppException.unprocessable('Pick quantity must be a positive integer');
-  }
   const orders = list<{ status: string; warehouse_id: string }>(
     await sql.query(
       `SELECT status, warehouse_id FROM orders WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
@@ -52,6 +42,45 @@ export async function applyPick(
   );
   const order = orders[0];
   if (!order) throw AppException.notFound('Order', input.orderId);
+
+  const saved = list<{
+    orderId: string;
+    orderItemId: string;
+    inventoryItemId: string;
+    cellId: string | null;
+    lotNumber: string | null;
+    quantity: number | string;
+  }>(
+    await sql.query(
+      `SELECT order_id AS "orderId", order_item_id AS "orderItemId", inventory_item_id AS "inventoryItemId",
+              cell_id AS "cellId", lot_number AS "lotNumber", quantity
+       FROM order_picks WHERE id = $1 AND tenant_id = $2`,
+      [input.commandId, input.tenantId],
+    ),
+  );
+  if (saved[0]) {
+    if (String(saved[0].orderId).toLowerCase() !== input.orderId.toLowerCase()) {
+      throw AppException.conflict('Command id was already used for another order');
+    }
+    // Repeated command: no new effect. quantity is 0 because nothing new was applied.
+    const current = list<{ picked: number | string }>(
+      await sql.query(
+        `SELECT picked_quantity AS picked FROM order_items WHERE id = $1 AND tenant_id = $2`,
+        [saved[0].orderItemId, input.tenantId],
+      ),
+    );
+    return {
+      orderItemId: saved[0].orderItemId,
+      inventoryItemId: saved[0].inventoryItemId,
+      cellId: saved[0].cellId,
+      lotNumber: saved[0].lotNumber,
+      quantity: 0,
+      pickedTotal: Number(current[0]?.picked ?? 0),
+    };
+  }
+  if (!Number.isInteger(input.quantity) || input.quantity < 1) {
+    throw AppException.unprocessable('Pick quantity must be a positive integer');
+  }
   if (order.status !== 'IN_PICKING') throw AppException.unprocessable('Order is not in picking');
   const code = input.barcode.trim();
   const lines = list<{
@@ -126,10 +155,32 @@ export async function applyPick(
       code,
     ],
   );
-  await sql.query(`UPDATE order_items SET picked_quantity = picked_quantity + $1 WHERE id = $2`, [
-    input.quantity,
-    line.id,
-  ]);
+  // The guard keeps picked_quantity <= requested_quantity even if the check above is bypassed.
+  const updated = list<{ picked: number | string }>(
+    await sql.query(
+      `UPDATE order_items
+       SET picked_quantity = picked_quantity + $1,
+           status = CASE WHEN picked_quantity + $1 = requested_quantity THEN 'PICKED' ELSE status END
+       WHERE id = $2 AND tenant_id = $3 AND picked_quantity + $1 <= requested_quantity
+       RETURNING picked_quantity AS picked`,
+      [input.quantity, line.id, input.tenantId],
+    ),
+  );
+  if (!updated.length) throw AppException.unprocessable('Pick quantity exceeds the line');
+
+  const open = list<{ open: number | string }>(
+    await sql.query(
+      `SELECT COUNT(*) AS open FROM order_items
+       WHERE order_id = $1 AND tenant_id = $2 AND picked_quantity < requested_quantity`,
+      [input.orderId, input.tenantId],
+    ),
+  );
+  if (Number(open[0]?.open ?? 0) === 0) {
+    await sql.query(
+      `UPDATE orders SET status = 'PICKED' WHERE id = $1 AND tenant_id = $2 AND status = 'IN_PICKING'`,
+      [input.orderId, input.tenantId],
+    );
+  }
   return {
     orderItemId: line.id,
     inventoryItemId: stock.id,
@@ -140,7 +191,12 @@ export async function applyPick(
   };
 }
 
-/** Deduct the picked quantity once. An incomplete order ships only when partial ship is allowed. */
+/**
+ * Ship every picked unit that has not shipped yet, once per command id.
+ * Stock is reduced for the unshipped picks. Only this order's reservations on the lot are consumed.
+ * The order becomes SHIPPED only when all requested quantity is picked and shipped.
+ * Lock order: orders, then inventory_items (ascending id), then order_reservations per lot.
+ */
 export async function applyShip(
   sql: Sql,
   input: {
@@ -151,13 +207,6 @@ export async function applyShip(
     performedBy: string;
   },
 ): Promise<{ deducted: number; status: string }> {
-  const existing = list<{ deducted: number | string }>(
-    await sql.query(`SELECT deducted FROM order_shipments WHERE id = $1 AND tenant_id = $2`, [
-      input.commandId,
-      input.tenantId,
-    ]),
-  );
-  if (existing[0]) return { deducted: 0, status: 'SHIPPED' };
   const orders = list<{ status: string; type: string; warehouse_id: string }>(
     await sql.query(
       `SELECT status, type, warehouse_id FROM orders WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
@@ -166,6 +215,19 @@ export async function applyShip(
   );
   const order = orders[0];
   if (!order) throw AppException.notFound('Order', input.orderId);
+
+  const existing = list<{ orderId: string }>(
+    await sql.query(
+      `SELECT order_id AS "orderId" FROM order_shipments WHERE id = $1 AND tenant_id = $2`,
+      [input.commandId, input.tenantId],
+    ),
+  );
+  if (existing[0]) {
+    if (String(existing[0].orderId).toLowerCase() !== input.orderId.toLowerCase()) {
+      throw AppException.conflict('Command id was already used for another order');
+    }
+    return { deducted: 0, status: order.status };
+  }
   if (order.status === 'SHIPPED') throw AppException.unprocessable('Order is already shipped');
   if (!['IN_PICKING', 'PICKED', 'PACKED'].includes(order.status)) {
     throw AppException.unprocessable('Order cannot be shipped from this status');
@@ -179,41 +241,69 @@ export async function applyShip(
   );
   const requested = Number(totals[0]?.requested ?? 0);
   const picked = Number(totals[0]?.picked ?? 0);
-  if (requested < 1 || picked < 1 || (picked < requested && !input.allowPartial)) {
+  if (requested < 1 || (picked < requested && !input.allowPartial)) {
     throw AppException.unprocessable('Incomplete order cannot be shipped');
   }
-  const picks = list<{ inventory_item_id: string; quantity: number | string }>(
+  const lots = list<{ inventory_item_id: string; deduct: number | string }>(
     await sql.query(
-      `SELECT inventory_item_id, SUM(quantity) AS quantity FROM order_picks
-       WHERE order_id = $1 AND tenant_id = $2 GROUP BY inventory_item_id ORDER BY inventory_item_id`,
+      `SELECT inventory_item_id, SUM(quantity - shipped_quantity) AS deduct FROM order_picks
+       WHERE order_id = $1 AND tenant_id = $2 AND shipped_quantity < quantity
+       GROUP BY inventory_item_id HAVING SUM(quantity - shipped_quantity) > 0
+       ORDER BY inventory_item_id`,
       [input.orderId, input.tenantId],
     ),
   );
-  for (const pick of picks) {
-    const deduct = Number(pick.quantity);
-    const rows = list<{
-      id: string;
-      quantity: number | string;
-      reserved_quantity: number | string;
-    }>(
+  const toShip = lots.reduce((sum, lot) => sum + Number(lot.deduct), 0);
+  if (toShip < 1) throw AppException.unprocessable('Nothing to ship');
+
+  for (const lot of lots) {
+    const deduct = Number(lot.deduct);
+    const rows = list<{ id: string; quantity: number | string; reserved_quantity: number | string }>(
       await sql.query(
         `SELECT id, quantity, reserved_quantity FROM inventory_items
          WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
-        [pick.inventory_item_id, input.tenantId],
+        [lot.inventory_item_id, input.tenantId],
       ),
     );
     const stock = rows[0];
     if (!stock || Number(stock.quantity) < deduct) {
       throw AppException.unprocessable('Pick quantity exceeds the stock');
     }
-    const release = Math.min(Number(stock.reserved_quantity), requested);
-    await sql.query(
-      `UPDATE inventory_items
-       SET quantity = quantity - $1,
-           reserved_quantity = GREATEST(reserved_quantity - $2, 0)
-       WHERE id = $3 AND tenant_id = $4 AND quantity >= $1`,
-      [deduct, release, stock.id, input.tenantId],
+    const reservations = list<{ id: string; quantity: number | string }>(
+      await sql.query(
+        `SELECT id, quantity FROM order_reservations
+         WHERE order_id = $1 AND tenant_id = $2 AND inventory_item_id = $3 AND released = false
+         ORDER BY id FOR UPDATE`,
+        [input.orderId, input.tenantId, stock.id],
+      ),
     );
+    const ownHeld = reservations.reduce((sum, row) => sum + Number(row.quantity), 0);
+    const consume = Math.min(deduct, ownHeld);
+    // Shipping must not eat reservations held by other orders.
+    if (Number(stock.quantity) - deduct < Number(stock.reserved_quantity) - consume) {
+      throw AppException.unprocessable('Pick quantity exceeds the available stock');
+    }
+    let left = consume;
+    for (const row of reservations) {
+      if (left <= 0) break;
+      const take = Math.min(Number(row.quantity), left);
+      left -= take;
+      await sql.query(
+        `UPDATE order_reservations SET quantity = quantity - $1, released = (quantity - $1 = 0)
+         WHERE id = $2 AND tenant_id = $3`,
+        [take, row.id, input.tenantId],
+      );
+    }
+    const updated = list<{ id: string }>(
+      await sql.query(
+        `UPDATE inventory_items
+         SET quantity = quantity - $1, reserved_quantity = reserved_quantity - $2
+         WHERE id = $3 AND tenant_id = $4 AND quantity >= $1 AND reserved_quantity >= $2
+         RETURNING id`,
+        [deduct, consume, stock.id, input.tenantId],
+      ),
+    );
+    if (!updated.length) throw AppException.conflict('Stock changed since it was read');
     await sql.query(
       `INSERT INTO inventory_movements (
          id, tenant_id, warehouse_id, product_id, inventory_item_id, from_cell_id,
@@ -225,9 +315,17 @@ export async function applyShip(
     );
   }
   await sql.query(
-    `INSERT INTO order_shipments (id, tenant_id, order_id, deducted, partial) VALUES ($1,$2,$3,$4,$5)`,
-    [input.commandId, input.tenantId, input.orderId, picked, picked < requested],
+    `UPDATE order_picks SET shipped_quantity = quantity
+     WHERE order_id = $1 AND tenant_id = $2 AND shipped_quantity < quantity`,
+    [input.orderId, input.tenantId],
   );
+  const complete = picked >= requested;
+  await sql.query(
+    `INSERT INTO order_shipments (id, tenant_id, order_id, deducted, partial) VALUES ($1,$2,$3,$4,$5)`,
+    [input.commandId, input.tenantId, input.orderId, toShip, !complete],
+  );
+  if (!complete) return { deducted: toShip, status: order.status };
+
   const updated = list<{ id: string }>(
     await sql.query(
       `UPDATE orders SET status = 'SHIPPED', shipped_at = now()
@@ -236,5 +334,5 @@ export async function applyShip(
     ),
   );
   if (!updated.length) throw AppException.conflict('Order changed since it was read');
-  return { deducted: picked, status: 'SHIPPED' };
+  return { deducted: toShip, status: 'SHIPPED' };
 }

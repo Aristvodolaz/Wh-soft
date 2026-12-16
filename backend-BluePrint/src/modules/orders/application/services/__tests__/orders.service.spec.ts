@@ -295,6 +295,15 @@ describe('OrdersService', () => {
       ).rejects.toThrow(AppException);
     });
 
+    it('rejects IN_PICKING → PICKED through the generic path (only the pick command sets PICKED)', async () => {
+      orderRepository.findById.mockResolvedValueOnce(makeOrder({ status: OrderStatus.IN_PICKING }));
+
+      await expect(
+        service.transitionStatus(TENANT, ORDER_ID, OrderStatus.PICKED, USER_ID),
+      ).rejects.toThrow(/set by the pick command/);
+      expect(orderRepository.save).not.toHaveBeenCalled();
+    });
+
     it('rejects PACKED → SHIPPED without the shipment command (would skip stock reduction)', async () => {
       const order = makeOrder({ status: OrderStatus.PACKED });
       orderRepository.findById.mockResolvedValueOnce(order);

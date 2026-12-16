@@ -260,6 +260,11 @@ export class OrdersService {
       throw AppException.unprocessable('Shipping requires a shipment command with commandId');
     }
 
+    // PICKED means every line is fully picked. Only the pick command can establish that.
+    if (targetStatus === OrderStatus.PICKED) {
+      throw AppException.unprocessable('PICKED is set by the pick command when all lines are full');
+    }
+
     if (targetStatus === OrderStatus.CONFIRMED) {
       if (!order.items?.length) throw AppException.unprocessable('Empty order cannot be confirmed');
       await this.dataSource.transaction(async (manager) => {
