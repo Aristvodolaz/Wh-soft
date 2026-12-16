@@ -1,6 +1,6 @@
 # Creative direction review
 
-Status: IMPLEMENTED (three directions) · provisional selection recorded · **not owner-approved**.
+Status: IMPLEMENTED (three directions) · Direction C **approved by the owner** as the working direction (2026-12-16).
 
 Visual board: [../../../design-system/brand/concepts/creative-directions.html](../../../design-system/brand/concepts/creative-directions.html) (opens in any browser; no network needed).
 
@@ -38,7 +38,7 @@ Visual board: [../../../design-system/brand/concepts/creative-directions.html](.
 
 **Reversibility.** Everything is token-driven. Changing the primary or accent is a token edit, regenerated into Web and Android outputs (verified in [TEST_RESULTS.md](../TEST_RESULTS.md) AT-DS-01). The mark is a single SVG file set. The reversal cost is therefore low.
 
-**Not approved.** No owner or stakeholder approval exists. Proceed with C as a working direction. Owner review is listed in [BLOCKERS.md](../BLOCKERS.md).
+**Approved.** The owner approved C as the working direction on 2026-12-16. Changing it later is still possible through tokens and SVG files.
 
 ## Preserved alternatives
 

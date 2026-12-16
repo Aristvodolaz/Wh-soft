@@ -4,7 +4,7 @@ Status legend: BLOCKED = work cannot proceed. DECISION = work continues on a pro
 
 | # | Type | Item | Impact | What unblocks it |
 | --- | --- | --- | --- | --- |
-| 1 | DECISION | Owner approval of Direction C (Adaptive Operations), its palette and the logo | Brand is provisional; reversible through tokens and SVG files | Owner review of `brand/CREATIVE_DIRECTION_REVIEW.md` and the board |
+| 1 | RESOLVED | Owner approved Direction C (Adaptive Operations) as the working direction (2026-12-16). Palette and logo follow the approval; trademark clearance is still open (item 4). | None for direction | — |
 | 2 | BLOCKED (existing) | Web `npm test` does not start: `jest.config.ts` fails type-check against Jest 30 types (fakeTimers option) and the Jest TypeScript loader rejects `moduleResolution: bundler`. Pre-existing, not caused by this work. **The web CI job currently fails at this step.** | CI red on the web job; tests verified only with an equivalent config (110/110) | Small fix in test configuration (e.g. a `jest.config.js` or aligned types). Not changed here because it is outside the design scope and touches test infrastructure. |
 | 3 | BLOCKED | Wordmark is live text; no outlined version; no PNG exports | Logo not print-ready; viewer-dependent wordmark | Install a verified SVG rasteriser or outliner (free dev tool, within mission permission) and export; or outline in a vector editor. |
 | 4 | DECISION + legal | Trademark and legal clearance for "INVENTUM" and the mark | Cannot be used in commerce until cleared | Separate legal review. Not claimed in any document. |
