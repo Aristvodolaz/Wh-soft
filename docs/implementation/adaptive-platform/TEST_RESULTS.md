@@ -14,3 +14,27 @@ Status date: 2026-12-16. Only results actually executed are listed.
 | Android Gradle tests and build | not run | android-BluePrint | - | BLOCKED | No Java runtime (B-02). |
 | Migration chain on PostgreSQL | not run | - | - | BLOCKED | No isolated database (B-01). |
 | Backend e2e and PG specs | not run | backend-BluePrint | - | BLOCKED | No isolated database (B-01). |
+
+## 2026-12-16 — isolated PostgreSQL 16 verification
+
+Environment: PostgreSQL 16.14 (embedded Windows binaries from the npm package
+@embedded-postgres/windows-x64@16.14.0-beta.17, stored outside the repository), loopback
+127.0.0.1:15432, dedicated data directory and role. Port 5432 was not used. Test credentials are
+in a gitignored local file and are not recorded here.
+
+| Check | Command | Exit | Result | Limits |
+|---|---|---|---|---|
+| Empty DB, full chain | `npm run migration:run:test` (DB inventum_migration_test) | 0 | Applied 22 migrations (001–022) | Before 023 existed. |
+| Re-run | same | 0 | Applied 0 | Idempotent. |
+| Add 023 | `npm run migration:run:test` | 0 | Applied 1 (023) | |
+| Schema verification | `pg` query on information_schema / pg_constraint | 0 | Five tables present; composite tenant FKs; check constraints; unique (tenant_id,id) indexes on order_items and tasks; quantity is integer like inventory_items | Read-only query. |
+| Empty DB, full chain (upgrade DB) | `npm run migration:run` (DB inventum_upgrade_test) | 0 | 23 migrations recorded | |
+| Upgrade from 021 state | simulated: drop 022/023 objects and records, keep probe row, run migrations | 0 | 022 and 023 applied; probe row preserved; re-run: "No migrations are pending" | Simulation of the 021 state, not a real prior release. |
+| Migration contract tests | `RUN_MIGRATION_PG=1 npx jest src/infrastructure/database/migration-contract.pg.spec.ts` | 0 | 8 passed, 0 failed, 0 skipped | Covers valid partial pick, cross-order pick rejection, cross-tenant pick, quantity>0, duplicate command id, cross-tenant task_events/task_effects/slotting. |
+| Same spec without flag | `npx jest …migration-contract…` | 0 | 8 skipped | Expected without a database. |
+| Backend type check | `npx tsc --noEmit --incremental false` | 0 | pass | |
+| Backend unit tests | `npx jest --runInBand` | 0 | 32 suites passed, 10 skipped; 205 passed, 31 skipped | PG specs still skipped (RUN_STOCK_PG not set). |
+
+Not yet run against PostgreSQL: existing `*.pg.spec.ts` suites (RUN_STOCK_PG), API e2e specs,
+concurrency tests, backup and restore. Migration 022's column-compatibility guard for a pre-existing
+incompatible table is implemented but not yet tested with a conflicting table.

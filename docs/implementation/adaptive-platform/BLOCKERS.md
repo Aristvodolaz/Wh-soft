@@ -2,7 +2,7 @@
 
 Status date: 2026-12-16. Branch `feature/adaptive-inventory-platform`.
 
-## B-01 No verified PostgreSQL environment (blocks P0-02, P0-05, P0-10, P1-03, P1-06)
+## B-01 PostgreSQL environment — RESOLVED 2026-12-16 (isolated instance on 127.0.0.1:15432; see TEST_RESULTS.md)
 - Docker is not installed. No `psql` or `pg_ctl` on PATH.
 - Something accepts TCP connections on 127.0.0.1:5432. The example test settings (`wms_user`) were rejected with SQLSTATE 28P01. The owner, the database contents and the credentials are unknown.
 - The example settings point to port 5433, which refuses connections.
@@ -27,3 +27,6 @@ Status date: 2026-12-16. Branch `feature/adaptive-inventory-platform`.
 - MEDIUM: `scanner/HardwareScannerReceiver.kt` registers the scan receiver with `RECEIVER_EXPORTED` and no permission. Any app can send scan intents. Planned fix: signature-level permission, `setPackage` for vendor broadcasts, `RECEIVER_NOT_EXPORTED` where the vendor allows it.
 - MEDIUM: `AndroidManifest.xml` sets `usesCleartextTraffic="true"`. Planned fix: remove it, add `network_security_config.xml` that allows cleartext only for debug builds and the emulator host, and reject non-https base URLs in release builds.
 - Status: recorded, not fixed in this wave. Belongs to P0-06 / Workstream B with Android build verification (P0-11).
+
+## B-08 Port 5432 instance (status)
+- An unknown PostgreSQL instance on 127.0.0.1:5432 rejected the example credentials (28P01). It was not used, not modified and no database was created on it. The project's isolated instance runs on 15432.
