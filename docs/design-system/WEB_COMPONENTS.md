@@ -42,3 +42,21 @@ Location: `web-BluePrint/src/widgets/inventory/`. Pure presentational components
 - Contrast: all 14 inventory pairs are in `contrast-pairs.json` and pass in both themes (`build-tokens.mjs --report`, 0 failures).
 - Known gap: `QuantityStepper` buttons are 36 px. Handheld density needs 56 px touch targets. Use the handheld density tokens when a handheld screen adopts this component.
 - Tests: `__tests__/stock-components.test.tsx`.
+
+## Wave 3: component set, states and Storybook
+New (all in `web-BluePrint/src/shared/ui/`, exported from the barrel; styled with `var(--ds-*)` semantic tokens, so light and dark follow the token layer):
+- `IconButton` (required `label` becomes the accessible name; `loading`, `disabled`, sizes sm/md/lg where lg is 48 px).
+- `QuantityInput` (label, min/max/step, unit, error, helper, loading, disabled, `size="lg"` for touch; empty input reports `null`).
+- `ErrorState` (`role="alert"`, icon plus title).
+- `Navigation` (landmark with `aria-label`, `aria-current="page"`, vertical, horizontal or responsive, `renderLink` for next/link).
+- `StockLevel` (text plus icon plus optional `role="meter"`; classification helper `stockLevelState`; presentation only, thresholds come from the caller).
+- `ProductListItem`, `ProductCard` (loading skeleton, selectable).
+- `InventoryOperationForm` (quantity, location, note; validates completeness and a caller-supplied maximum only; no API calls, no inventory rules).
+- Aliases: `Dialog` = `Modal`, `DataTable` = `Table`.
+
+Extended (existing classes kept, so existing tests still pass): `Button` (dark variants, `aria-busy`, reduced motion, `xl` height fixed to `h-12`), `Input`, `Select` (id, `aria-invalid`, `aria-describedby`, dark), `SearchInput` (accessible name, clear label, disabled, dark), `Badge` and `EmptyState` (dark), `Skeleton` (hidden from assistive tech, dark shimmer), `Table` (`loading`, `error`, `errorAction`, `caption`, `aria-sort`, dark).
+
+Contrast fixes found by the Storybook scan (white text on 500-level fills was 2.15 to 3.76:1): `Button` primary now `primary-600` (5.17), danger `danger-600` (4.83), success `success-700` (5.02), warning `warning-700` (5.02). `Badge` draft uses `neutral-600` on `neutral-100` (6.92); shipped uses `info-700` (4.89).
+
+Storybook: `src/stories/` (existing component stories) and `src/shared/ui/stories/` (`foundations.stories.tsx`: brand, colours, themes, typography, spacing/radius/elevation, icons; `catalogue.stories.tsx`: buttons, forms, feedback, navigation, data display, inventory components, product workflow). Toolbar globals: Theme (light, dark) and Density (comfortable, compact, handheld). Screenshots at 390, 768 and 1440 px (light) and 390 px (dark): `docs/design-system/screenshots/`.
+Tests: `src/shared/ui/__tests__/components.test.tsx` (21 tests).

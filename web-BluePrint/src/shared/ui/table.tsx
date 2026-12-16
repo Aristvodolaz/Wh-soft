@@ -1,5 +1,7 @@
 import { cn } from '@/shared/lib/cn'
 import { ChevronUp, ChevronDown } from 'lucide-react'
+import { ErrorState } from './error-state'
+import { TableSkeleton } from './skeleton'
 
 interface Column<T> {
   key: keyof T | string
@@ -20,6 +22,14 @@ interface TableProps<T> {
   onSort?: (key: string) => void
   className?: string
   emptyMessage?: string
+  /** Shows skeleton rows instead of data. */
+  loading?: boolean
+  /** Shows an error state with the message instead of data. */
+  error?: string
+  /** Rendered under the error message, usually a retry button. */
+  errorAction?: React.ReactNode
+  /** Accessible table name. */
+  caption?: string
 }
 
 export function Table<T>({
@@ -32,17 +42,26 @@ export function Table<T>({
   onSort,
   className,
   emptyMessage = 'Нет данных',
+  loading,
+  error,
+  errorAction,
+  caption,
 }: TableProps<T>) {
+  if (error) return <ErrorState className={className} description={error} action={errorAction} />
+  if (loading) return <div className={className} role="status" aria-label="Загрузка"><TableSkeleton rows={5} cols={columns.length} /></div>
   return (
     <div className={cn('overflow-x-auto', className)}>
       <table className="w-full text-sm">
+        {caption && <caption className="sr-only">{caption}</caption>}
         <thead>
-          <tr className="border-b border-neutral-200">
+          <tr className="border-b border-neutral-200 dark:border-neutral-700">
             {columns.map((col) => (
               <th
                 key={String(col.key)}
+                scope="col"
+                aria-sort={col.sortable && sortKey === String(col.key) ? (sortDir === 'asc' ? 'ascending' : 'descending') : undefined}
                 className={cn(
-                  'px-4 py-3 text-left text-xs font-semibold text-neutral-500 uppercase tracking-wide',
+                  'px-4 py-3 text-left text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide',
                   col.sortable && 'cursor-pointer select-none hover:text-neutral-700',
                   col.headerClassName
                 )}
@@ -69,7 +88,7 @@ export function Table<T>({
             <tr>
               <td
                 colSpan={columns.length}
-                className="px-4 py-12 text-center text-neutral-400"
+                className="px-4 py-12 text-center text-neutral-500 dark:text-neutral-400"
               >
                 {emptyMessage}
               </td>
@@ -79,16 +98,16 @@ export function Table<T>({
               <tr
                 key={keyExtractor(row)}
                 className={cn(
-                  'border-b border-neutral-100 transition-colors',
-                  idx % 2 === 0 ? 'bg-white' : 'bg-neutral-50/50',
-                  onRowClick && 'cursor-pointer hover:bg-primary-50'
+                  'border-b border-neutral-100 dark:border-neutral-800 transition-colors',
+                  idx % 2 === 0 ? 'bg-white dark:bg-neutral-900' : 'bg-neutral-50/50 dark:bg-neutral-800/50',
+                  onRowClick && 'cursor-pointer hover:bg-primary-50 dark:hover:bg-neutral-800'
                 )}
                 onClick={() => onRowClick?.(row)}
               >
                 {columns.map((col) => (
                   <td
                     key={String(col.key)}
-                    className={cn('px-4 py-3 text-neutral-700', col.className)}
+                    className={cn('px-4 py-3 text-neutral-700 dark:text-neutral-200', col.className)}
                   >
                     {col.render
                       ? col.render(row)

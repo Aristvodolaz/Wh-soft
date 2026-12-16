@@ -6,15 +6,15 @@ const badgeVariants = cva(
   {
     variants: {
       variant: {
-        active: 'bg-success-50 text-success-700',
-        pending: 'bg-warning-50 text-warning-700',
-        'in-progress': 'bg-primary-50 text-primary-700',
-        completed: 'bg-neutral-100 text-neutral-600',
-        cancelled: 'bg-danger-50 text-danger-700',
-        draft: 'bg-neutral-100 text-neutral-500',
-        failed: 'bg-danger-50 text-danger-700',
-        shipped: 'bg-info-500 bg-opacity-10 text-info-600',
-        default: 'bg-neutral-100 text-neutral-600',
+        active: 'bg-success-50 text-success-700 dark:bg-success-950 dark:text-success-400',
+        pending: 'bg-warning-50 text-warning-700 dark:bg-warning-950 dark:text-warning-400',
+        'in-progress': 'bg-primary-50 text-primary-700 dark:bg-primary-950 dark:text-primary-300',
+        completed: 'bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300',
+        cancelled: 'bg-danger-50 text-danger-700 dark:bg-danger-950 dark:text-danger-400',
+        draft: 'bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400',
+        failed: 'bg-danger-50 text-danger-700 dark:bg-danger-950 dark:text-danger-400',
+        shipped: 'bg-info-500 bg-opacity-10 text-info-700 dark:text-info-400',
+        default: 'bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300',
       },
     },
     defaultVariants: {
@@ -32,7 +32,7 @@ interface BadgeProps extends VariantProps<typeof badgeVariants> {
 export function Badge({ variant, className, children, dot = true }: BadgeProps) {
   return (
     <span className={cn(badgeVariants({ variant }), className)}>
-      {dot && <span className="text-[8px]">●</span>}
+      {dot && <span aria-hidden="true" className="text-[8px]">●</span>}
       {children}
     </span>
   )

@@ -5,7 +5,7 @@ interface SkeletonProps {
 }
 
 export function Skeleton({ className }: SkeletonProps) {
-  return <div className={cn('skeleton rounded', className)} />
+  return <div aria-hidden="true" className={cn('skeleton rounded dark:[background-image:linear-gradient(90deg,var(--ds-color-neutral-800)_25%,var(--ds-color-neutral-700)_50%,var(--ds-color-neutral-800)_75%)]', className)} />
 }
 
 export function TableSkeleton({ rows = 5, cols = 4 }: { rows?: number; cols?: number }) {

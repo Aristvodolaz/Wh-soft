@@ -21,7 +21,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
         {label && (
           <label
             htmlFor={inputId}
-            className="text-sm font-medium text-neutral-700"
+            className="text-sm font-medium text-neutral-700 dark:text-neutral-200"
           >
             {label}
             {props.required && <span className="text-danger-500 ml-1">*</span>}
@@ -45,7 +45,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
               'disabled:bg-neutral-50 dark:disabled:bg-neutral-700 disabled:text-neutral-400 disabled:cursor-not-allowed',
               error
                 ? 'border-danger-500 focus:ring-danger-100 focus:border-danger-500'
-                : 'border-neutral-300',
+                : 'border-neutral-300 dark:border-neutral-600',
               leftIcon && 'pl-10',
               rightIcon && 'pr-10',
               className
@@ -58,9 +58,9 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
             </div>
           )}
         </div>
-        {error && <p id={`${baseId}-error`} className="text-xs text-danger-600">{error}</p>}
+        {error && <p id={`${baseId}-error`} className="text-xs text-danger-600 dark:text-danger-400">{error}</p>}
         {helperText && !error && (
-          <p id={`${baseId}-help`} className="text-xs text-neutral-500">{helperText}</p>
+          <p id={`${baseId}-help`} className="text-xs text-neutral-500 dark:text-neutral-400">{helperText}</p>
         )}
       </div>
     )

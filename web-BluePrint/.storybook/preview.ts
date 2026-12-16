@@ -8,10 +8,11 @@ const withTheme: Decorator = (Story, context) => {
   const dark = context.globals.theme === 'dark'
   return createElement(
     'div',
-    { className: dark ? 'dark' : undefined },
+    { className: dark ? 'dark' : undefined, 'data-density': context.globals.density },
     createElement(
       'div',
-      { className: 'min-h-screen bg-neutral-50 p-6 text-neutral-900 dark:bg-neutral-900 dark:text-neutral-100' },
+      // Inline style: .storybook and src/stories are outside the Tailwind content globs, so utility classes would not be generated.
+      { style: { minHeight: '100vh', padding: '16px', background: 'var(--ds-color-canvas)', color: 'var(--ds-color-text-primary)' } },
       createElement(Story)
     )
   )
@@ -31,8 +32,21 @@ const preview: Preview = {
         dynamicTitle: true,
       },
     },
+    density: {
+      description: 'Density',
+      toolbar: {
+        title: 'Density',
+        icon: 'component',
+        items: [
+          { value: 'comfortable', title: 'Comfortable' },
+          { value: 'compact', title: 'Compact' },
+          { value: 'handheld', title: 'Handheld' },
+        ],
+        dynamicTitle: true,
+      },
+    },
   },
-  initialGlobals: { theme: 'light' },
+  initialGlobals: { theme: 'light', density: 'comfortable' },
   decorators: [withTheme],
   parameters: {
     layout: 'fullscreen',

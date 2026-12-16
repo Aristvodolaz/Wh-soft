@@ -36,13 +36,13 @@ describe('Button', () => {
   it('applies primary variant classes by default', () => {
     render(<Button>Primary</Button>)
     const btn = screen.getByRole('button')
-    expect(btn.className).toMatch(/bg-primary-500/)
+    expect(btn.className).toMatch(/bg-primary-600/)
   })
 
   it('applies danger variant classes', () => {
     render(<Button variant="danger">Delete</Button>)
     const btn = screen.getByRole('button')
-    expect(btn.className).toMatch(/bg-danger-500/)
+    expect(btn.className).toMatch(/bg-danger-600/)
   })
 
   it('applies secondary variant classes', () => {
