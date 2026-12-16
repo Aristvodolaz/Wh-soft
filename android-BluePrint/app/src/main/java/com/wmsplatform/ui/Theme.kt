@@ -13,6 +13,12 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.wmsplatform.ui.designsystem.InventumDarkSemanticColors
+import com.wmsplatform.ui.designsystem.InventumDensities
+import com.wmsplatform.ui.designsystem.InventumLightSemanticColors
+import com.wmsplatform.ui.designsystem.InventumShapes
+import com.wmsplatform.ui.designsystem.LocalInventumColors
+import com.wmsplatform.ui.designsystem.LocalInventumDensity
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -192,10 +198,17 @@ fun WmsTheme(
         )
     }
 
-    CompositionLocalProvider(LocalWmsColors provides palette) {
+    // Generated tokens: semantic colours, handheld density and shapes. The Material colour scheme and typography stay on the
+    // warehouse high-contrast palette until the owner approves the palette change (docs/design-system/BLOCKERS.md item 7).
+    CompositionLocalProvider(
+        LocalWmsColors provides palette,
+        LocalInventumColors provides if (darkHighContrast) InventumDarkSemanticColors else InventumLightSemanticColors,
+        LocalInventumDensity provides InventumDensities.Handheld,
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = WmsTypography,
+            shapes = InventumShapes,
             content = content,
         )
     }
