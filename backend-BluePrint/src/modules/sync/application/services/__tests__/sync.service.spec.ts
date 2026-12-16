@@ -1,3 +1,4 @@
+import { ForbiddenException } from '@nestjs/common';
 import { AppException } from '../../../../../shared/exceptions/app.exception';
 import { JwtPayload } from '../../../../../shared/decorators/current-user.decorator';
 import { PushDto, SyncOperationType } from '../../dto/sync.dto';
@@ -141,6 +142,16 @@ describe('SyncService.push — idempotency', () => {
     const second = await svc.push(user, dto);
     expect(second.results[0].outcome).toBe('REJECTED');
     expect(inventory.move).toHaveBeenCalledTimes(1);
+  });
+
+  it('treats a permission refusal as final and does not stall the batch', async () => {
+    const { svc, inventory } = setup();
+    inventory.move.mockRejectedValueOnce(new ForbiddenException('Insufficient role for write-off'));
+    const dto: PushDto = { deviceId: 'tsd-1', operations: [move(UUID(20)), move(UUID(21))] };
+
+    const { results } = await svc.push(user, dto);
+    expect(results[0]).toMatchObject({ opId: UUID(20), outcome: 'REJECTED' });
+    expect(results[1]).toMatchObject({ opId: UUID(21), outcome: 'APPLIED' });
   });
 
   it('releases the key on a transient failure so the retry really executes', async () => {
