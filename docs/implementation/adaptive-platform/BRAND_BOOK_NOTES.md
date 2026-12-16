@@ -39,3 +39,38 @@ No token source, generated file, logo SVG or existing brand document was changed
 - HTML checks: 0 occurrences of `http`/`https`, 0 script, link, img or src tags, 0 e-mail or contact patterns, no owner names, no legal company names and no geographic identifiers.
 - PDF: 16 pages, MediaBox 841.92 x 594.96 pt (A4 landscape), no URI or Launch actions.
 - Not done: no automated accessibility scan (axe) and no visual regression baseline (BLOCKERS item 11). The PDF was checked by eye only.
+
+---
+
+# Edition 2 (Brand Identity agent)
+
+Status: Direction C remains **PROVISIONAL, pending owner approval**. Project history records it as the working direction (commit 61f2d554); the owner approval itself was not re-confirmed in this task, so the book now says "pending owner approval".
+
+## Kept (valid, reused)
+
+Edition 1 book pages, the five existing logo SVGs (symbol, symbol-dark, symbol-mono, favicon, legacy lockup), `creative-directions.html` (overview board), and all token-derived CSS and contrast tables. Nothing in tokens, generated files, scripts or tests was touched.
+
+## Changed or added
+
+| Path | Change |
+| --- | --- |
+| `design-system/brand/concepts/direction-{a,b,c}-*.html` | NEW. One full preview per direction: concept, logo, wordmark, symbol, colours, type, dashboard, mobile, marketing hero. |
+| `design-system/brand/concepts/svg/` | NEW. Symbol and wordmark SVG per direction (A and B wordmarks are live text, concept only). |
+| `design-system/brand/concepts/evaluation-matrix.md` | NEW. Six criteria. A 20, B 19, C 26 of 30. C marked PROVISIONAL. |
+| `design-system/brand/logo/inventum-{primary,horizontal,vertical,symbol-only,light-background,dark-background,monochrome,small-size,app-icon}.svg` | NEW. Wordmark is stroked paths, no font dependency (closes the "live text" gap for these files). |
+| `design-system/brand/logo/png/` | NEW. 12 PNG exports rendered with headless Edge. Light/primary/horizontal/vertical/symbol/mono/small/app icon/favicon. Transparent background except the light and dark background files. |
+| `design-system/brand/brand-book/inventum-brand-book.html` and `.pdf` | EDITED. 12 new chapter pages (strategy, tone of voice, logo system, incorrect usage, layout and grid, illustration, product interface, mobile, marketing, email signature, commercial proposal, presentation) plus Appendix C. Cover, title, footer and appendix wording changed from "approved" to "provisional". PDF regenerated: 29 pages A4 landscape. |
+| `design-system/brand/screenshots/` | NEW. PDF page renders (70 dpi) and concept page screenshots. |
+
+The existing favicon file is reused as the favicon in the set (16 px grid, unchanged).
+
+## Colours and tokens
+
+All Direction C and book colours are canonical token values. Concept-only colours (Direction A teal) are labelled as not tokens. **Proposed token for the Design System agent:** `color.accent.500 = #EA580C`, used for the origin module on dark backgrounds and in the app icon (5.67:1 on neutral.950, computed). It was already used in `inventum-symbol-dark.svg`, so this is the same open gap as item 1 above. No token file was edited.
+
+## Verification
+
+- `node --test design-system/tests/tokens.test.mjs`: exit 0, 17 pass, 0 fail (run after the changes; the test file itself was modified by another workstream).
+- Book HTML: 0 `http` strings, 0 script tags, no e-mail patterns. Sample content uses bracket placeholders. No owner, company, domain or geographic identifiers were added.
+- PDF render check: poppler pages viewed by eye (contact sheets) for pages 13 to 29; illustration page re-rendered at 100 dpi after a fix.
+- Not done: automated accessibility scan, print proofing, trademark clearance, licensed fonts bundling, professionally drawn wordmark. Headless Edge could not render windows smaller than about 96 px, so the 16, 24 and 32 px PNGs are not exported (favicon is exported at 128 and 512).

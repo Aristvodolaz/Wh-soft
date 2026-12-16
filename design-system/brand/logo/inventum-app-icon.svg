@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="INVENTUM app icon concept">
+  <!-- Editable: wordmark is stroked paths (no font needed). Colours are token values; #EA580C is a proposed token (color.accent.500). -->
+  <title>INVENTUM app icon concept</title>
+<rect width="1024" height="1024" rx="224" fill="#020617"/><g transform="translate(512,512) scale(14) translate(-24,-24)"><rect x="3" y="3" width="12" height="12" rx="2.5" fill="#60A5FA"/><rect x="3" y="18" width="12" height="12" rx="2.5" fill="#60A5FA"/><rect x="18" y="18" width="12" height="12" rx="2.5" fill="#60A5FA"/><rect x="18" y="33" width="12" height="12" rx="2.5" fill="#60A5FA"/><rect x="33" y="33" width="12" height="12" rx="2.5" fill="#60A5FA"/><rect x="3" y="33" width="12" height="12" rx="2.5" fill="#EA580C"/></g>
+</svg>
