@@ -1,0 +1,95 @@
+package com.wmsplatform.scanner
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
+import android.view.KeyCharacterMap
+import android.view.KeyEvent
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+
+/** Adapts an Android Intent to ScanIntentExtras. */
+class AndroidIntentExtras(private val intent: Intent) : ScanIntentExtras {
+    override fun getString(key: String): String? = intent.getStringExtra(key)
+    override fun getByteArray(key: String): ByteArray? = intent.getByteArrayExtra(key)
+    override fun getInt(key: String, defaultValue: Int): Int = intent.getIntExtra(key, defaultValue)
+}
+
+/**
+ * Registers BroadcastReceivers for Zebra DataWedge, Honeywell, and Urovo scan Intents
+ * and captures hardware HID keyboard-wedge scanner bursts without leaking Context.
+ */
+class HardwareScannerBridge(
+    private val dispatcher: HardwareScannerDispatcher = HardwareScannerDispatcher(),
+    private val wedgeBuffer: KeyboardWedgeBuffer = KeyboardWedgeBuffer(),
+    private val clockMs: () -> Long = { System.currentTimeMillis() },
+) {
+    private val _events = MutableSharedFlow<HardwareScanEvent>(extraBufferCapacity = 16)
+    val events: SharedFlow<HardwareScanEvent> = _events.asSharedFlow()
+
+    val activeVendor: ScannerVendor? = detectDeviceVendor(Build.MANUFACTURER, Build.MODEL)
+
+    private var registered = false
+
+    val receiver: BroadcastReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent == null) return
+            val event = dispatcher.dispatchIntent(intent.action, AndroidIntentExtras(intent))
+                ?: return
+            _events.tryEmit(event)
+        }
+    }
+
+    fun register(context: Context) {
+        if (registered) return
+        val filter = IntentFilter().apply {
+            dispatcher.allIntentActions().forEach { addAction(it) }
+        }
+        ContextCompat.registerReceiver(
+            context,
+            receiver,
+            filter,
+            ContextCompat.RECEIVER_EXPORTED,
+        )
+        registered = true
+    }
+
+    fun unregister(context: Context) {
+        if (!registered) return
+        try {
+            context.unregisterReceiver(receiver)
+        } catch (_: IllegalArgumentException) {
+            // Receiver was already unregistered by the system.
+        } finally {
+            registered = false
+            wedgeBuffer.reset()
+        }
+    }
+
+    /**
+     * Captures fast bursts from external or built-in hardware HID wedge scanners.
+     * Returns true when a completed scan event was emitted so UI does not treat Enter as another action.
+     */
+    fun onHardwareKeyEvent(event: KeyEvent): Boolean {
+        if (event.action != KeyEvent.ACTION_DOWN) return false
+        if (event.deviceId <= 0 || event.deviceId == KeyCharacterMap.VIRTUAL_KEYBOARD) return false
+
+        val now = clockMs()
+        if (event.keyCode == KeyEvent.KEYCODE_ENTER || event.keyCode == KeyEvent.KEYCODE_TAB) {
+            val scanEvent = wedgeBuffer.onCommit(now) ?: return false
+            val accepted = dispatcher.acceptEvent(scanEvent) ?: return false
+            _events.tryEmit(accepted)
+            return true
+        }
+
+        val unicode = event.unicodeChar
+        if (unicode > 0 && !Character.isISOControl(unicode)) {
+            wedgeBuffer.onChar(unicode.toChar(), now)
+        }
+        return false
+    }
+}
