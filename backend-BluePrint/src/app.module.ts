@@ -67,7 +67,7 @@ import { HealthModule } from './health/health.module';
     // WebSocket Gateway (real-time events)
     WebSocketModule,
 
-    // Metrics (global — exposes GET /metrics in Prometheus text format)
+    // Metrics (global — exposes GET /api/metrics in Prometheus text format)
     MetricsModule,
 
     // Health checks

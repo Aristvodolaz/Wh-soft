@@ -1,10 +1,15 @@
 import 'reflect-metadata';
 import { DataSource } from 'typeorm';
+import { databaseSsl } from './release-policy';
 import * as dotenv from 'dotenv';
 import * as path from 'path';
 
 // Load .env for CLI usage (migration:generate, migration:run, etc.)
-dotenv.config({ path: path.resolve(process.cwd(), '.env') });
+const envFile = process.env.ENV_FILE ?? '.env';
+dotenv.config({
+  path: path.resolve(process.cwd(), envFile),
+  override: Boolean(process.env.ENV_FILE),
+});
 
 /**
  * TypeORM DataSource for CLI operations.
@@ -19,7 +24,7 @@ export const AppDataSource = new DataSource({
   username: process.env.DB_USER ?? 'wms_user',
   password: process.env.DB_PASSWORD ?? 'wms_password',
   database: process.env.DB_NAME ?? 'wms_db',
-  ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false,
+  ssl: databaseSsl(process.env),
   entities: [path.resolve(__dirname, '../../**/*.entity{.ts,.js}')],
   migrations: [path.resolve(__dirname, './migrations/*{.ts,.js}')],
   migrationsTableName: 'typeorm_migrations',

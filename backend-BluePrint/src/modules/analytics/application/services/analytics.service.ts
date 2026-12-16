@@ -9,6 +9,7 @@ import {
   TaskTypeBreakdownDto,
   WarehouseUtilizationDto,
 } from '../dto/analytics-response.dto';
+import { dayBounds, warehouseDay } from './kpi-stock';
 
 @Injectable()
 export class AnalyticsService {
@@ -83,15 +84,17 @@ export class AnalyticsService {
     const rows = await this.dataSource.query(
       `
       SELECT
-        COUNT(DISTINCT ii.product_id)                               AS total_skus,
-        COALESCE(SUM(ii.quantity), 0)                               AS total_units,
-        COUNT(*) FILTER (WHERE ii.quantity <= p.min_stock_level
-                           AND p.min_stock_level > 0)               AS low_stock_count,
-        COUNT(*) FILTER (WHERE ii.quantity = 0)                     AS out_of_stock_count
-      FROM inventory_items ii
-      JOIN products p ON p.id = ii.product_id AND p.tenant_id = $1
-      WHERE ii.tenant_id = $1
-        AND ii.warehouse_id = $2
+        COUNT(*)                                                     AS total_skus,
+        COALESCE(SUM(qty), 0)                                        AS total_units,
+        COUNT(*) FILTER (WHERE qty <> 0 AND qty <= min_stock AND min_stock > 0) AS low_stock_count,
+        COUNT(*) FILTER (WHERE qty = 0)                     AS out_of_stock_count
+      FROM (
+        SELECT ii.product_id, SUM(ii.quantity) AS qty, MAX(p.min_stock_level) AS min_stock
+        FROM inventory_items ii
+        JOIN products p ON p.id = ii.product_id AND p.tenant_id = $1
+        WHERE ii.tenant_id = $1 AND ii.warehouse_id = $2
+        GROUP BY ii.product_id
+      ) sku
       `,
       [tenantId, warehouseId],
     );
@@ -107,7 +110,13 @@ export class AnalyticsService {
 
   // ── Tasks Summary ─────────────────────────────────────────────────────────────
 
-  async getTasksSummary(tenantId: string, warehouseId: string): Promise<TasksSummaryDto> {
+  async getTasksSummary(
+    tenantId: string,
+    warehouseId: string,
+    timeZone = 'UTC',
+    now = new Date(),
+  ): Promise<TasksSummaryDto> {
+    const bounds = dayBounds(warehouseDay(now, timeZone), timeZone);
     const rows = await this.dataSource.query(
       `
       SELECT
@@ -121,9 +130,10 @@ export class AnalyticsService {
       FROM tasks
       WHERE tenant_id = $1
         AND warehouse_id = $2
-        AND created_at >= CURRENT_DATE
+        AND created_at >= $3
+        AND created_at < $4
       `,
-      [tenantId, warehouseId],
+      [tenantId, warehouseId, bounds.start.toISOString(), bounds.end.toISOString()],
     );
 
     const r = rows[0];

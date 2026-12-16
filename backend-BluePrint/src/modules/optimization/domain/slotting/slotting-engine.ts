@@ -84,7 +84,14 @@ export interface BlockedCandidate {
 export interface SlottingPlan {
   algorithm: 'HUNGARIAN' | 'GREEDY';
   matrix: AbcXyzMatrix;
-  classified: Array<{ productId: string; sku: string; abc: AbcClass; xyz: XyzClass; cv: number | null; picks: number }>;
+  classified: Array<{
+    productId: string;
+    sku: string;
+    abc: AbcClass;
+    xyz: XyzClass;
+    cv: number | null;
+    picks: number;
+  }>;
   baselineTravelM: number;
   proposedTravelM: number;
   savedTravelM: number;
@@ -93,6 +100,8 @@ export interface SlottingPlan {
   /** SKUs whose ideal (nearest) cell was refused by a hard constraint. */
   blocked: BlockedCandidate[];
   skippedSkus: Array<{ productId: string; sku: string; reason: string }>;
+  /** Set when the solver stops before assignment. Travel figures stay zero. */
+  stopped?: 'size' | 'cpu' | 'time' | null;
 }
 
 export interface SlottingInput {
@@ -105,10 +114,40 @@ export interface SlottingInput {
   minSavingsM?: number;
   /** Max SKUs for exact (Hungarian) solving; above this the greedy fallback runs. */
   exactLimit?: number;
+  /** Caps the assignment. Past the cap the solver returns no moves and no travel change. */
+  limits?: { maxItems: number; maxSteps: number; maxMs: number };
+  /** Time already spent before this call, milliseconds. */
+  elapsedMs?: number;
+}
+
+export const DEFAULT_RUN_LIMITS = { maxItems: 500, maxSteps: 2_000_000, maxMs: 2_000 };
+
+/** Stops before the next item once size, time, or CPU steps are used up. */
+export function runBounded(input: {
+  itemCount: number;
+  stepsPerItem: number;
+  maxItems: number;
+  maxSteps: number;
+  maxMs: number;
+  elapsedMs: (index: number) => number;
+}): { completed: number; stopped: 'size' | 'cpu' | 'time' | null } {
+  let steps = 0;
+  for (let index = 0; index < input.itemCount; index += 1) {
+    if (index >= input.maxItems) return { completed: index, stopped: 'size' };
+    if (input.elapsedMs(index) > input.maxMs) return { completed: index, stopped: 'time' };
+    if (steps + input.stepsPerItem > input.maxSteps) return { completed: index, stopped: 'cpu' };
+    steps += input.stepsPerItem;
+  }
+  return { completed: input.itemCount, stopped: null };
 }
 
 export const DEFAULT_LAYOUT: LayoutParams = { aisleSpacing: 3, bayLength: 1.2 };
-export const DEFAULT_RULES: ErgonomicRules = { heavyKg: 15, maxHeavyLevel: 2, goldenFrom: 2, goldenTo: 3 };
+export const DEFAULT_RULES: ErgonomicRules = {
+  heavyKg: 15,
+  maxHeavyLevel: 2,
+  goldenFrom: 2,
+  goldenTo: 3,
+};
 
 /** Relocating volatile SKUs is costlier/riskier → require a proportionally bigger saving. */
 const XYZ_HYSTERESIS: Record<XyzClass, number> = { X: 1, Y: 1.5, Z: 2.5 };
@@ -151,13 +190,21 @@ export function validatePlacement(
   const soft: Violation[] = [];
 
   // Level 1 — hard (physical) constraints
-  if (cell.maxWeightKg != null && sku.stockWeightKg != null && sku.stockWeightKg > cell.maxWeightKg) {
+  if (
+    cell.maxWeightKg != null &&
+    sku.stockWeightKg != null &&
+    sku.stockWeightKg > cell.maxWeightKg
+  ) {
     hard.push({
       code: 'OVER_WEIGHT',
       message: `Stock weight ${sku.stockWeightKg} kg exceeds cell capacity ${cell.maxWeightKg} kg`,
     });
   }
-  if (cell.maxVolumeM3 != null && sku.stockVolumeM3 != null && sku.stockVolumeM3 > cell.maxVolumeM3) {
+  if (
+    cell.maxVolumeM3 != null &&
+    sku.stockVolumeM3 != null &&
+    sku.stockVolumeM3 > cell.maxVolumeM3
+  ) {
     hard.push({
       code: 'OVER_VOLUME',
       message: `Stock volume ${sku.stockVolumeM3} m³ exceeds cell volume ${cell.maxVolumeM3} m³`,
@@ -195,7 +242,12 @@ export function planSlotting(input: SlottingInput): SlottingPlan {
   const skus: SlotSku[] = [];
   for (const s of input.skus) {
     if (cellById.has(s.currentCellId)) skus.push(s);
-    else skipped.push({ productId: s.productId, sku: s.sku, reason: 'Current cell is not an eligible storage cell' });
+    else
+      skipped.push({
+        productId: s.productId,
+        sku: s.sku,
+        reason: 'Current cell is not an eligible storage cell',
+      });
   }
 
   const { items: classified, matrix } = classifyAbcXyz(skus, thresholds);
@@ -205,6 +257,30 @@ export function planSlotting(input: SlottingInput): SlottingPlan {
 
   const n = classified.length;
   const cells = input.cells;
+  const limits = input.limits ?? DEFAULT_RUN_LIMITS;
+  const bounded = runBounded({
+    itemCount: n,
+    stepsPerItem: Math.max(cells.length, 1),
+    maxItems: limits.maxItems,
+    maxSteps: limits.maxSteps,
+    maxMs: limits.maxMs,
+    elapsedMs: () => input.elapsedMs ?? 0,
+  });
+  if (bounded.stopped) {
+    return {
+      algorithm: 'GREEDY',
+      matrix,
+      classified: [],
+      baselineTravelM: 0,
+      proposedTravelM: 0,
+      savedTravelM: 0,
+      reductionPct: 0,
+      moves: [],
+      blocked: [],
+      skippedSkus: skipped,
+      stopped: bounded.stopped,
+    };
+  }
   const exact = n <= exactLimit && n <= cells.length;
 
   // check[i][j] cached lazily
@@ -242,7 +318,9 @@ export function planSlotting(input: SlottingInput): SlottingPlan {
     const taken = new Set<number>();
     const reserved = new Map<number, number>(); // cellIdx → owner row
     currentIdx.forEach((cIdx, i) => reserved.set(cIdx, i));
-    const byDistance = cells.map((_, j) => j).sort((a, b) => (dist.get(cells[a].cellId)! - dist.get(cells[b].cellId)!));
+    const byDistance = cells
+      .map((_, j) => j)
+      .sort((a, b) => dist.get(cells[a].cellId)! - dist.get(cells[b].cellId)!);
     const order = classified.map((_, i) => i); // already sorted by picks desc
     for (const i of order) {
       let pick = currentIdx[i];
@@ -265,7 +343,8 @@ export function planSlotting(input: SlottingInput): SlottingPlan {
   const occupant = new Map<number, number>();
   assignment.forEach((j, i) => occupant.set(j, i));
   const saving = (i: number): number =>
-    travel(classified[i].item.picks, cells[currentIdx[i]].cellId) - travel(classified[i].item.picks, cells[assignment[i]].cellId);
+    travel(classified[i].item.picks, cells[currentIdx[i]].cellId) -
+    travel(classified[i].item.picks, cells[assignment[i]].cellId);
   let changed = true;
   while (changed) {
     changed = false;
@@ -320,7 +399,13 @@ export function planSlotting(input: SlottingInput): SlottingPlan {
       if (ideal !== -1 && dist.get(cells[ideal].cellId)! < dist.get(to.cellId)!) {
         const v = check(i, ideal);
         if (v.hard.length) {
-          blocked.push({ productId: c.item.productId, sku: c.item.sku, idealCellId: cells[ideal].cellId, idealCode: cells[ideal].code, reasons: v.hard });
+          blocked.push({
+            productId: c.item.productId,
+            sku: c.item.sku,
+            idealCellId: cells[ideal].cellId,
+            idealCode: cells[ideal].code,
+            reasons: v.hard,
+          });
         }
       }
     }

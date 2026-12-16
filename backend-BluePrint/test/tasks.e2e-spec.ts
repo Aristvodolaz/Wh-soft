@@ -1,7 +1,6 @@
-import { INestApplication, ValidationPipe } from '@nestjs/common';
-import { Test, TestingModule } from '@nestjs/testing';
+import { INestApplication } from '@nestjs/common';
 import * as request from 'supertest';
-import { AppModule } from '../src/app.module';
+import { createE2eApp } from './create-e2e-app';
 
 /**
  * Tasks E2E Tests
@@ -17,16 +16,7 @@ describe('Tasks (e2e)', () => {
   let app: INestApplication;
 
   beforeAll(async () => {
-    const moduleFixture: TestingModule = await Test.createTestingModule({
-      imports: [AppModule],
-    }).compile();
-
-    app = moduleFixture.createNestApplication();
-    app.setGlobalPrefix('api');
-    app.useGlobalPipes(
-      new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
-    );
-    await app.init();
+    app = await createE2eApp();
   });
 
   afterAll(async () => {
@@ -39,12 +29,12 @@ describe('Tasks (e2e)', () => {
 
   describe('GET /api/tasks', () => {
     it('returns 401 without a JWT', () => {
-      return request(app.getHttpServer()).get('/api/tasks').expect(401);
+      return request(app.getHttpServer()).get('/api/v1/tasks').expect(401);
     });
 
     it('returns 401 with a malformed token', () => {
       return request(app.getHttpServer())
-        .get('/api/tasks')
+        .get('/api/v1/tasks')
         .set('Authorization', 'Bearer bad.jwt.token')
         .expect(401);
     });
@@ -54,7 +44,7 @@ describe('Tasks (e2e)', () => {
 
   describe('GET /api/tasks/my', () => {
     it('returns 401 without a JWT', () => {
-      return request(app.getHttpServer()).get('/api/tasks/my').expect(401);
+      return request(app.getHttpServer()).get('/api/v1/tasks/my').expect(401);
     });
   });
 
@@ -62,7 +52,7 @@ describe('Tasks (e2e)', () => {
 
   describe('GET /api/tasks/overdue', () => {
     it('returns 401 without a JWT', () => {
-      return request(app.getHttpServer()).get('/api/tasks/overdue').expect(401);
+      return request(app.getHttpServer()).get('/api/v1/tasks/overdue').expect(401);
     });
   });
 
@@ -70,12 +60,12 @@ describe('Tasks (e2e)', () => {
 
   describe('GET /api/tasks/:taskId', () => {
     it('returns 401 without a JWT', () => {
-      return request(app.getHttpServer()).get(`/api/tasks/${VALID_UUID}`).expect(401);
+      return request(app.getHttpServer()).get(`/api/v1/tasks/${VALID_UUID}`).expect(401);
     });
 
     it('returns 400 when taskId is not a UUID', () => {
       return request(app.getHttpServer())
-        .get('/api/tasks/not-a-uuid')
+        .get('/api/v1/tasks/not-a-uuid')
         .set('Authorization', 'Bearer invalid')
         .expect((res) => {
           expect([400, 401]).toContain(res.status);
@@ -88,14 +78,14 @@ describe('Tasks (e2e)', () => {
   describe('POST /api/tasks', () => {
     it('returns 401 without a JWT', () => {
       return request(app.getHttpServer())
-        .post('/api/tasks')
+        .post('/api/v1/tasks')
         .send({ warehouseId: VALID_UUID, type: 'PICK', title: 'Pick items' })
         .expect(401);
     });
 
     it('returns 400 when warehouseId is missing', () => {
       return request(app.getHttpServer())
-        .post('/api/tasks')
+        .post('/api/v1/tasks')
         .set('Authorization', 'Bearer invalid')
         .send({ type: 'PICK', title: 'Pick items' })
         .expect((res) => {
@@ -105,7 +95,7 @@ describe('Tasks (e2e)', () => {
 
     it('returns 400 when type is invalid', () => {
       return request(app.getHttpServer())
-        .post('/api/tasks')
+        .post('/api/v1/tasks')
         .set('Authorization', 'Bearer invalid')
         .send({ warehouseId: VALID_UUID, type: 'INVALID', title: 'Pick items' })
         .expect((res) => {
@@ -115,7 +105,7 @@ describe('Tasks (e2e)', () => {
 
     it('returns 400 when title is missing', () => {
       return request(app.getHttpServer())
-        .post('/api/tasks')
+        .post('/api/v1/tasks')
         .set('Authorization', 'Bearer invalid')
         .send({ warehouseId: VALID_UUID, type: 'PICK' })
         .expect((res) => {
@@ -125,7 +115,7 @@ describe('Tasks (e2e)', () => {
 
     it('returns 400 when priority is invalid', () => {
       return request(app.getHttpServer())
-        .post('/api/tasks')
+        .post('/api/v1/tasks')
         .set('Authorization', 'Bearer invalid')
         .send({ warehouseId: VALID_UUID, type: 'PICK', title: 'X', priority: 'EXTREME' })
         .expect((res) => {
@@ -135,7 +125,7 @@ describe('Tasks (e2e)', () => {
 
     it('returns 400 when quantity is zero', () => {
       return request(app.getHttpServer())
-        .post('/api/tasks')
+        .post('/api/v1/tasks')
         .set('Authorization', 'Bearer invalid')
         .send({ warehouseId: VALID_UUID, type: 'PICK', title: 'X', quantity: 0 })
         .expect((res) => {
@@ -149,14 +139,14 @@ describe('Tasks (e2e)', () => {
   describe('PATCH /api/tasks/:taskId/assign', () => {
     it('returns 401 without a JWT', () => {
       return request(app.getHttpServer())
-        .patch(`/api/tasks/${VALID_UUID}/assign`)
+        .patch(`/api/v1/tasks/${VALID_UUID}/assign`)
         .send({ userId: VALID_UUID })
         .expect(401);
     });
 
     it('returns 400 when userId is not a UUID', () => {
       return request(app.getHttpServer())
-        .patch(`/api/tasks/${VALID_UUID}/assign`)
+        .patch(`/api/v1/tasks/${VALID_UUID}/assign`)
         .set('Authorization', 'Bearer invalid')
         .send({ userId: 'not-a-uuid' })
         .expect((res) => {
@@ -170,13 +160,13 @@ describe('Tasks (e2e)', () => {
   describe('POST /api/tasks/auto-assign', () => {
     it('returns 401 without a JWT', () => {
       return request(app.getHttpServer())
-        .post(`/api/tasks/auto-assign?warehouseId=${VALID_UUID}`)
+        .post(`/api/v1/tasks/auto-assign?warehouseId=${VALID_UUID}`)
         .expect(401);
     });
 
     it('returns 400 when warehouseId is not a UUID', () => {
       return request(app.getHttpServer())
-        .post('/api/tasks/auto-assign?warehouseId=not-a-uuid')
+        .post('/api/v1/tasks/auto-assign?warehouseId=not-a-uuid')
         .set('Authorization', 'Bearer invalid')
         .expect((res) => {
           expect([400, 401]).toContain(res.status);
@@ -188,12 +178,12 @@ describe('Tasks (e2e)', () => {
 
   describe('POST /api/tasks/:taskId/start', () => {
     it('returns 401 without a JWT', () => {
-      return request(app.getHttpServer()).post(`/api/tasks/${VALID_UUID}/start`).expect(401);
+      return request(app.getHttpServer()).post(`/api/v1/tasks/${VALID_UUID}/start`).expect(401);
     });
 
     it('returns 400 when taskId is not a UUID', () => {
       return request(app.getHttpServer())
-        .post('/api/tasks/not-a-uuid/start')
+        .post('/api/v1/tasks/not-a-uuid/start')
         .set('Authorization', 'Bearer invalid')
         .expect((res) => {
           expect([400, 401]).toContain(res.status);
@@ -205,7 +195,7 @@ describe('Tasks (e2e)', () => {
 
   describe('POST /api/tasks/:taskId/complete', () => {
     it('returns 401 without a JWT', () => {
-      return request(app.getHttpServer()).post(`/api/tasks/${VALID_UUID}/complete`).expect(401);
+      return request(app.getHttpServer()).post(`/api/v1/tasks/${VALID_UUID}/complete`).expect(401);
     });
   });
 
@@ -213,7 +203,7 @@ describe('Tasks (e2e)', () => {
 
   describe('POST /api/tasks/:taskId/cancel', () => {
     it('returns 401 without a JWT', () => {
-      return request(app.getHttpServer()).post(`/api/tasks/${VALID_UUID}/cancel`).expect(401);
+      return request(app.getHttpServer()).post(`/api/v1/tasks/${VALID_UUID}/cancel`).expect(401);
     });
   });
 });

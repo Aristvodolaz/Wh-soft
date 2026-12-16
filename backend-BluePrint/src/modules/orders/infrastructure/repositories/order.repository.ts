@@ -7,6 +7,9 @@ export interface OrderFilters {
   warehouseId?: string;
   type?: OrderType;
   status?: OrderStatus;
+  search?: string;
+  cursor?: string;
+  limit?: number;
 }
 
 @Injectable()
@@ -38,7 +41,7 @@ export class OrderRepository {
   findById(id: string, tenantId: string): Promise<Order | null> {
     return this.repo.findOne({
       where: { id, tenantId },
-      relations: ['items'],
+      relations: ['items', 'items.product'],
     });
   }
 

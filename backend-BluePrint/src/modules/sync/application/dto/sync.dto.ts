@@ -6,11 +6,14 @@ import {
   IsArray,
   IsDateString,
   IsEnum,
+  IsInt,
   IsNotEmpty,
   IsObject,
   IsOptional,
   IsString,
   IsUUID,
+  Max,
+  Min,
   MaxLength,
   ValidateNested,
 } from 'class-validator';
@@ -31,7 +34,10 @@ export class SyncOperationDto {
   @IsEnum(SyncOperationType)
   type: SyncOperationType;
 
-  @ApiProperty({ type: Object, description: 'Operation arguments (same shape as the online endpoint).' })
+  @ApiProperty({
+    type: Object,
+    description: 'Operation arguments (same shape as the online endpoint).',
+  })
   @IsObject()
   payload: Record<string, unknown>;
 
@@ -70,7 +76,8 @@ export type OperationOutcome =
 
 export class OperationResultDto {
   @ApiProperty() opId: string;
-  @ApiProperty({ enum: ['APPLIED', 'DUPLICATE', 'REJECTED', 'IN_FLIGHT', 'RETRY'] }) outcome: OperationOutcome;
+  @ApiProperty({ enum: ['APPLIED', 'DUPLICATE', 'REJECTED', 'IN_FLIGHT', 'RETRY'] })
+  outcome: OperationOutcome;
   @ApiPropertyOptional({ type: Object }) result?: unknown;
   @ApiPropertyOptional({ type: Object }) error?: { code: string; message: string };
 }
@@ -81,13 +88,57 @@ export class PushResponseDto {
 }
 
 export class PullQueryDto {
-  @ApiPropertyOptional({ description: 'Cursor from the previous pull (ISO 8601). Omit for a full snapshot.' })
+  @ApiPropertyOptional({
+    description: 'Cursor from the previous pull (ISO 8601). Omit for a full snapshot.',
+  })
   @IsOptional()
   @IsDateString()
   since?: string;
 
-  @ApiPropertyOptional({ format: 'uuid', description: 'Warehouse whose cells are included in the catalogue.' })
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'Warehouse whose cells are included in the catalogue.',
+  })
   @IsOptional()
   @IsUUID()
   warehouseId?: string;
+
+  @ApiPropertyOptional({
+    description: 'Snapshot time from the first page. Later pages must not read past it.',
+  })
+  @IsOptional()
+  @IsDateString()
+  until?: string;
+
+  @ApiPropertyOptional({
+    description: 'updatedAt of the last row already delivered in this snapshot.',
+  })
+  @IsOptional()
+  @IsDateString()
+  afterUpdatedAt?: string;
+
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'Id tie-break for the last row already delivered.',
+  })
+  @IsOptional()
+  @IsUUID()
+  afterId?: string;
+
+  @ApiPropertyOptional({
+    description: 'Page size. The server reads one extra row to decide whether another page exists.',
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(200)
+  limit?: number;
+
+  @ApiPropertyOptional({
+    description: 'true keeps the active-task snapshot filter on later pages.',
+  })
+  @IsOptional()
+  @IsString()
+  snapshot?: string;
 }

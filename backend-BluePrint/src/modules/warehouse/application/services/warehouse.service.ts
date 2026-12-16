@@ -16,6 +16,11 @@ import {
   WarehouseResponseDto,
   ZoneResponseDto,
 } from '../dto/warehouse-response.dto';
+import {
+  includesTerm,
+  ListQuery,
+  sliceList,
+} from '../../../inventory/application/services/movement-page';
 
 @Injectable()
 export class WarehouseService {
@@ -29,9 +34,19 @@ export class WarehouseService {
 
   // ── Warehouse CRUD ──────────────────────────────────────────────────────────
 
-  async listWarehouses(tenantId: string): Promise<WarehouseResponseDto[]> {
+  async listWarehouses(
+    tenantId: string,
+    query: ListQuery = {},
+  ): Promise<{ items: WarehouseResponseDto[]; nextCursor: string | null }> {
     const warehouses = await this.warehouseRepository.findAllByTenant(tenantId, true);
-    return warehouses.map(this.toWarehouseResponse);
+    const mapped = warehouses.map((warehouse) => this.toWarehouseResponse(warehouse));
+    try {
+      return sliceList(mapped, query, (warehouse) =>
+        includesTerm(query.search, [warehouse.name, warehouse.code, warehouse.city]),
+      );
+    } catch {
+      throw AppException.unprocessable('Invalid list cursor');
+    }
   }
 
   async createWarehouse(tenantId: string, dto: CreateWarehouseDto): Promise<WarehouseResponseDto> {

@@ -15,6 +15,7 @@ import { ProductRepository } from './infrastructure/repositories/product.reposit
 import { InventoryService } from './application/services/inventory.service';
 import { InventoryController } from './interface/controllers/inventory.controller';
 import { EventBusModule } from '../../infrastructure/event-bus/event-bus.module';
+import { CommandScopeService } from '../../shared/tenant/command-scope.service';
 
 @Module({
   imports: [
@@ -24,6 +25,7 @@ import { EventBusModule } from '../../infrastructure/event-bus/event-bus.module'
   controllers: [InventoryController],
   providers: [
     InventoryService,
+    CommandScopeService,
     ProductRepository,
     InventoryItemRepository,
     BatchRepository,

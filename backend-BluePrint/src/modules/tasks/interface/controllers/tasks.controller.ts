@@ -27,10 +27,12 @@ import { RolesGuard } from '../../../../shared/guards/roles.guard';
 import { Role } from '../../../../shared/types/role.enum';
 import { TaskStatus, TaskType } from '../../domain/entities/task.entity';
 import { TasksService } from '../../application/services/tasks.service';
+import { TaskActor } from '../../application/policies/task-access.policy';
 import { AssignTaskDto } from '../../application/dto/assign-task.dto';
 import { CompleteTaskDto } from '../../application/dto/complete-task.dto';
 import { CreateTaskDto } from '../../application/dto/create-task.dto';
 import { TaskResponseDto } from '../../application/dto/task-response.dto';
+import { ListPageDto } from '../../../../shared/dto/list-page.dto';
 
 @ApiTags('tasks')
 @ApiBearerAuth()
@@ -47,14 +49,27 @@ export class TasksController {
   @ApiQuery({ name: 'warehouseId', type: String, required: false })
   @ApiQuery({ name: 'type', enum: TaskType, required: false })
   @ApiQuery({ name: 'status', enum: TaskStatus, required: false })
-  @ApiOkResponse({ type: [TaskResponseDto] })
+  @ApiQuery({ name: 'search', required: false })
+  @ApiQuery({ name: 'cursor', required: false })
+  @ApiQuery({ name: 'limit', required: false })
+  @ApiOkResponse({ type: ListPageDto })
   listTasks(
     @CurrentUser() user: JwtPayload,
     @Query('warehouseId') warehouseId?: string,
     @Query('type') type?: TaskType,
     @Query('status') status?: TaskStatus,
-  ): Promise<TaskResponseDto[]> {
-    return this.tasksService.listTasks(user.tenantId, { warehouseId, type, status });
+    @Query('search') search?: string,
+    @Query('cursor') cursor?: string,
+    @Query('limit') limit?: string,
+  ): Promise<{ items: TaskResponseDto[]; nextCursor: string | null }> {
+    return this.tasksService.listTasks(actorOf(user), {
+      warehouseId,
+      type,
+      status,
+      search,
+      cursor,
+      limit: wholeLimit(limit),
+    });
   }
 
   @Get('my')
@@ -62,12 +77,23 @@ export class TasksController {
   @ApiOperation({
     summary: 'Мои задачи — активные задачи, назначенные на текущего пользователя',
     description:
-      'Возвращает задачи в статусах ASSIGNED и IN_PROGRESS для текущего пользователя, ' +
-      'отсортированные по приоритету и сроку выполнения.',
+      'Страница новых задач этого пользователя. Одинаковое время создания не повторяется на следующей странице.',
   })
-  @ApiOkResponse({ type: [TaskResponseDto] })
-  getMyTasks(@CurrentUser() user: JwtPayload): Promise<TaskResponseDto[]> {
-    return this.tasksService.getMyTasks(user.tenantId, user.sub);
+  @ApiQuery({ name: 'search', required: false })
+  @ApiQuery({ name: 'cursor', required: false })
+  @ApiQuery({ name: 'limit', required: false })
+  @ApiOkResponse({ type: ListPageDto })
+  getMyTasks(
+    @CurrentUser() user: JwtPayload,
+    @Query('search') search?: string,
+    @Query('cursor') cursor?: string,
+    @Query('limit') limit?: string,
+  ): Promise<{ items: TaskResponseDto[]; nextCursor: string | null }> {
+    return this.tasksService.getMyTasks(actorOf(user), {
+      search,
+      cursor,
+      limit: wholeLimit(limit),
+    });
   }
 
   @Get('overdue')
@@ -76,12 +102,22 @@ export class TasksController {
     summary: 'Список просроченных задач (срок выполнения истек, задача не завершена)',
   })
   @ApiQuery({ name: 'warehouseId', type: String, required: false })
-  @ApiOkResponse({ type: [TaskResponseDto] })
+  @ApiQuery({ name: 'search', required: false })
+  @ApiQuery({ name: 'cursor', required: false })
+  @ApiQuery({ name: 'limit', required: false })
+  @ApiOkResponse({ type: ListPageDto })
   getOverdue(
     @CurrentUser() user: JwtPayload,
     @Query('warehouseId') warehouseId?: string,
-  ): Promise<TaskResponseDto[]> {
-    return this.tasksService.getOverdueTasks(user.tenantId, warehouseId);
+    @Query('search') search?: string,
+    @Query('cursor') cursor?: string,
+    @Query('limit') limit?: string,
+  ): Promise<{ items: TaskResponseDto[]; nextCursor: string | null }> {
+    return this.tasksService.getOverdueTasks(actorOf(user), warehouseId, {
+      search,
+      cursor,
+      limit: wholeLimit(limit),
+    });
   }
 
   @Get(':taskId')
@@ -93,7 +129,7 @@ export class TasksController {
     @CurrentUser() user: JwtPayload,
     @Param('taskId', ParseUUIDPipe) taskId: string,
   ): Promise<TaskResponseDto> {
-    return this.tasksService.getTask(user.tenantId, taskId);
+    return this.tasksService.getTask(actorOf(user), taskId);
   }
 
   // ── Create ────────────────────────────────────────────────────────────────────
@@ -106,7 +142,7 @@ export class TasksController {
     @CurrentUser() user: JwtPayload,
     @Body() dto: CreateTaskDto,
   ): Promise<TaskResponseDto> {
-    return this.tasksService.createTask(user.tenantId, dto);
+    return this.tasksService.createTask(actorOf(user), dto);
   }
 
   // ── Assignment ────────────────────────────────────────────────────────────────
@@ -121,7 +157,7 @@ export class TasksController {
     @Param('taskId', ParseUUIDPipe) taskId: string,
     @Body() dto: AssignTaskDto,
   ): Promise<TaskResponseDto> {
-    return this.tasksService.assignTask(user.tenantId, taskId, dto);
+    return this.tasksService.assignTask(actorOf(user), taskId, dto);
   }
 
   @Post('auto-assign')
@@ -140,7 +176,7 @@ export class TasksController {
     @Query('warehouseId', ParseUUIDPipe) warehouseId: string,
     @Query('type') type?: TaskType,
   ): Promise<TaskResponseDto> {
-    return this.tasksService.autoAssign(user.tenantId, warehouseId, user.sub, type);
+    return this.tasksService.autoAssign(actorOf(user), warehouseId, type);
   }
 
   @Post(':taskId/claim')
@@ -158,7 +194,7 @@ export class TasksController {
     @CurrentUser() user: JwtPayload,
     @Param('taskId', ParseUUIDPipe) taskId: string,
   ): Promise<TaskResponseDto> {
-    return this.tasksService.claimTask(user.tenantId, taskId, user.sub);
+    return this.tasksService.claimTask(actorOf(user), taskId);
   }
 
   // ── Lifecycle transitions ─────────────────────────────────────────────────────
@@ -173,7 +209,7 @@ export class TasksController {
     @CurrentUser() user: JwtPayload,
     @Param('taskId', ParseUUIDPipe) taskId: string,
   ): Promise<TaskResponseDto> {
-    return this.tasksService.startTask(user.tenantId, taskId, user.sub);
+    return this.tasksService.startTask(actorOf(user), taskId);
   }
 
   @Post(':taskId/complete')
@@ -187,7 +223,7 @@ export class TasksController {
     @Param('taskId', ParseUUIDPipe) taskId: string,
     @Body() dto: CompleteTaskDto,
   ): Promise<TaskResponseDto> {
-    return this.tasksService.completeTask(user.tenantId, taskId, user.sub, dto);
+    return this.tasksService.completeTask(actorOf(user), taskId, dto);
   }
 
   @Post(':taskId/fail')
@@ -201,7 +237,7 @@ export class TasksController {
     @Param('taskId', ParseUUIDPipe) taskId: string,
     @Body() dto: CompleteTaskDto,
   ): Promise<TaskResponseDto> {
-    return this.tasksService.failTask(user.tenantId, taskId, user.sub, dto);
+    return this.tasksService.failTask(actorOf(user), taskId, dto);
   }
 
   @Post(':taskId/cancel')
@@ -214,6 +250,16 @@ export class TasksController {
     @CurrentUser() user: JwtPayload,
     @Param('taskId', ParseUUIDPipe) taskId: string,
   ): Promise<TaskResponseDto> {
-    return this.tasksService.cancelTask(user.tenantId, taskId);
+    return this.tasksService.cancelTask(actorOf(user), taskId);
   }
+}
+
+function actorOf(user: JwtPayload): TaskActor {
+  return { id: user.sub, tenantId: user.tenantId, role: user.role };
+}
+
+function wholeLimit(limit?: string): number | undefined {
+  if (limit === undefined) return undefined;
+  const parsed = Number(limit);
+  return Number.isInteger(parsed) ? parsed : undefined;
 }

@@ -38,6 +38,12 @@ export class User extends BaseEntity {
   @Column({ name: 'last_login_at', type: 'timestamptz', nullable: true, default: null })
   lastLoginAt: Date | null;
 
+  @Column({ name: 'failed_login_attempts', type: 'int', default: 0 })
+  failedLoginAttempts: number;
+
+  @Column({ name: 'login_locked_until', type: 'timestamptz', nullable: true, default: null })
+  loginLockedUntil: Date | null;
+
   @Column({
     name: 'refresh_token_hash',
     type: 'varchar',

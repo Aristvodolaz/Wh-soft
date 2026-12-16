@@ -4,11 +4,19 @@ import { OrderStatus, OrderType } from '../../domain/entities/order.entity';
 
 // ── Order Item ────────────────────────────────────────────────────────────────
 
+export class OrderLineProductDto {
+  @ApiProperty() id: string;
+  @ApiProperty() sku: string;
+  @ApiProperty() name: string;
+  @ApiPropertyOptional() barcode: string | null;
+}
+
 export class OrderItemResponseDto {
   @ApiProperty() id: string;
   @ApiProperty() tenantId: string;
   @ApiProperty() orderId: string;
   @ApiProperty() productId: string;
+  @ApiPropertyOptional({ type: OrderLineProductDto }) product?: OrderLineProductDto;
   @ApiPropertyOptional() inventoryItemId: string | null;
   @ApiProperty({ enum: OrderItemStatus }) status: OrderItemStatus;
   @ApiProperty() requestedQuantity: number;

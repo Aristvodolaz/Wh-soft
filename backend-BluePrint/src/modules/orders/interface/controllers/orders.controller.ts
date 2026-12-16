@@ -33,6 +33,7 @@ import { AddOrderItemDto } from '../../application/dto/add-order-item.dto';
 import { CreateOrderDto } from '../../application/dto/create-order.dto';
 import { UpdateOrderDto } from '../../application/dto/update-order.dto';
 import { OrderItemResponseDto, OrderResponseDto } from '../../application/dto/order-response.dto';
+import { ListPageDto } from '../../../../shared/dto/list-page.dto';
 
 @ApiTags('orders')
 @ApiBearerAuth()
@@ -49,14 +50,28 @@ export class OrdersController {
   @ApiQuery({ name: 'warehouseId', type: String, required: false })
   @ApiQuery({ name: 'type', enum: OrderType, required: false })
   @ApiQuery({ name: 'status', enum: OrderStatus, required: false })
-  @ApiOkResponse({ type: [OrderResponseDto] })
+  @ApiQuery({ name: 'search', required: false })
+  @ApiQuery({ name: 'cursor', required: false })
+  @ApiQuery({ name: 'limit', required: false })
+  @ApiOkResponse({ type: ListPageDto })
   listOrders(
     @CurrentUser() user: JwtPayload,
     @Query('warehouseId') warehouseId?: string,
     @Query('type') type?: OrderType,
     @Query('status') status?: OrderStatus,
-  ): Promise<OrderResponseDto[]> {
-    return this.ordersService.listOrders(user.tenantId, { warehouseId, type, status });
+    @Query('search') search?: string,
+    @Query('cursor') cursor?: string,
+    @Query('limit') limit?: string,
+  ): Promise<{ items: OrderResponseDto[]; nextCursor: string | null }> {
+    const parsed = limit === undefined ? undefined : Number(limit);
+    return this.ordersService.listOrders(user.tenantId, {
+      warehouseId,
+      type,
+      status,
+      search,
+      cursor,
+      limit: Number.isInteger(parsed) ? parsed : undefined,
+    });
   }
 
   @Get(':orderId')
@@ -147,6 +162,47 @@ export class OrdersController {
     );
   }
 
+  @Post(':orderId/items/:itemId/receive')
+  @HttpCode(HttpStatus.OK)
+  @Roles(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER)
+  @ApiOperation({ summary: 'Принять фактическое количество по строке поставки' })
+  receive(
+    @CurrentUser() user: JwtPayload,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+    @Param('itemId', ParseUUIDPipe) itemId: string,
+    @Body()
+    body: {
+      commandId: string;
+      warehouseId: string;
+      actualQuantity: number;
+      lotNumber?: string;
+      expiryDate?: string;
+      serialNumber?: string;
+    },
+  ) {
+    return this.ordersService.receiveLine(user.tenantId, orderId, itemId, {
+      ...body,
+      performedBy: user.sub,
+    });
+  }
+
+  @Post(':orderId/items/:itemId/place')
+  @HttpCode(HttpStatus.OK)
+  @Roles(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER)
+  @ApiOperation({ summary: 'Разместить принятый остаток в ячейку' })
+  place(
+    @CurrentUser() user: JwtPayload,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+    @Body() body: { warehouseId: string; inventoryItemId: string; cellId: string },
+  ) {
+    return this.ordersService.placeReceipt(
+      user.tenantId,
+      body.warehouseId,
+      body.inventoryItemId,
+      body.cellId,
+    );
+  }
+
   @Post(':orderId/start-picking')
   @HttpCode(HttpStatus.OK)
   @Roles(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER, Role.WORKER)
@@ -163,6 +219,27 @@ export class OrdersController {
       OrderStatus.IN_PICKING,
       user.sub,
     );
+  }
+
+  @Post(':orderId/picks')
+  @HttpCode(HttpStatus.OK)
+  @Roles(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER, Role.WORKER)
+  @ApiOperation({ summary: 'Сохранить отбор строки по штрихкоду, партии и ячейке' })
+  pick(
+    @CurrentUser() user: JwtPayload,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+    @Body()
+    body: {
+      commandId: string;
+      barcode: string;
+      quantity: number;
+      orderItemId?: string;
+      inventoryItemId?: string;
+      cellId?: string;
+      lotNumber?: string;
+    },
+  ) {
+    return this.ordersService.pickLine(user.tenantId, orderId, body);
   }
 
   @Post(':orderId/mark-picked')
@@ -228,7 +305,15 @@ export class OrdersController {
   ship(
     @CurrentUser() user: JwtPayload,
     @Param('orderId', ParseUUIDPipe) orderId: string,
-  ): Promise<OrderResponseDto> {
+    @Body() body: { commandId?: string; allowPartial?: boolean },
+  ) {
+    if (body?.commandId) {
+      return this.ordersService.shipOrder(user.tenantId, orderId, {
+        commandId: body.commandId,
+        allowPartial: body.allowPartial === true,
+        performedBy: user.sub,
+      });
+    }
     return this.ordersService.transitionStatus(
       user.tenantId,
       orderId,

@@ -27,14 +27,16 @@ import { RolesGuard } from '../../../../shared/guards/roles.guard';
 import { Role } from '../../../../shared/types/role.enum';
 import { InventoryService } from '../../application/services/inventory.service';
 import { CreateProductDto } from '../../application/dto/create-product.dto';
-import { MoveInventoryDto } from '../../application/dto/move-inventory.dto';
+import { MoveInventoryDto, AdjustInventoryDto } from '../../application/dto/move-inventory.dto';
 import { UpdateProductDto } from '../../application/dto/update-product.dto';
 import {
   InventoryItemResponseDto,
+  MovementPageDto,
   MovementResponseDto,
   ProductResponseDto,
   ScanResultDto,
 } from '../../application/dto/inventory-response.dto';
+import { ListPageDto } from '../../../../shared/dto/list-page.dto';
 
 @ApiTags('inventory')
 @ApiBearerAuth()
@@ -48,9 +50,21 @@ export class InventoryController {
   @Get('products')
   @Roles(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER, Role.ANALYST)
   @ApiOperation({ summary: 'Список всех товаров в каталоге организации' })
-  @ApiOkResponse({ type: [ProductResponseDto] })
-  listProducts(@CurrentUser() user: JwtPayload): Promise<ProductResponseDto[]> {
-    return this.inventoryService.listProducts(user.tenantId);
+  @ApiQuery({ name: 'search', required: false })
+  @ApiQuery({ name: 'cursor', required: false })
+  @ApiQuery({ name: 'limit', required: false })
+  @ApiOkResponse({ type: ListPageDto })
+  listProducts(
+    @CurrentUser() user: JwtPayload,
+    @Query('search') search?: string,
+    @Query('cursor') cursor?: string,
+    @Query('limit') limit?: string,
+  ): Promise<{ items: ProductResponseDto[]; nextCursor: string | null }> {
+    return this.inventoryService.listProducts(user.tenantId, {
+      search,
+      cursor,
+      limit: wholeLimit(limit),
+    });
   }
 
   @Post('products')
@@ -95,12 +109,49 @@ export class InventoryController {
   @Roles(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER, Role.ANALYST)
   @ApiOperation({ summary: 'Список остатков (inventory items) для склада' })
   @ApiQuery({ name: 'warehouseId', type: String, required: true })
-  @ApiOkResponse({ type: [InventoryItemResponseDto] })
+  @ApiQuery({ name: 'search', required: false })
+  @ApiQuery({ name: 'cursor', required: false })
+  @ApiQuery({ name: 'limit', required: false })
+  @ApiOkResponse({ type: ListPageDto })
   listInventory(
     @CurrentUser() user: JwtPayload,
     @Query('warehouseId', ParseUUIDPipe) warehouseId: string,
-  ): Promise<InventoryItemResponseDto[]> {
-    return this.inventoryService.listInventory(user.tenantId, warehouseId);
+    @Query('search') search?: string,
+    @Query('cursor') cursor?: string,
+    @Query('limit') limit?: string,
+  ): Promise<{ items: InventoryItemResponseDto[]; nextCursor: string | null }> {
+    return this.inventoryService.listInventory(user.tenantId, warehouseId, {
+      search,
+      cursor,
+      limit: wholeLimit(limit),
+    });
+  }
+
+  @Get('movements')
+  @Roles(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER, Role.ANALYST, Role.WORKER)
+  @ApiOperation({ summary: 'Журнал проведённых движений склада' })
+  @ApiQuery({ name: 'warehouseId', required: true })
+  @ApiQuery({ name: 'inventoryItemId', required: false })
+  @ApiQuery({ name: 'type', required: false })
+  @ApiQuery({ name: 'cursor', required: false })
+  @ApiQuery({ name: 'limit', required: false })
+  @ApiOkResponse({ type: MovementPageDto })
+  listMovements(
+    @CurrentUser() user: JwtPayload,
+    @Query('warehouseId', ParseUUIDPipe) warehouseId: string,
+    @Query('inventoryItemId', new ParseUUIDPipe({ optional: true })) inventoryItemId?: string,
+    @Query('type') type?: string,
+    @Query('cursor') cursor?: string,
+    @Query('limit') limit?: string,
+  ): Promise<MovementPageDto> {
+    const parsed = limit === undefined ? undefined : Number(limit);
+    return this.inventoryService.listMovements(user.tenantId, {
+      warehouseId,
+      inventoryItemId,
+      type,
+      cursor,
+      limit: parsed !== undefined && Number.isInteger(parsed) ? parsed : undefined,
+    });
   }
 
   // ── Scan ─────────────────────────────────────────────────────────────────────
@@ -143,4 +194,21 @@ export class InventoryController {
   ): Promise<MovementResponseDto> {
     return this.inventoryService.move(user.tenantId, user.sub, dto);
   }
+
+  @Post('adjust')
+  @HttpCode(HttpStatus.OK)
+  @Roles(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER)
+  @ApiOperation({ summary: 'Корректировка фактического остатка' })
+  adjust(
+    @CurrentUser() user: JwtPayload,
+    @Body() dto: AdjustInventoryDto,
+  ): Promise<{ before: number; after: number }> {
+    return this.inventoryService.adjust(user.tenantId, user.sub, dto);
+  }
+}
+
+function wholeLimit(limit?: string): number | undefined {
+  if (limit === undefined) return undefined;
+  const parsed = Number(limit);
+  return Number.isInteger(parsed) ? parsed : undefined;
 }

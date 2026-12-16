@@ -1,9 +1,9 @@
-import { Controller, Get, Header } from '@nestjs/common';
+import { Controller, Get, Header, VERSION_NEUTRAL } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { MetricsService } from './metrics.service';
 
 /**
- * Exposes GET /metrics in Prometheus text exposition format.
+ * Exposes GET /api/metrics in Prometheus text exposition format.
  *
  * Excluded from Swagger docs — intended only for scraping by
  * Prometheus / VictoriaMetrics / Grafana Agent.
@@ -12,7 +12,7 @@ import { MetricsService } from './metrics.service';
  * or a separate internal-only port via a Kubernetes Service.
  */
 @ApiExcludeController()
-@Controller('metrics')
+@Controller({ path: 'metrics', version: VERSION_NEUTRAL })
 export class MetricsController {
   constructor(private readonly metricsService: MetricsService) {}
 

@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { AppException } from '../../../../shared/exceptions/app.exception';
 import { TasksService } from '../../../tasks/application/services/tasks.service';
+import { systemActor } from '../../../tasks/application/policies/task-access.policy';
 import { TaskPriority, TaskType } from '../../../tasks/domain/entities/task.entity';
 import { classifyAbcXyz } from '../../domain/slotting/abc-xyz';
 import {
@@ -13,6 +14,7 @@ import {
   planSlotting,
   validatePlacement,
 } from '../../domain/slotting/slotting-engine';
+import { assertApply, confirmPlan } from './slotting-command';
 import { ApplySlottingDto, SlottingQueryDto } from '../dto/optimization.dto';
 
 function definedOnly<T extends object>(o: T): Partial<T> {
@@ -33,12 +35,18 @@ export class SlottingService {
   ) {}
 
   /** ABC/XYZ matrix + travel-minimising relocation plan (dry run). */
-  async plan(tenantId: string, warehouseId: string, q: SlottingQueryDto = {}): Promise<SlottingPlan> {
+  async plan(
+    tenantId: string,
+    warehouseId: string,
+    q: SlottingQueryDto = {},
+  ): Promise<SlottingPlan> {
+    const started = Date.now();
     const ctx = await this.loadContext(tenantId, warehouseId, q.windowWeeks ?? 12);
     return planSlotting({
       skus: ctx.skus,
       cells: ctx.cells,
       minSavingsM: q.minSavingsM,
+      elapsedMs: Date.now() - started,
       layout: definedOnly({ aisleSpacing: q.aisleSpacing, bayLength: q.bayLength }),
     });
   }
@@ -68,13 +76,59 @@ export class SlottingService {
     tenantId: string,
     warehouseId: string,
     dto: ApplySlottingDto,
-  ): Promise<{ created: number; plan: Pick<SlottingPlan, 'baselineTravelM' | 'proposedTravelM' | 'reductionPct'> }> {
+  ): Promise<{
+    created: number;
+    planId: string;
+    plan: Pick<SlottingPlan, 'baselineTravelM' | 'proposedTravelM' | 'reductionPct'>;
+  }> {
+    const started = Date.now();
     const ctx = await this.loadContext(tenantId, warehouseId, dto.windowWeeks ?? 12);
-    const plan = planSlotting({ skus: ctx.skus, cells: ctx.cells, minSavingsM: dto.minSavingsM });
+    const plan = planSlotting({
+      skus: ctx.skus,
+      cells: ctx.cells,
+      minSavingsM: dto.minSavingsM,
+      elapsedMs: Date.now() - started,
+    });
     const moves = plan.moves.filter((m) => m.savedTravelM > 0).slice(0, dto.limit ?? 20);
+    const planned = moves.map((move) => ({
+      productId: move.productId,
+      fromCellId: move.fromCellId,
+      toCellId: move.toCellId,
+      quantity: ctx.quantityByProduct.get(move.productId) ?? 1,
+    }));
+    const seen = (await this.dataSource.query(
+      `SELECT plan_id FROM slotting_applications WHERE tenant_id = $1 AND warehouse_id = $2 AND plan_id = $3`,
+      [
+        tenantId,
+        warehouseId,
+        confirmPlan({ moves: planned, confirm: true, alreadyApplied: false }).planId,
+      ],
+    )) as Array<{ plan_id: string }>;
+    const decision = confirmPlan({
+      moves: planned,
+      confirm: dto.dryRun !== true && !plan.stopped,
+      requestedPlanId: dto.planId,
+      alreadyApplied: seen.length > 0,
+    });
+    if (decision.action === 'preview' || decision.action === 'repeat') {
+      return {
+        created: 0,
+        planId: decision.planId,
+        plan: {
+          baselineTravelM: plan.baselineTravelM,
+          proposedTravelM: plan.proposedTravelM,
+          reductionPct: plan.reductionPct,
+        },
+      };
+    }
+    assertApply(decision);
+    await this.dataSource.query(
+      `INSERT INTO slotting_applications (plan_id, tenant_id, warehouse_id) VALUES ($1, $2, $3)`,
+      [decision.planId, tenantId, warehouseId],
+    );
 
     for (const m of moves) {
-      await this.tasksService.createTask(tenantId, {
+      await this.tasksService.createTask(systemActor(tenantId), {
         warehouseId,
         type: TaskType.TRANSFER,
         priority: TaskPriority.LOW,
@@ -92,6 +146,7 @@ export class SlottingService {
     }
     return {
       created: moves.length,
+      planId: decision.planId,
       plan: {
         baselineTravelM: plan.baselineTravelM,
         proposedTravelM: plan.proposedTravelM,
@@ -102,7 +157,11 @@ export class SlottingService {
 
   // ── Data ──────────────────────────────────────────────────────────────────────
 
-  private async loadContext(tenantId: string, warehouseId: string, windowWeeks: number): Promise<Context> {
+  private async loadContext(
+    tenantId: string,
+    warehouseId: string,
+    windowWeeks: number,
+  ): Promise<Context> {
     const cellRows: Array<Record<string, string | null>> = await this.dataSource.query(
       `
       SELECT c.id, c.code, c.aisle, c.bay, c.level, c.max_weight, c.max_volume
@@ -139,7 +198,10 @@ export class SlottingService {
 
     const demand = new Map<string, { picks: number; weekly: number[] }>();
     for (const r of demandRows) {
-      const d = demand.get(r.product_id) ?? { picks: 0, weekly: new Array<number>(windowWeeks).fill(0) };
+      const d = demand.get(r.product_id) ?? {
+        picks: 0,
+        weekly: new Array<number>(windowWeeks).fill(0),
+      };
       d.picks += Number(r.picks);
       const idx = windowWeeks - 1 - Number(r.week); // oldest → newest
       if (idx >= 0 && idx < windowWeeks) d.weekly[idx] += Number(r.units);

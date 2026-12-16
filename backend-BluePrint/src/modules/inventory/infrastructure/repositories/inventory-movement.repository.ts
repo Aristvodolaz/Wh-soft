@@ -14,6 +14,38 @@ export class InventoryMovementRepository {
     private readonly repo: Repository<InventoryMovement>,
   ) {}
 
+  async findPage(query: {
+    tenantId: string;
+    warehouseId: string;
+    inventoryItemId?: string;
+    type?: MovementType;
+    cursor?: { createdAt: string; id: string };
+    limit: number;
+  }): Promise<InventoryMovement[]> {
+    const qb = this.repo
+      .createQueryBuilder('m')
+      .where('m.tenant_id = :tenantId', { tenantId: query.tenantId })
+      .andWhere('m.warehouse_id = :warehouseId', { warehouseId: query.warehouseId })
+      .andWhere('m.status = :status', { status: MovementStatus.COMPLETED });
+    if (query.inventoryItemId) {
+      qb.andWhere('m.inventory_item_id = :inventoryItemId', {
+        inventoryItemId: query.inventoryItemId,
+      });
+    }
+    if (query.type) qb.andWhere('m.type = :type', { type: query.type });
+    if (query.cursor) {
+      qb.andWhere('(m.created_at < :cursorAt OR (m.created_at = :cursorAt AND m.id < :cursorId))', {
+        cursorAt: query.cursor.createdAt,
+        cursorId: query.cursor.id,
+      });
+    }
+    return qb
+      .orderBy('m.created_at', 'DESC')
+      .addOrderBy('m.id', 'DESC')
+      .take(query.limit)
+      .getMany();
+  }
+
   async findByWarehouse(
     warehouseId: string,
     tenantId: string,

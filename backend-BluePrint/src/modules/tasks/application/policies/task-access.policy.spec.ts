@@ -1,0 +1,64 @@
+import { Role } from '../../../../shared/types/role.enum';
+import { TaskStatus } from '../../domain/entities/task.entity';
+import { decideTaskAccess, TaskAction, TaskActor } from './task-access.policy';
+
+const TENANT = 'tenant-a';
+const actor = (role: string, id = 'user-a', tenantId = TENANT): TaskActor => ({
+  id,
+  tenantId,
+  role,
+});
+const own = { tenantId: TENANT, assignedTo: 'user-a', status: TaskStatus.ASSIGNED };
+const other = { tenantId: TENANT, assignedTo: 'user-b', status: TaskStatus.ASSIGNED };
+const free = { tenantId: TENANT, assignedTo: null, status: TaskStatus.PENDING };
+const foreign = { tenantId: 'tenant-b', assignedTo: 'user-a', status: TaskStatus.ASSIGNED };
+
+describe('task access policy', () => {
+  const roles = [Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER, Role.WORKER, Role.ANALYST];
+
+  it.each(roles.filter((role) => role !== Role.WORKER))(
+    '%s may read another worker task',
+    (role) => {
+      expect(decideTaskAccess(actor(role), 'read', other)).toBe('allow');
+    },
+  );
+
+  it('a worker may read and finish only their own assignment', () => {
+    expect(decideTaskAccess(actor(Role.WORKER), 'read', own)).toBe('allow');
+    expect(decideTaskAccess(actor(Role.WORKER), 'start', own)).toBe('allow');
+    expect(decideTaskAccess(actor(Role.WORKER), 'complete', own)).toBe('allow');
+    expect(decideTaskAccess(actor(Role.WORKER), 'fail', own)).toBe('allow');
+    expect(decideTaskAccess(actor(Role.WORKER), 'read', other)).toBe('deny');
+    expect(decideTaskAccess(actor(Role.WORKER), 'start', other)).toBe('deny');
+    expect(decideTaskAccess(actor(Role.WORKER), 'complete', other)).toBe('deny');
+    expect(decideTaskAccess(actor(Role.WORKER), 'fail', other)).toBe('deny');
+  });
+
+  it('a worker may claim a free task and not a colleague task', () => {
+    expect(decideTaskAccess(actor(Role.WORKER), 'claim', free)).toBe('allow');
+    expect(decideTaskAccess(actor(Role.WORKER), 'read', free)).toBe('allow');
+    expect(decideTaskAccess(actor(Role.WORKER), 'claim', other)).toBe('deny');
+    expect(decideTaskAccess(actor(Role.ANALYST), 'claim', free)).toBe('deny');
+  });
+
+  it.each([Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER] as const)(
+    '%s may act for an assignee',
+    (role) => {
+      expect(decideTaskAccess(actor(role), 'start', other)).toBe('allow');
+      expect(decideTaskAccess(actor(role), 'complete', other)).toBe('allow');
+      expect(decideTaskAccess(actor(role), 'fail', other)).toBe('allow');
+      expect(decideTaskAccess(actor(Role.ANALYST), 'start', other)).toBe('deny');
+      expect(decideTaskAccess(actor(Role.WORKER), 'list', { tenantId: TENANT })).toBe('deny');
+    },
+  );
+
+  it('denies an unknown role and a foreign or empty tenant', () => {
+    const actions: TaskAction[] = ['read', 'start', 'complete', 'fail', 'claim', 'list'];
+    for (const action of actions) {
+      expect(decideTaskAccess(actor('INTERN'), action, own)).toBe('deny');
+      expect(decideTaskAccess(actor(Role.MANAGER, 'user-a', ''), action, own)).toBe('deny');
+      expect(decideTaskAccess(actor(Role.SUPER_ADMIN), action, foreign)).toBe('deny');
+      expect(decideTaskAccess(actor(Role.WORKER), action, foreign)).toBe('deny');
+    }
+  });
+});

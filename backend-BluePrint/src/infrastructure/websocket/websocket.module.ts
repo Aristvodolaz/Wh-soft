@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { WmsWebSocketGateway } from './websocket.gateway';
+import { AuthModule } from '../../modules/auth/auth.module';
 
 @Module({
   imports: [
@@ -15,6 +16,7 @@ import { WmsWebSocketGateway } from './websocket.gateway';
         },
       }),
     }),
+    AuthModule,
   ],
   providers: [WmsWebSocketGateway],
   exports: [WmsWebSocketGateway],

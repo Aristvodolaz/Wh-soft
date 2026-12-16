@@ -8,6 +8,9 @@ export interface TaskFilters {
   type?: TaskType;
   status?: TaskStatus;
   assignedTo?: string;
+  search?: string;
+  cursor?: string;
+  limit?: number;
 }
 
 @Injectable()

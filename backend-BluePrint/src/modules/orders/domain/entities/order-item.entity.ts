@@ -1,5 +1,6 @@
 import { Column, Entity, JoinColumn, ManyToOne } from 'typeorm';
 import { BaseEntity } from '../../../../shared/domain/entity.base';
+import { Product } from '../../../inventory/domain/entities/product.entity';
 import { Order } from './order.entity';
 
 export enum OrderItemStatus {
@@ -54,4 +55,8 @@ export class OrderItem extends BaseEntity {
   @ManyToOne(() => Order, (order) => order.items, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'order_id' })
   order?: Order;
+
+  @ManyToOne(() => Product, { onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'product_id' })
+  product?: Product;
 }

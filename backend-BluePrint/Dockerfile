@@ -21,6 +21,7 @@ FROM node:20-alpine AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production
+ENV APP_ENV=production
 
 # Install only production dependencies
 COPY package*.json ./
@@ -38,6 +39,6 @@ USER nestjs
 EXPOSE 3030
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
-  CMD wget --no-verbose --tries=1 --spider http://localhost:3030/api/health || exit 1
+  CMD wget --no-verbose --tries=1 --spider http://localhost:3030/api/health/live || exit 1
 
 CMD ["node", "dist/main"]

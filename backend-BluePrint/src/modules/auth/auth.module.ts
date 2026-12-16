@@ -6,7 +6,9 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 
 import { Tenant } from './domain/entities/tenant.entity';
 import { User } from './domain/entities/user.entity';
+import { UserSession } from './domain/entities/user-session.entity';
 
+import { SessionRepository } from './infrastructure/repositories/session.repository';
 import { TenantRepository } from './infrastructure/repositories/tenant.repository';
 import { UserRepository } from './infrastructure/repositories/user.repository';
 
@@ -22,7 +24,7 @@ import { UsersController } from './interface/controllers/users.controller';
 @Module({
   imports: [
     // Register TypeORM repositories for this module
-    TypeOrmModule.forFeature([User, Tenant]),
+    TypeOrmModule.forFeature([User, Tenant, UserSession]),
 
     // Default strategy used by the global JwtAuthGuard
     PassportModule.register({ defaultStrategy: 'jwt' }),
@@ -46,6 +48,7 @@ import { UsersController } from './interface/controllers/users.controller';
     // Infrastructure layer
     UserRepository,
     TenantRepository,
+    SessionRepository,
 
     // Passport strategies
     LocalStrategy,
@@ -58,6 +61,7 @@ import { UsersController } from './interface/controllers/users.controller';
     AuthService,
     UserRepository,
     TenantRepository,
+    SessionRepository,
     JwtModule,
   ],
 })

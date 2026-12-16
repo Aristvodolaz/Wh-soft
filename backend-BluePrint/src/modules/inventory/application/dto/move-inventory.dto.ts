@@ -46,3 +46,33 @@ export class MoveInventoryDto {
   @IsString()
   notes?: string;
 }
+
+export class AdjustInventoryDto {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  inventoryItemId: string;
+
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  warehouseId: string;
+
+  @ApiProperty({ description: 'Quantity the caller last read. A mismatch is a conflict.' })
+  @IsInt()
+  @Min(0)
+  expectedQuantity: number;
+
+  @ApiPropertyOptional({ description: 'Set the counted quantity. Omit when sending delta.' })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  actualQuantity?: number;
+
+  @ApiPropertyOptional({ description: 'Signed change. Omit when sending actualQuantity.' })
+  @IsOptional()
+  @IsInt()
+  delta?: number;
+
+  @ApiProperty()
+  @IsString()
+  reason: string;
+}

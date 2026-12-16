@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { Request } from 'express';
 import { Strategy } from 'passport-local';
@@ -24,6 +24,11 @@ export class LocalStrategy extends PassportStrategy(Strategy, 'local') {
 
   async validate(req: Request, email: string, password: string): Promise<User> {
     const { tenantSlug } = req.body as LoginDto;
-    return this.authService.validateUser(email, password, tenantSlug);
+    if (typeof email !== 'string' || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+        typeof password !== 'string' || password.length < 6 || password.length > 1024 ||
+        typeof tenantSlug !== 'string' || !/^[a-z0-9][a-z0-9-]{0,62}$/.test(tenantSlug)) {
+      throw new BadRequestException('Invalid login input');
+    }
+    return this.authService.validateUser(email.trim().toLowerCase(), password, tenantSlug);
   }
 }

@@ -51,6 +51,13 @@ describe('LocalStrategy', () => {
     );
     const req = { body: { tenantSlug: 'acme' } } as Request;
 
-    await expect(strategy.validate(req, 'bad@acme.com', 'wrong')).rejects.toThrow(AppException);
+    await expect(strategy.validate(req, 'bad@acme.com', 'wrong-pass')).rejects.toThrow(AppException);
+  });
+
+  it('rejects malformed tenant and oversized password before database lookup', async () => {
+    const req = { body: { tenantSlug: { $ne: null } } } as Request;
+    await expect(strategy.validate(req, 'admin@acme.com', 'correct-pass')).rejects.toThrow('Invalid login input');
+    await expect(strategy.validate({ body: { tenantSlug: 'acme' } } as Request, 'admin@acme.com', 'x'.repeat(1025))).rejects.toThrow('Invalid login input');
+    expect(authService.validateUser).not.toHaveBeenCalled();
   });
 });

@@ -25,12 +25,26 @@ export class ProductResponseDto {
 
 // ── Inventory Item ────────────────────────────────────────────────────────────
 
+export class StockProductDto {
+  @ApiProperty() id: string;
+  @ApiProperty() sku: string;
+  @ApiProperty() name: string;
+  @ApiPropertyOptional() barcode: string | null;
+}
+
+export class StockCellDto {
+  @ApiProperty() id: string;
+  @ApiProperty() code: string;
+}
+
 export class InventoryItemResponseDto {
   @ApiProperty() id: string;
   @ApiProperty() tenantId: string;
   @ApiProperty() warehouseId: string;
   @ApiProperty() productId: string;
+  @ApiPropertyOptional({ type: StockProductDto }) product?: StockProductDto;
   @ApiPropertyOptional() cellId: string | null;
+  @ApiPropertyOptional({ type: StockCellDto }) cell?: StockCellDto;
   @ApiProperty() quantity: number;
   @ApiProperty() reservedQuantity: number;
   @ApiProperty({ description: 'quantity - reservedQuantity' }) availableQuantity: number;
@@ -83,4 +97,9 @@ export class MovementResponseDto {
   @ApiPropertyOptional() completedAt: Date | null;
   @ApiProperty() createdAt: Date;
   @ApiProperty() updatedAt: Date;
+}
+
+export class MovementPageDto {
+  @ApiProperty({ type: [MovementResponseDto] }) items: MovementResponseDto[];
+  @ApiProperty({ nullable: true }) nextCursor: string | null;
 }

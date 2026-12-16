@@ -100,8 +100,8 @@ describe('WarehouseService', () => {
     it('returns mapped warehouse DTOs', async () => {
       warehouseRepository.findAllByTenant.mockResolvedValueOnce([makeWarehouse()]);
       const result = await service.listWarehouses(TENANT);
-      expect(result).toHaveLength(1);
-      expect(result[0].code).toBe('WH-001');
+      expect(result.items).toHaveLength(1);
+      expect(result.items[0].code).toBe('WH-001');
     });
   });
 

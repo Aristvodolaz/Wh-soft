@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { TaskPriority, TaskType } from '../../../tasks/domain/entities/task.entity';
+import { systemActor } from '../../../tasks/application/policies/task-access.policy';
 import { TasksService } from '../../../tasks/application/services/tasks.service';
 import {
   buildDailySeries,
@@ -62,8 +63,8 @@ export class ReplenishmentService {
     q: ReplenishmentQueryDto = {},
   ): Promise<ReplenishmentForecast> {
     const windowDays = q.windowDays ?? 90;
-    const leadH = (q.leadTimeHours ?? 24);
-    const safetyH = (q.safetyHours ?? 12);
+    const leadH = q.leadTimeHours ?? 24;
+    const safetyH = q.safetyHours ?? 12;
     const horizonDays = 60;
 
     const demandRows: Array<{ product_id: string; day: string; qty: string }> =
@@ -110,7 +111,9 @@ export class ReplenishmentService {
     );
     const openSet = new Set(openTasks.map((t) => t.product_id));
 
-    const [{ today }] = await this.dataSource.query(`SELECT to_char(CURRENT_DATE, 'YYYY-MM-DD') AS today`);
+    const [{ today }] = await this.dataSource.query(
+      `SELECT to_char(CURRENT_DATE, 'YYYY-MM-DD') AS today`,
+    );
     const byProduct = new Map<string, Array<{ day: string; qty: number }>>();
     for (const r of demandRows) {
       const list = byProduct.get(r.product_id) ?? [];
@@ -128,7 +131,8 @@ export class ReplenishmentService {
 
       const point = timeToDepletion(available, daily);
       const safe = timeToDepletion(available, daily, fit.residualStd, Z_90);
-      const toHours = (d: number | null): number | null => (d === null ? null : Math.round(d * 24 * 10) / 10);
+      const toHours = (d: number | null): number | null =>
+        d === null ? null : Math.round(d * 24 * 10) / 10;
       const hoursToZero = toHours(point);
       const hoursSafe = toHours(safe);
       const deadlineHours = leadH + safetyH;
@@ -137,7 +141,12 @@ export class ReplenishmentService {
       const needs = series.some((v) => v > 0) && hoursSafe !== null && hoursSafe <= deadlineHours;
 
       const target =
-        s.max_stock_level ?? Math.ceil(avgDaily * (leadH + safetyH) / 24 + avgDaily * 7 + Z_90 * fit.residualStd * Math.sqrt(7));
+        s.max_stock_level ??
+        Math.ceil(
+          (avgDaily * (leadH + safetyH)) / 24 +
+            avgDaily * 7 +
+            Z_90 * fit.residualStd * Math.sqrt(7),
+        );
       const recommended = Math.max(0, Math.ceil(target - available));
 
       let urgency = TaskPriority.NORMAL;
@@ -170,8 +179,13 @@ export class ReplenishmentService {
       });
     }
 
-    items.sort((a, b) => (a.hoursToZeroConservative ?? Infinity) - (b.hoursToZeroConservative ?? Infinity));
-    const alphas = items.filter((i) => i.model.observations > 0 && i.avgDailyDemand > 0).map((i) => i.model.alpha).sort((a, b) => a - b);
+    items.sort(
+      (a, b) => (a.hoursToZeroConservative ?? Infinity) - (b.hoursToZeroConservative ?? Infinity),
+    );
+    const alphas = items
+      .filter((i) => i.model.observations > 0 && i.avgDailyDemand > 0)
+      .map((i) => i.model.alpha)
+      .sort((a, b) => a - b);
 
     return {
       warehouseId,
@@ -198,7 +212,7 @@ export class ReplenishmentService {
         skipped++;
         continue;
       }
-      const dueAt = new Date(Date.now() + Math.max(0, (it.hoursToZeroConservative ?? 0)) * 3_600_000);
+      const dueAt = new Date(Date.now() + Math.max(0, it.hoursToZeroConservative ?? 0) * 3_600_000);
       const task = await this.tasksService.createTask(tenantId, {
         warehouseId,
         type: TaskType.REPLENISH,
@@ -215,7 +229,9 @@ export class ReplenishmentService {
       });
       taskIds.push(task.id);
     }
-    this.logger.log(`Predictive replenishment: ${taskIds.length} tasks created, ${skipped} skipped (tenant ${tenantId})`);
+    this.logger.log(
+      `Predictive replenishment: ${taskIds.length} tasks created, ${skipped} skipped (tenant ${tenantId})`,
+    );
     return { created: taskIds.length, skipped, taskIds };
   }
 }

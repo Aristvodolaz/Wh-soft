@@ -64,6 +64,15 @@ export class InventoryMovement extends BaseEntity {
   @Column({ name: 'performed_by', type: 'uuid', nullable: true, default: null })
   performedBy: string | null;
 
+  @Column({ name: 'lot_number', type: 'varchar', length: 100, nullable: true, default: null })
+  lotNumber: string | null;
+
+  @Column({ name: 'serial_number', type: 'varchar', length: 100, nullable: true, default: null })
+  serialNumber: string | null;
+
+  @Column({ name: 'expiry_date', type: 'date', nullable: true, default: null })
+  expiryDate: Date | null;
+
   @Column({ name: 'completed_at', type: 'timestamptz', nullable: true, default: null })
   completedAt: Date | null;
 

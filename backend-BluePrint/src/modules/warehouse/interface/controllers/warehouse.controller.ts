@@ -8,6 +8,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
@@ -17,6 +18,7 @@ import {
   ApiOkResponse,
   ApiOperation,
   ApiParam,
+  ApiQuery,
   ApiTags,
 } from '@nestjs/swagger';
 import { CurrentUser, JwtPayload } from '../../../../shared/decorators/current-user.decorator';
@@ -34,6 +36,7 @@ import {
   WarehouseResponseDto,
   ZoneResponseDto,
 } from '../../application/dto/warehouse-response.dto';
+import { ListPageDto } from '../../../../shared/dto/list-page.dto';
 
 @ApiTags('warehouses')
 @ApiBearerAuth()
@@ -47,9 +50,22 @@ export class WarehouseController {
   @Get()
   @Roles(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER, Role.ANALYST)
   @ApiOperation({ summary: 'Список всех складов организации' })
-  @ApiOkResponse({ type: [WarehouseResponseDto] })
-  listWarehouses(@CurrentUser() user: JwtPayload): Promise<WarehouseResponseDto[]> {
-    return this.warehouseService.listWarehouses(user.tenantId);
+  @ApiQuery({ name: 'search', required: false })
+  @ApiQuery({ name: 'cursor', required: false })
+  @ApiQuery({ name: 'limit', required: false })
+  @ApiOkResponse({ type: ListPageDto })
+  listWarehouses(
+    @CurrentUser() user: JwtPayload,
+    @Query('search') search?: string,
+    @Query('cursor') cursor?: string,
+    @Query('limit') limit?: string,
+  ): Promise<{ items: WarehouseResponseDto[]; nextCursor: string | null }> {
+    const parsed = limit === undefined ? undefined : Number(limit);
+    return this.warehouseService.listWarehouses(user.tenantId, {
+      search,
+      cursor,
+      limit: Number.isInteger(parsed) ? parsed : undefined,
+    });
   }
 
   @Post()

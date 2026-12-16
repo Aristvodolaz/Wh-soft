@@ -53,7 +53,10 @@ export class SlottingQueryDto {
   @Max(52)
   windowWeeks?: number;
 
-  @ApiPropertyOptional({ default: 10, description: 'Min. travel saving (m / window) to relocate an X-class SKU.' })
+  @ApiPropertyOptional({
+    default: 10,
+    description: 'Min. travel saving (m / window) to relocate an X-class SKU.',
+  })
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
@@ -84,12 +87,27 @@ export class ValidatePlacementDto {
 }
 
 export class ApplySlottingDto extends SlottingQueryDto {
-  @ApiPropertyOptional({ description: 'Max number of TRANSFER tasks to create (best savings first).', default: 20 })
+  @ApiPropertyOptional({
+    description: 'Max number of TRANSFER tasks to create (best savings first).',
+    default: 20,
+  })
   @IsOptional()
   @IsInt()
   @Min(1)
   @Max(200)
   limit?: number;
+
+  @ApiPropertyOptional({ description: 'When true, return the plan id and create no tasks.' })
+  @IsOptional()
+  @IsBoolean()
+  dryRun?: boolean;
+
+  @ApiPropertyOptional({
+    description: 'Fingerprint from a previous dry run. A mismatch is a stale plan.',
+  })
+  @IsOptional()
+  @IsString()
+  planId?: string;
 }
 
 // ── Workforce ───────────────────────────────────────────────────────────────────
@@ -127,14 +145,37 @@ export class VehicleDto {
   @ApiProperty({ description: 'Cargo space height, cm' }) @IsPositive() @IsNumber() height: number;
   @ApiProperty({ description: 'Max payload, kg' }) @IsPositive() @IsNumber() maxPayloadKg: number;
 
-  @ApiPropertyOptional({ description: 'Front axle position from the front wall, cm' }) @IsOptional() @IsNumber() frontAxleX?: number;
-  @ApiPropertyOptional({ description: 'Rear axle position from the front wall, cm' }) @IsOptional() @IsNumber() rearAxleX?: number;
+  @ApiPropertyOptional({ description: 'Front axle position from the front wall, cm' })
+  @IsOptional()
+  @IsNumber()
+  frontAxleX?: number;
+  @ApiPropertyOptional({ description: 'Rear axle position from the front wall, cm' })
+  @IsOptional()
+  @IsNumber()
+  rearAxleX?: number;
   @ApiPropertyOptional() @IsOptional() @IsPositive() @IsNumber() maxFrontAxleKg?: number;
   @ApiPropertyOptional() @IsOptional() @IsPositive() @IsNumber() maxRearAxleKg?: number;
-  @ApiPropertyOptional({ description: 'Empty vehicle weight, kg' }) @IsOptional() @Min(0) @IsNumber() tareKg?: number;
-  @ApiPropertyOptional({ description: 'Empty vehicle COG, cm from the front wall' }) @IsOptional() @IsNumber() tareCogX?: number;
-  @ApiPropertyOptional({ default: 0.15 }) @IsOptional() @Min(0.01) @Max(0.5) @IsNumber() cogToleranceX?: number;
-  @ApiPropertyOptional({ default: 0.1 }) @IsOptional() @Min(0.01) @Max(0.5) @IsNumber() cogToleranceY?: number;
+  @ApiPropertyOptional({ description: 'Empty vehicle weight, kg' })
+  @IsOptional()
+  @Min(0)
+  @IsNumber()
+  tareKg?: number;
+  @ApiPropertyOptional({ description: 'Empty vehicle COG, cm from the front wall' })
+  @IsOptional()
+  @IsNumber()
+  tareCogX?: number;
+  @ApiPropertyOptional({ default: 0.15 })
+  @IsOptional()
+  @Min(0.01)
+  @Max(0.5)
+  @IsNumber()
+  cogToleranceX?: number;
+  @ApiPropertyOptional({ default: 0.1 })
+  @IsOptional()
+  @Min(0.01)
+  @Max(0.5)
+  @IsNumber()
+  cogToleranceY?: number;
 }
 
 export class CargoItemDto {
@@ -144,16 +185,25 @@ export class CargoItemDto {
   @ApiProperty({ description: 'cm' }) @IsPositive() @IsNumber() w: number;
   @ApiProperty({ description: 'cm' }) @IsPositive() @IsNumber() h: number;
   @ApiProperty({ description: 'kg' }) @IsPositive() @IsNumber() weightKg: number;
-  @ApiProperty({ description: 'Delivery sequence on the route, 1 = first drop' }) @IsInt() @Min(1) stop: number;
+  @ApiProperty({ description: 'Delivery sequence on the route, 1 = first drop' })
+  @IsInt()
+  @Min(1)
+  stop: number;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() thisSideUp?: boolean;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() fragile?: boolean;
-  @ApiPropertyOptional({ description: 'kg allowed on top' }) @IsOptional() @Min(0) @IsNumber() maxLoadAboveKg?: number;
+  @ApiPropertyOptional({ description: 'kg allowed on top' })
+  @IsOptional()
+  @Min(0)
+  @IsNumber()
+  maxLoadAboveKg?: number;
 }
 
 export class RouteOrderDto {
   @ApiProperty({ format: 'uuid' }) @IsUUID() orderId: string;
   @ApiProperty({ description: 'Position of this order’s delivery point on the route (1 = first)' })
-  @IsInt() @Min(1) stop: number;
+  @IsInt()
+  @Min(1)
+  stop: number;
 }
 
 export class LoadingPlanDto {
@@ -162,7 +212,10 @@ export class LoadingPlanDto {
   @Type(() => VehicleDto)
   vehicle: VehicleDto;
 
-  @ApiPropertyOptional({ type: [CargoItemDto], description: 'Explicit cargo. Either `cargo` or `orders` is required.' })
+  @ApiPropertyOptional({
+    type: [CargoItemDto],
+    description: 'Explicit cargo. Either `cargo` or `orders` is required.',
+  })
   @IsOptional()
   @IsArray()
   @ArrayMaxSize(500)
@@ -170,7 +223,10 @@ export class LoadingPlanDto {
   @Type(() => CargoItemDto)
   cargo?: CargoItemDto[];
 
-  @ApiPropertyOptional({ type: [RouteOrderDto], description: 'Orders loaded onto the vehicle, with their route stop.' })
+  @ApiPropertyOptional({
+    type: [RouteOrderDto],
+    description: 'Orders loaded onto the vehicle, with their route stop.',
+  })
   @IsOptional()
   @IsArray()
   @ArrayMinSize(1)

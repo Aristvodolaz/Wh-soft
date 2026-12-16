@@ -1,5 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { DataSource } from 'typeorm';
 import { EventBusService } from '../../../../../infrastructure/event-bus/event-bus.service';
+import { CommandScopeService } from '../../../../../shared/tenant/command-scope.service';
 import { AppException } from '../../../../../shared/exceptions/app.exception';
 import { OrderItem, OrderItemStatus } from '../../../domain/entities/order-item.entity';
 import { Order, OrderStatus, OrderType } from '../../../domain/entities/order.entity';
@@ -96,6 +98,34 @@ describe('OrdersService', () => {
           provide: EventBusService,
           useValue: { publish: jest.fn() },
         },
+        {
+          provide: CommandScopeService,
+          useValue: { assertCommand: jest.fn().mockResolvedValue(undefined) },
+        },
+        {
+          provide: DataSource,
+          useValue: {
+            transaction: (
+              work: (manager: {
+                getRepository: (entity: { name: string }) => { save: jest.Mock };
+                query: (text: string, params?: unknown[]) => Promise<unknown[]>;
+              }) => Promise<unknown>,
+            ) =>
+              work({
+                getRepository: (entity) =>
+                  (entity.name === 'OrderItem' ? orderItemRepository : orderRepository) as never,
+                query: async (text: string, params?: unknown[]) => {
+                  if (text.includes('FROM products')) {
+                    if (params?.[0] === 'missing-product') return [];
+                    return [{ id: params?.[0], is_active: true }];
+                  }
+                  if (text.includes('INSERT INTO orders')) return [{ id: ORDER_ID }];
+                  if (text.includes('INSERT INTO order_items')) return [{ id: ITEM_ID }];
+                  return [];
+                },
+              }),
+          },
+        },
       ],
     }).compile();
 
@@ -145,6 +175,20 @@ describe('OrdersService', () => {
 
       expect(orderRepository.existsByOrderNumber).toHaveBeenCalledWith('SO-CUSTOM', TENANT);
     });
+
+    it('does not publish the order when a line product is missing', async () => {
+      orderRepository.existsByOrderNumber.mockResolvedValueOnce(false);
+      await expect(
+        service.createOrder(TENANT, USER_ID, {
+          warehouseId: WH_ID,
+          items: [
+            { productId: PRODUCT_ID, requestedQuantity: 1 },
+            { productId: 'missing-product', requestedQuantity: 1 },
+          ],
+        }),
+      ).rejects.toThrow(/missing or inactive/);
+      expect(eventBus.publish).not.toHaveBeenCalled();
+    });
   });
 
   // ── getOrder ─────────────────────────────────────────────────────────────────
@@ -154,6 +198,24 @@ describe('OrdersService', () => {
       orderRepository.findById.mockResolvedValueOnce(makeOrder());
       const result = await service.getOrder(TENANT, ORDER_ID);
       expect(result.id).toBe(ORDER_ID);
+    });
+
+    it('returns the line product sku when the relation is loaded', async () => {
+      const item = makeItem();
+      item.product = {
+        id: PRODUCT_ID,
+        sku: 'SKU-001',
+        name: 'Widget A',
+        barcode: 'EAN-1',
+      } as OrderItem['product'];
+      orderRepository.findById.mockResolvedValueOnce(makeOrder({ items: [item] }));
+      const result = await service.getOrder(TENANT, ORDER_ID);
+      expect(result.items?.[0].product).toEqual({
+        id: PRODUCT_ID,
+        sku: 'SKU-001',
+        name: 'Widget A',
+        barcode: 'EAN-1',
+      });
     });
 
     it('throws 404 when order not found', async () => {
@@ -210,23 +272,13 @@ describe('OrdersService', () => {
   // ── transitionStatus ──────────────────────────────────────────────────────────
 
   describe('transitionStatus', () => {
-    it('transitions DRAFT → CONFIRMED and sets confirmedAt', async () => {
-      const order = makeOrder();
-      orderRepository.findById.mockResolvedValueOnce(order);
-      orderRepository.save.mockImplementationOnce(async (o) => o as Order);
-
-      const result = await service.transitionStatus(
-        TENANT,
-        ORDER_ID,
-        OrderStatus.CONFIRMED,
-        USER_ID,
-      );
-
-      expect(result.status).toBe(OrderStatus.CONFIRMED);
-      expect(result.confirmedAt).toBeDefined();
-      expect(eventBus.publish).toHaveBeenCalledWith(
-        expect.objectContaining({ eventName: 'order.confirmed' }),
-      );
+    it('does not confirm an empty order', async () => {
+      orderRepository.findById.mockResolvedValueOnce(makeOrder());
+      await expect(
+        service.transitionStatus(TENANT, ORDER_ID, OrderStatus.CONFIRMED, USER_ID),
+      ).rejects.toThrow(/Empty order/);
+      expect(orderRepository.save).not.toHaveBeenCalled();
+      expect(eventBus.publish).not.toHaveBeenCalled();
     });
 
     it('throws 422 for invalid transition (DRAFT → SHIPPED)', async () => {
@@ -243,18 +295,15 @@ describe('OrdersService', () => {
       ).rejects.toThrow(AppException);
     });
 
-    it('transitions PACKED → SHIPPED and sets shippedAt', async () => {
+    it('rejects PACKED → SHIPPED without the shipment command (would skip stock reduction)', async () => {
       const order = makeOrder({ status: OrderStatus.PACKED });
       orderRepository.findById.mockResolvedValueOnce(order);
-      orderRepository.save.mockImplementationOnce(async (o) => o as Order);
 
-      const result = await service.transitionStatus(TENANT, ORDER_ID, OrderStatus.SHIPPED, USER_ID);
-
-      expect(result.status).toBe(OrderStatus.SHIPPED);
-      expect(result.shippedAt).toBeDefined();
-      expect(eventBus.publish).toHaveBeenCalledWith(
-        expect.objectContaining({ eventName: 'order.shipped' }),
-      );
+      await expect(
+        service.transitionStatus(TENANT, ORDER_ID, OrderStatus.SHIPPED, USER_ID),
+      ).rejects.toThrow(AppException);
+      expect(orderRepository.save).not.toHaveBeenCalled();
+      expect(eventBus.publish).not.toHaveBeenCalled();
     });
   });
 });

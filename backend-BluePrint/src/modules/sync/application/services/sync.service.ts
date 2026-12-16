@@ -1,16 +1,18 @@
-import { HttpException, Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { DataSource } from 'typeorm';
 import { AppException } from '../../../../shared/exceptions/app.exception';
 import { JwtPayload } from '../../../../shared/decorators/current-user.decorator';
-import { Role } from '../../../../shared/types/role.enum';
+import {
+  assertTaskAccess,
+  TaskActor,
+} from '../../../tasks/application/policies/task-access.policy';
 import { MoveInventoryDto } from '../../../inventory/application/dto/move-inventory.dto';
 import { InventoryService } from '../../../inventory/application/services/inventory.service';
 import { CompleteTaskDto } from '../../../tasks/application/dto/complete-task.dto';
 import { TasksService } from '../../../tasks/application/services/tasks.service';
 import {
-  OperationOutcome,
   OperationResultDto,
   PullQueryDto,
   PushDto,
@@ -18,6 +20,7 @@ import {
   SyncOperationDto,
   SyncOperationType,
 } from '../dto/sync.dto';
+import { claimAndApply, hashBody } from './sync-ledger';
 
 /** Client clocks drift; accept `occurredAt` only inside this window. */
 const MAX_BACKDATE_MS = 7 * 24 * 3_600_000;
@@ -36,11 +39,8 @@ export class SyncService {
   // ── Push ──────────────────────────────────────────────────────────────────────
 
   /**
-   * Idempotent batch apply.
-   *  1. INSERT the ledger row `(tenant, op_id)` with ON CONFLICT DO NOTHING — the unique key
-   *     arbitrates concurrent/retried deliveries; only the winner executes the operation.
-   *  2. Execute; store the outcome in the ledger.
-   *  3. A repeated op_id returns the STORED outcome and never re-runs the operation.
+   * Idempotent batch apply. The ledger row, the effect, and the stored result commit together.
+   * A repeated op_id returns the stored outcome and does not run the effect again.
    */
   async push(user: JwtPayload, dto: PushDto): Promise<PushResponseDto> {
     const results: OperationResultDto[] = [];
@@ -63,96 +63,82 @@ export class SyncService {
     return { serverTime: new Date().toISOString(), results };
   }
 
-  private async processOne(user: JwtPayload, deviceId: string, op: SyncOperationDto): Promise<OperationResultDto> {
-    const claimed: Array<{ id: string }> = await this.dataSource.query(
-      `INSERT INTO sync_operations (tenant_id, op_id, device_id, user_id, type, status, client_created_at)
-       VALUES ($1, $2, $3, $4, $5, 'PROCESSING', $6)
-       ON CONFLICT (tenant_id, op_id) DO NOTHING
-       RETURNING id`,
-      [user.tenantId, op.opId, deviceId, user.sub, op.type, op.occurredAt],
-    );
-
-    if (!claimed.length) return this.replay(user, op.opId);
-
+  private async processOne(
+    user: JwtPayload,
+    deviceId: string,
+    op: SyncOperationDto,
+  ): Promise<OperationResultDto> {
+    const hash = hashBody({ type: op.type, occurredAt: op.occurredAt, payload: op.payload });
     try {
-      const result = await this.execute(user, op);
-      await this.finish(user.tenantId, op.opId, 'APPLIED', { result });
-      return { opId: op.opId, outcome: 'APPLIED', result };
-    } catch (err) {
-      if (err instanceof HttpException) {
-        const body = err.getResponse() as { code?: string; message?: string | string[] };
-        const error = {
-          code: body.code ?? `HTTP_${err.getStatus()}`,
-          message: Array.isArray(body.message) ? body.message.join('; ') : (body.message ?? err.message),
-        };
-        await this.finish(user.tenantId, op.opId, 'REJECTED', { error });
-        return { opId: op.opId, outcome: 'REJECTED', error };
-      }
-      // Unknown/transient failure: free the key so the terminal can retry the same op_id.
-      this.logger.error(`sync op ${op.opId} (${op.type}) failed: ${(err as Error).message}`);
-      await this.dataSource.query(`DELETE FROM sync_operations WHERE tenant_id = $1 AND op_id = $2`, [
-        user.tenantId,
-        op.opId,
-      ]);
-      return { opId: op.opId, outcome: 'RETRY', error: { code: 'TRANSIENT', message: 'Temporary server error' } };
-    }
-  }
-
-  private async replay(user: JwtPayload, opId: string): Promise<OperationResultDto> {
-    const [row]: Array<{ status: string; response: Record<string, unknown> | null; user_id: string }> =
-      await this.dataSource.query(
-        `SELECT status, response, user_id FROM sync_operations WHERE tenant_id = $1 AND op_id = $2`,
-        [user.tenantId, opId],
+      return await this.dataSource.transaction(async (manager) =>
+        claimAndApply(
+          {
+            query: async (text, params) => {
+              const result = await manager.query(text, params);
+              return Array.isArray(result) ? result : [];
+            },
+          },
+          {
+            tenantId: user.tenantId,
+            opId: op.opId,
+            deviceId,
+            userId: user.sub,
+            type: op.type,
+            occurredAt: op.occurredAt,
+            hash,
+          },
+          () => this.execute(user, op, manager),
+        ),
       );
-    if (!row) return { opId, outcome: 'RETRY', error: { code: 'TRANSIENT', message: 'Retry' } };
-    if (row.user_id !== user.sub) {
-      return { opId, outcome: 'REJECTED', error: { code: 'CONFLICT', message: 'Operation id belongs to another user' } };
+    } catch (err) {
+      this.logger.error(`sync op ${op.opId} (${op.type}) failed: ${(err as Error).message}`);
+      return {
+        opId: op.opId,
+        outcome: 'RETRY',
+        error: { code: 'TRANSIENT', message: 'Temporary server error' },
+      };
     }
-    if (row.status === 'PROCESSING') return { opId, outcome: 'IN_FLIGHT' };
-    // A stored refusal stays a refusal; a stored success is reported as DUPLICATE.
-    const outcome: OperationOutcome = row.status === 'REJECTED' ? 'REJECTED' : 'DUPLICATE';
-    return { opId, outcome, ...(row.response ?? {}) } as OperationResultDto;
-  }
-
-  private finish(tenantId: string, opId: string, status: 'APPLIED' | 'REJECTED', response: object): Promise<unknown> {
-    return this.dataSource.query(
-      `UPDATE sync_operations SET status = $3, response = $4::jsonb WHERE tenant_id = $1 AND op_id = $2`,
-      [tenantId, opId, status, JSON.stringify(response)],
-    );
   }
 
   // ── Operations ────────────────────────────────────────────────────────────────
 
-  private async execute(user: JwtPayload, op: SyncOperationDto): Promise<unknown> {
+  private async execute(
+    user: JwtPayload,
+    op: SyncOperationDto,
+    manager: { query: (text: string, params?: unknown[]) => Promise<unknown> },
+  ): Promise<unknown> {
     switch (op.type) {
       case SyncOperationType.INVENTORY_MOVE: {
         const dto = await this.parse(MoveInventoryDto, op.payload);
-        return this.inventory.move(user.tenantId, user.sub, dto);
+        return this.inventory.move(user.tenantId, user.sub, dto, manager);
       }
       case SyncOperationType.TASK_START: {
-        const taskId = await this.ownTask(user, op.payload);
-        const res = await this.tasks.startTask(user.tenantId, taskId, user.sub);
-        await this.backdate(user.tenantId, taskId, 'started_at', op.occurredAt);
+        const taskId = await this.ownTask(user, op.payload, 'start');
+        const res = await this.tasks.startTask(actorOf(user), taskId, manager);
+        await this.backdate(manager, user.tenantId, taskId, 'started_at', op.occurredAt);
         return res;
       }
       case SyncOperationType.TASK_COMPLETE: {
-        const taskId = await this.ownTask(user, op.payload);
+        const taskId = await this.ownTask(user, op.payload, 'complete');
         const dto = await this.parse(CompleteTaskDto, op.payload);
-        const res = await this.tasks.completeTask(user.tenantId, taskId, user.sub, dto);
-        await this.backdate(user.tenantId, taskId, 'completed_at', op.occurredAt);
+        const res = await this.tasks.completeTask(actorOf(user), taskId, dto, manager);
+        await this.backdate(manager, user.tenantId, taskId, 'completed_at', op.occurredAt);
         return res;
       }
       case SyncOperationType.TASK_FAIL: {
-        const taskId = await this.ownTask(user, op.payload);
+        const taskId = await this.ownTask(user, op.payload, 'fail');
         const dto = await this.parse(CompleteTaskDto, op.payload);
-        return this.tasks.failTask(user.tenantId, taskId, user.sub, dto);
+        return this.tasks.failTask(actorOf(user), taskId, dto);
       }
       default:
         throw AppException.unprocessable(`Unsupported operation type "${String(op.type)}"`);
     }
   }
 
-  private async parse<T extends object>(cls: new () => T, payload: Record<string, unknown>): Promise<T> {
+  private async parse<T extends object>(
+    cls: new () => T,
+    payload: Record<string, unknown>,
+  ): Promise<T> {
     const inst = plainToInstance(cls, payload);
     const errors = await validate(inst, { whitelist: true, forbidUnknownValues: false });
     if (errors.length) {
@@ -163,16 +149,23 @@ export class SyncService {
     return inst;
   }
 
-  /** Workers may only act on their own tasks; managers/admins on any. */
-  private async ownTask(user: JwtPayload, payload: Record<string, unknown>): Promise<string> {
+  /** Same assignee rules as REST. Workers only touch their own assignment. */
+  private async ownTask(
+    user: JwtPayload,
+    payload: Record<string, unknown>,
+    action: 'start' | 'complete' | 'fail',
+  ): Promise<string> {
     const taskId = payload.taskId;
     if (typeof taskId !== 'string' || !/^[0-9a-f-]{36}$/i.test(taskId)) {
       throw AppException.unprocessable('payload.taskId must be a UUID');
     }
-    if (user.role === Role.WORKER) {
-      const task = await this.tasks.getTask(user.tenantId, taskId);
-      if (task.assignedTo !== user.sub) throw AppException.forbidden('Task is assigned to another user');
-    }
+    const actor = actorOf(user);
+    const task = await this.tasks.getTask(actor, taskId);
+    assertTaskAccess(actor, action, {
+      tenantId: task.tenantId || actor.tenantId,
+      assignedTo: task.assignedTo ?? null,
+      status: task.status,
+    });
     return taskId;
   }
 
@@ -181,6 +174,7 @@ export class SyncService {
    * KPI and norm calibration are not polluted by sync latency. Ignored when implausible.
    */
   private async backdate(
+    manager: { query: (text: string, params?: unknown[]) => Promise<unknown> },
     tenantId: string,
     taskId: string,
     column: 'started_at' | 'completed_at',
@@ -190,8 +184,11 @@ export class SyncService {
     const now = Date.now();
     if (Number.isNaN(t) || t > now + MAX_FUTURE_SKEW_MS || t < now - MAX_BACKDATE_MS) return;
     const at = new Date(Math.min(t, now)).toISOString();
-    const guard = column === 'completed_at' ? 'AND $3::timestamptz >= COALESCE(started_at, assigned_at, $3::timestamptz)' : '';
-    await this.dataSource.query(
+    const guard =
+      column === 'completed_at'
+        ? 'AND $3::timestamptz >= COALESCE(started_at, assigned_at, $3::timestamptz)'
+        : '';
+    await manager.query(
       `UPDATE tasks SET ${column} = $3::timestamptz WHERE id = $1 AND tenant_id = $2 ${guard}`,
       [taskId, tenantId, at],
     );
@@ -209,9 +206,14 @@ export class SyncService {
    */
   async pull(user: JwtPayload, q: PullQueryDto): Promise<Record<string, unknown>> {
     const [{ now }] = await this.dataSource.query(`SELECT NOW() AS now`);
+    const snapshotAt = q.until ?? new Date(now).toISOString();
     const since = q.since ?? null;
+    const afterUpdatedAt = q.afterUpdatedAt ?? null;
+    const afterId = q.afterId ?? null;
+    const snapshot = q.snapshot === 'true' || (!since && !afterUpdatedAt);
+    const limit = Math.min(Math.max(q.limit ?? 100, 1), 200);
 
-    const tasks = await this.dataSource.query(
+    const fetched = await this.dataSource.query(
       `
       SELECT id, warehouse_id AS "warehouseId", order_id AS "orderId", type, status, priority, title,
              description, assigned_to AS "assignedTo", due_at AS "dueAt",
@@ -219,34 +221,59 @@ export class SyncService {
              product_id AS "productId", quantity, notes, updated_at AS "updatedAt"
       FROM tasks
       WHERE tenant_id = $1 AND assigned_to = $2
-        AND ( ($3::timestamptz IS NULL AND status IN ('ASSIGNED','IN_PROGRESS'))
-              OR ($3::timestamptz IS NOT NULL AND updated_at > $3::timestamptz) )
-      ORDER BY updated_at
-      `,
-      [user.tenantId, user.sub, since],
-    );
-
-    const products = await this.dataSource.query(
-      `SELECT id, sku, name, barcode, unit, is_active AS "isActive", updated_at AS "updatedAt"
-       FROM products
-       WHERE tenant_id = $1 AND ($2::timestamptz IS NULL OR updated_at > $2::timestamptz)`,
-      [user.tenantId, since],
-    );
-
-    const cells = q.warehouseId
-      ? await this.dataSource.query(
-          `SELECT id, code, barcode, zone_id AS "zoneId", is_active AS "isActive", updated_at AS "updatedAt"
-           FROM cells
-           WHERE tenant_id = $1 AND warehouse_id = $2 AND ($3::timestamptz IS NULL OR updated_at > $3::timestamptz)`,
-          [user.tenantId, q.warehouseId, since],
+        AND updated_at <= $3::timestamptz
+        AND ($4::boolean = false OR status IN ('ASSIGNED','IN_PROGRESS'))
+        AND (
+          ($5::timestamptz IS NULL AND ($6::timestamptz IS NULL OR updated_at > $6::timestamptz))
+          OR (
+            $5::timestamptz IS NOT NULL AND (
+              updated_at > $5::timestamptz
+              OR (updated_at = $5::timestamptz AND id > $7::uuid)
+            )
+          )
         )
-      : [];
+      ORDER BY updated_at, id
+      LIMIT $8
+      `,
+      [user.tenantId, user.sub, snapshotAt, snapshot, afterUpdatedAt, since, afterId, limit + 1],
+    );
+    const tasks = fetched.slice(0, limit);
+    const last = tasks[tasks.length - 1] as { updatedAt?: string | Date; id?: string } | undefined;
+    const nextCursor =
+      fetched.length > limit && last?.id
+        ? `${new Date(last.updatedAt ?? snapshotAt).toISOString()}|${last.id}`
+        : null;
+
+    const products = afterUpdatedAt
+      ? []
+      : await this.dataSource.query(
+          `SELECT id, sku, name, barcode, unit, is_active AS "isActive", updated_at AS "updatedAt"
+           FROM products
+           WHERE tenant_id = $1 AND ($2::timestamptz IS NULL OR updated_at > $2::timestamptz)`,
+          [user.tenantId, since],
+        );
+
+    const cells =
+      afterUpdatedAt || !q.warehouseId
+        ? []
+        : await this.dataSource.query(
+            `SELECT id, code, barcode, zone_id AS "zoneId", is_active AS "isActive", updated_at AS "updatedAt"
+             FROM cells
+             WHERE tenant_id = $1 AND warehouse_id = $2
+               AND ($3::timestamptz IS NULL OR updated_at > $3::timestamptz)`,
+            [user.tenantId, q.warehouseId, since],
+          );
 
     return {
-      cursor: new Date(now).toISOString(),
-      full: since === null,
+      cursor: snapshotAt,
+      nextCursor,
+      full: snapshot && !afterUpdatedAt,
       tasks,
       catalog: { products, cells },
     };
   }
+}
+
+function actorOf(user: JwtPayload): TaskActor {
+  return { id: user.sub, tenantId: user.tenantId, role: user.role };
 }

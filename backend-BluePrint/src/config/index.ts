@@ -4,7 +4,7 @@ export const validationSchema = Joi.object({
   // Application
   APP_PORT: Joi.number().default(3030),
   APP_ENV: Joi.string().valid('development', 'production', 'test').default('development'),
-  APP_CORS_ORIGIN: Joi.string().default('*'),
+  APP_CORS_ORIGIN: Joi.string().default('http://localhost:3040,http://localhost:3000'),
 
   // Database
   DB_HOST: Joi.string().required(),

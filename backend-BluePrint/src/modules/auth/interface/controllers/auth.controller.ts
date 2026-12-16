@@ -9,7 +9,7 @@ import {
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { CurrentUser } from '../../../../shared/decorators/current-user.decorator';
+import { CurrentUser, JwtPayload } from '../../../../shared/decorators/current-user.decorator';
 import { Public } from '../../../../shared/decorators/public.decorator';
 import { AuthService } from '../../application/services/auth.service';
 import { LoginDto } from '../../application/dto/login.dto';
@@ -72,5 +72,16 @@ export class AuthController {
   @ApiUnauthorizedResponse({ description: 'Invalid PIN or not a WORKER account' })
   async mobilePin(@CurrentUser() user: User): Promise<TokenResponseDto> {
     return this.authService.login(user);
+  }
+
+  /** Revoke the session in the access token. Other devices stay signed in. */
+  @Post('logout')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(AuthGuard('jwt'))
+  @ApiBearerAuth('JWT')
+  @ApiOperation({ summary: 'Завершить текущую сессию' })
+  async logout(@CurrentUser() user: JwtPayload): Promise<{ revoked: true }> {
+    await this.authService.logout(user.sid, user.sub);
+    return { revoked: true };
   }
 }

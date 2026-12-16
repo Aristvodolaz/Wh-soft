@@ -2,13 +2,28 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
+import { randomUUID } from 'crypto';
 import { JwtPayload } from '../../../../shared/decorators/current-user.decorator';
 import { AppException } from '../../../../shared/exceptions/app.exception';
 import { Role } from '../../../../shared/types/role.enum';
 import { User } from '../../domain/entities/user.entity';
+import { SessionRepository } from '../../infrastructure/repositories/session.repository';
 import { TenantRepository } from '../../infrastructure/repositories/tenant.repository';
 import { UserRepository } from '../../infrastructure/repositories/user.repository';
 import { TokenResponseDto } from '../dto/token-response.dto';
+import {
+  LOGIN_LOCK_MS,
+  MAX_FAILED_LOGINS,
+  decideRefresh,
+  digestRefreshToken,
+} from './session-policy';
+
+interface JwtConfig {
+  secret: string;
+  expiresIn: string;
+  refreshSecret: string;
+  refreshExpiresIn: string;
+}
 
 /** Convert a JWT expiresIn string ('1h', '15m', '7d') to seconds. */
 function parseTtlToSeconds(value: string): number {
@@ -36,6 +51,7 @@ export class AuthService {
   constructor(
     private readonly userRepository: UserRepository,
     private readonly tenantRepository: TenantRepository,
+    private readonly sessions: SessionRepository,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
   ) {}
@@ -47,15 +63,17 @@ export class AuthService {
   async validateUser(email: string, password: string, tenantSlug: string): Promise<User> {
     const tenant = await this.tenantRepository.findBySlug(tenantSlug);
     if (!tenant) {
-      this.logger.warn(`Login attempt for unknown tenant: ${tenantSlug}`);
+      this.logger.warn('Login attempt for an unknown tenant');
       throw AppException.unauthorized('Invalid credentials');
     }
 
     const user = await this.userRepository.findByEmail(email, tenant.id);
     if (!user) {
-      this.logger.warn(`Login attempt for unknown email: ${email} in tenant ${tenantSlug}`);
+      this.logger.warn('Login attempt for an unknown account');
       throw AppException.unauthorized('Invalid credentials');
     }
+
+    this.assertNotLocked(user);
 
     if (!user.passwordHash) {
       throw AppException.unauthorized('Password login is not available for this account');
@@ -63,10 +81,12 @@ export class AuthService {
 
     const passwordValid = await bcrypt.compare(password, user.passwordHash);
     if (!passwordValid) {
-      this.logger.warn(`Failed password login for ${email} in tenant ${tenantSlug}`);
+      await this.recordFailure(user);
+      this.logger.warn(`Failed password login for user ${user.id}`);
       throw AppException.unauthorized('Invalid credentials');
     }
 
+    await this.userRepository.setLoginAttempts(user.id, 0, null);
     return user;
   }
 
@@ -86,6 +106,8 @@ export class AuthService {
       throw AppException.unauthorized('Invalid credentials');
     }
 
+    this.assertNotLocked(user);
+
     if (user.role !== Role.WORKER) {
       throw AppException.forbidden('PIN authentication is only available for warehouse workers');
     }
@@ -96,67 +118,89 @@ export class AuthService {
 
     const pinValid = await bcrypt.compare(pin, user.pinHash);
     if (!pinValid) {
-      this.logger.warn(`Failed PIN login for ${email} in tenant ${tenantSlug}`);
+      await this.recordFailure(user);
+      this.logger.warn(`Failed PIN login for user ${user.id}`);
       throw AppException.unauthorized('Invalid credentials');
     }
 
+    await this.userRepository.setLoginAttempts(user.id, 0, null);
     return user;
   }
 
   /**
-   * Issue access + refresh tokens and persist the hashed refresh token.
-   * Called after Passport strategy validates the user.
+   * Issue a new device session. Other sessions for this user stay valid.
    */
   async login(user: User): Promise<TokenResponseDto> {
-    const tokens = await this.generateTokenPair(user);
-
-    // Persist refresh token hash for rotation validation
-    const refreshHash = await bcrypt.hash(tokens.refreshToken, 10);
-    await this.userRepository.updateRefreshTokenHash(user.id, refreshHash);
+    const sessionId = randomUUID();
+    const tokens = await this.generateTokenPair(user, sessionId);
+    const jwtConfig = this.jwtConfig();
+    await this.sessions.create({
+      id: sessionId,
+      tenantId: user.tenantId,
+      userId: user.id,
+      refreshHash: digestRefreshToken(tokens.refreshToken),
+      expiresAt: new Date(Date.now() + parseTtlToSeconds(jwtConfig.refreshExpiresIn) * 1000),
+    });
     await this.userRepository.updateLastLogin(user.id);
 
-    this.logger.log(`User ${user.id} logged in (role: ${user.role})`);
+    this.logger.log(`User ${user.id} logged in`);
     return tokens;
   }
 
   /**
-   * Rotate tokens: validate the incoming refresh token, issue a new pair.
-   * Detects refresh-token reuse (hash mismatch → revoke & throw 401).
+   * Rotate one session. A lost parallel race does not revoke the winner.
+   * Reuse of an older refresh token revokes that session only.
    */
   async refresh(incomingRefreshToken: string): Promise<TokenResponseDto> {
-    let payload: JwtPayload;
+    const payload = this.readRefreshPayload(incomingRefreshToken);
+    const presentedHash = digestRefreshToken(incomingRefreshToken);
+    const session = await this.sessions.findById(payload.sid as string);
+    const decision = decideRefresh(session, presentedHash, Date.now());
 
-    try {
-      payload = this.jwtService.verify<JwtPayload>(incomingRefreshToken, {
-        secret: this.configService.get<string>('jwt.refreshSecret'),
-      });
-    } catch {
-      throw AppException.unauthorized('Refresh token is invalid or has expired');
-    }
-
-    const user = await this.userRepository.findById(payload.sub, payload.tenantId);
-    if (!user || !user.isActive) {
+    if (decision === 'closed' || !session) {
       throw AppException.unauthorized('Session is no longer valid');
     }
-
-    if (!user.refreshTokenHash) {
-      // Token already revoked (e.g. logout)
-      throw AppException.unauthorized('Session has been terminated');
+    if (decision === 'race') {
+      throw AppException.unauthorized('Refresh already rotated');
     }
-
-    const hashMatch = await bcrypt.compare(incomingRefreshToken, user.refreshTokenHash);
-    if (!hashMatch) {
-      // Reuse detected — invalidate all sessions
-      this.logger.warn(`Refresh token reuse detected for user ${user.id}. Revoking all sessions.`);
-      await this.userRepository.updateRefreshTokenHash(user.id, null);
+    if (decision === 'reuse') {
+      this.logger.warn(`Refresh token reuse for session ${session.id}`);
+      await this.sessions.revoke(session.id);
       throw AppException.unauthorized('Refresh token reuse detected. Please log in again.');
     }
 
-    const tokens = await this.generateTokenPair(user);
-    const newHash = await bcrypt.hash(tokens.refreshToken, 10);
-    await this.userRepository.updateRefreshTokenHash(user.id, newHash);
+    const user = await this.userRepository.findById(payload.sub, payload.tenantId);
+    const tenant = await this.tenantRepository.findActiveById(payload.tenantId);
+    if (!user || !user.isActive || user.id !== session.userId || !tenant) {
+      await this.sessions.revoke(session.id);
+      throw AppException.unauthorized('Session is no longer valid');
+    }
 
-    return tokens;
+    const tokens = await this.generateTokenPair(user, session.id);
+    const jwtConfig = this.jwtConfig();
+    const rotated = await this.sessions.rotate(
+      session.id,
+      presentedHash,
+      digestRefreshToken(tokens.refreshToken),
+      new Date(Date.now() + parseTtlToSeconds(jwtConfig.refreshExpiresIn) * 1000),
+    );
+    if (rotated) return tokens;
+
+    const again = await this.sessions.findById(session.id);
+    const second = decideRefresh(again, presentedHash, Date.now());
+    if (second === 'reuse') {
+      await this.sessions.revoke(session.id);
+      throw AppException.unauthorized('Refresh token reuse detected. Please log in again.');
+    }
+    throw AppException.unauthorized('Refresh already rotated');
+  }
+
+  /** Revoke the caller's session. Other devices stay signed in. */
+  async logout(sessionId: string | undefined, userId: string): Promise<void> {
+    if (!sessionId) return;
+    const session = await this.sessions.findById(sessionId);
+    if (!session || session.userId !== userId || session.revokedAt) return;
+    await this.sessions.revoke(sessionId);
   }
 
   /** Hash a plain-text password at bcrypt cost factor 12. */
@@ -169,29 +213,67 @@ export class AuthService {
     return bcrypt.hash(pin, 10);
   }
 
-  // ── private ──────────────────────────────────────────────────────────────
+  private assertNotLocked(user: User): void {
+    const lockedUntil = user.loginLockedUntil?.getTime() ?? 0;
+    if (lockedUntil > Date.now()) {
+      throw AppException.unauthorized('Too many attempts. Try again later.');
+    }
+    if (lockedUntil > 0) user.failedLoginAttempts = 0;
+  }
 
-  private async generateTokenPair(user: User): Promise<TokenResponseDto> {
-    const jwtConfig = this.configService.get<{
-      secret: string;
-      expiresIn: string;
-      refreshSecret: string;
-      refreshExpiresIn: string;
-    }>('jwt')!;
+  private async recordFailure(user: User): Promise<void> {
+    const attempts = (user.failedLoginAttempts ?? 0) + 1;
+    const lockedUntil = attempts >= MAX_FAILED_LOGINS ? new Date(Date.now() + LOGIN_LOCK_MS) : null;
+    user.failedLoginAttempts = attempts;
+    user.loginLockedUntil = lockedUntil;
+    await this.userRepository.setLoginAttempts(user.id, attempts, lockedUntil);
+  }
 
-    const payload: JwtPayload = {
+  private readRefreshPayload(token: string): JwtPayload {
+    let payload: JwtPayload;
+    try {
+      payload = this.jwtService.verify<JwtPayload>(token, {
+        secret: this.configService.get<string>('jwt.refreshSecret'),
+      });
+    } catch {
+      throw AppException.unauthorized('Refresh token is invalid or has expired');
+    }
+    if (!payload.sid || payload.typ !== 'refresh' || !payload.jti) {
+      throw AppException.unauthorized('Refresh token is invalid or has expired');
+    }
+    return payload;
+  }
+
+  private jwtConfig(): JwtConfig {
+    const jwtConfig = this.configService.get<JwtConfig>('jwt');
+    if (!jwtConfig?.secret || !jwtConfig.refreshSecret) {
+      throw AppException.unauthorized('Refresh token is invalid or has expired');
+    }
+    return jwtConfig;
+  }
+
+  private async generateTokenPair(user: User, sessionId: string): Promise<TokenResponseDto> {
+    const jwtConfig = this.jwtConfig();
+    const accessPayload: JwtPayload = {
       sub: user.id,
       email: user.email ?? '',
       tenantId: user.tenantId,
       role: user.role,
+      sid: sessionId,
+      typ: 'access',
+    };
+    const refreshPayload: JwtPayload = {
+      ...accessPayload,
+      typ: 'refresh',
+      jti: randomUUID(),
     };
 
     const [accessToken, refreshToken] = await Promise.all([
-      this.jwtService.signAsync(payload, {
+      this.jwtService.signAsync(accessPayload, {
         secret: jwtConfig.secret,
         expiresIn: jwtConfig.expiresIn,
       }),
-      this.jwtService.signAsync(payload, {
+      this.jwtService.signAsync(refreshPayload, {
         secret: jwtConfig.refreshSecret,
         expiresIn: jwtConfig.refreshExpiresIn,
       }),

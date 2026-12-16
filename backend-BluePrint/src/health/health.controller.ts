@@ -1,4 +1,4 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, VERSION_NEUTRAL } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   HealthCheck,
@@ -10,7 +10,7 @@ import { RedisHealthIndicator } from '../infrastructure/redis/redis-health.indic
 import { Public } from '../shared/decorators/public.decorator';
 
 @ApiTags('health')
-@Controller('health')
+@Controller({ path: 'health', version: VERSION_NEUTRAL })
 export class HealthController {
   constructor(
     private health: HealthCheckService,
@@ -18,6 +18,24 @@ export class HealthController {
     private memory: MemoryHealthIndicator,
     private redisHealth: RedisHealthIndicator,
   ) {}
+
+  @Get('live')
+  @Public()
+  @ApiOperation({ summary: 'Liveness: the process is up and does not check dependencies' })
+  live() {
+    return { status: 'ok' };
+  }
+
+  @Get('ready')
+  @Public()
+  @HealthCheck()
+  @ApiOperation({ summary: 'Readiness: database and redis are reachable' })
+  ready() {
+    return this.health.check([
+      () => this.db.pingCheck('database'),
+      () => this.redisHealth.isHealthy('redis'),
+    ]);
+  }
 
   @Get()
   @Public()

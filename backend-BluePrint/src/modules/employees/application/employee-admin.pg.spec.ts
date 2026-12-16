@@ -1,0 +1,212 @@
+import * as bcrypt from 'bcryptjs';
+import { AppException } from '../../../shared/exceptions/app.exception';
+import {
+  addEmployeeShift,
+  assertAssignable,
+  changeEmployeeRole,
+  createEmployee,
+  deactivateEmployee,
+  findActiveLogin,
+  listAvailable,
+  updateEmployeeProfile,
+} from './employee-admin';
+import { Sql } from '../../inventory/application/services/stock-move';
+
+interface PgClient {
+  connect(): Promise<void>;
+  query(text: string, params?: unknown[]): Promise<{ rows: Array<Record<string, unknown>> }>;
+  end(): Promise<void>;
+}
+
+const { Client } = require('pg') as { Client: new (config: object) => PgClient };
+
+const DB = {
+  host: '127.0.0.1',
+  port: 5433,
+  database: 'wms_test',
+  user: 'wms_user',
+  password: 'wms_password',
+};
+
+const TENANT = '00000000-0000-4000-8000-000000000161';
+const OTHER = '00000000-0000-4000-8000-000000000162';
+const ACTOR = '00000000-0000-4000-8000-000000000163';
+const WORKER = '00000000-0000-4000-8000-000000000164';
+const WAREHOUSE = '00000000-0000-4000-8000-000000000165';
+const OTHER_WH = '00000000-0000-4000-8000-000000000166';
+const SHIFT = '00000000-0000-4000-8000-000000000167';
+const SESSION = '00000000-0000-4000-8000-000000000168';
+
+function sqlOf(client: PgClient): Sql {
+  return {
+    async query(text, params) {
+      const result = await client.query(text, params);
+      return result.rows;
+    },
+  };
+}
+
+const describePg = process.env.RUN_STOCK_PG === '1' ? describe : describe.skip;
+
+describePg('postgres employees', () => {
+  let admin: PgClient;
+
+  beforeAll(async () => {
+    if (!DB.database.endsWith('_test')) throw new Error('refusing a non-test database');
+    const client = new Client({ ...DB, connectionTimeoutMillis: 3000 });
+    await client.connect();
+    const who = await client.query('SELECT current_database() AS db');
+    if (who.rows[0].db !== 'wms_test') throw new Error(`connected to ${String(who.rows[0].db)}`);
+    admin = client;
+    await admin.query('DROP SCHEMA IF EXISTS bp16 CASCADE');
+    await admin.query('CREATE SCHEMA bp16');
+    await admin.query('SET search_path TO bp16');
+    await admin.query(`CREATE TABLE users (
+      id uuid PRIMARY KEY,
+      tenant_id uuid NOT NULL,
+      email varchar(255),
+      password_hash varchar(255),
+      pin_hash varchar(255),
+      first_name varchar(100) NOT NULL,
+      last_name varchar(100) NOT NULL,
+      role varchar(30) NOT NULL,
+      is_active boolean NOT NULL DEFAULT true,
+      UNIQUE (tenant_id, email)
+    )`);
+    await admin.query(`CREATE TABLE user_sessions (
+      id uuid PRIMARY KEY,
+      tenant_id uuid NOT NULL,
+      user_id uuid NOT NULL,
+      revoked_at timestamptz
+    )`);
+    await admin.query(`CREATE TABLE employee_warehouses (
+      tenant_id uuid NOT NULL,
+      user_id uuid NOT NULL,
+      warehouse_id uuid NOT NULL,
+      PRIMARY KEY (tenant_id, user_id, warehouse_id)
+    )`);
+    await admin.query(`CREATE TABLE employee_shifts (
+      id uuid PRIMARY KEY,
+      tenant_id uuid NOT NULL,
+      user_id uuid NOT NULL,
+      warehouse_id uuid NOT NULL,
+      starts_at timestamptz NOT NULL,
+      ends_at timestamptz NOT NULL
+    )`);
+    await admin.query(`CREATE TABLE admin_actions (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      tenant_id uuid NOT NULL,
+      actor_id uuid NOT NULL,
+      action varchar(40) NOT NULL,
+      target_id uuid NOT NULL,
+      detail jsonb,
+      created_at timestamptz NOT NULL DEFAULT now()
+    )`);
+  });
+
+  afterAll(async () => {
+    await admin?.end();
+  });
+
+  it('creates a login, changes role without a profile edit, and deactivation revokes access', async () => {
+    const sql = sqlOf(admin);
+    await createEmployee(sql, {
+      id: WORKER,
+      tenantId: TENANT,
+      actorId: ACTOR,
+      email: 'Worker@Example.com',
+      password: 'secret-pass',
+      pin: '1234',
+      firstName: 'Ada',
+      lastName: 'Lovelace',
+      role: 'WORKER',
+      warehouseId: WAREHOUSE,
+    });
+    const login = await findActiveLogin(sql, { tenantId: TENANT, email: 'worker@example.com' });
+    expect(login?.id).toBe(WORKER);
+    expect(login?.role).toBe('WORKER');
+    expect(await bcrypt.compare('secret-pass', login!.passwordHash)).toBe(true);
+    expect(await bcrypt.compare('1234', login!.pinHash!)).toBe(true);
+
+    await updateEmployeeProfile(sql, {
+      tenantId: TENANT,
+      actorId: ACTOR,
+      userId: WORKER,
+      firstName: 'Augusta',
+      lastName: 'Lovelace',
+    });
+    const afterProfile = await admin.query(`SELECT first_name, role FROM users WHERE id = $1`, [
+      WORKER,
+    ]);
+    expect(afterProfile.rows[0]).toMatchObject({ first_name: 'Augusta', role: 'WORKER' });
+
+    await changeEmployeeRole(sql, {
+      tenantId: TENANT,
+      actorId: ACTOR,
+      userId: WORKER,
+      role: 'MANAGER',
+    });
+    await expect(
+      changeEmployeeRole(sql, { tenantId: OTHER, actorId: ACTOR, userId: WORKER, role: 'ANALYST' }),
+    ).rejects.toBeInstanceOf(AppException);
+    const afterRole = await admin.query(`SELECT role FROM users WHERE id = $1`, [WORKER]);
+    expect(afterRole.rows[0].role).toBe('MANAGER');
+    const actions = await admin.query(
+      `SELECT action FROM admin_actions WHERE target_id = $1 ORDER BY action`,
+      [WORKER],
+    );
+    expect(actions.rows.map((row) => row.action)).toEqual(['CREATE', 'PROFILE', 'ROLE']);
+
+    await admin.query(`INSERT INTO user_sessions (id, tenant_id, user_id) VALUES ($1, $2, $3)`, [
+      SESSION,
+      TENANT,
+      WORKER,
+    ]);
+    await addEmployeeShift(sql, {
+      id: SHIFT,
+      tenantId: TENANT,
+      actorId: ACTOR,
+      userId: WORKER,
+      warehouseId: WAREHOUSE,
+      startsAt: '2026-06-01T08:00:00.000Z',
+      endsAt: '2026-06-01T16:00:00.000Z',
+    });
+    expect(
+      await listAvailable(sql, {
+        tenantId: TENANT,
+        warehouseId: WAREHOUSE,
+        at: '2026-06-01T09:00:00.000Z',
+      }),
+    ).toEqual([WORKER]);
+    expect(
+      await listAvailable(sql, {
+        tenantId: TENANT,
+        warehouseId: WAREHOUSE,
+        at: '2026-06-01T17:00:00.000Z',
+      }),
+    ).toEqual([]);
+
+    await deactivateEmployee(sql, { tenantId: TENANT, actorId: ACTOR, userId: WORKER });
+    expect(
+      await findActiveLogin(sql, { tenantId: TENANT, email: 'worker@example.com' }),
+    ).toBeNull();
+    const session = await admin.query(`SELECT revoked_at FROM user_sessions WHERE id = $1`, [
+      SESSION,
+    ]);
+    expect(session.rows[0].revoked_at).toBeTruthy();
+    await expect(
+      assertAssignable(sql, { tenantId: TENANT, userId: WORKER, warehouseId: WAREHOUSE }),
+    ).rejects.toThrow(/inactive/);
+  });
+
+  it('refuses a foreign tenant and a warehouse the employee is not on', async () => {
+    const sql = sqlOf(admin);
+    await expect(
+      assertAssignable(sql, { tenantId: OTHER, userId: WORKER, warehouseId: WAREHOUSE }),
+    ).rejects.toBeInstanceOf(AppException);
+    await admin.query(`UPDATE users SET is_active = true WHERE id = $1`, [WORKER]);
+    await expect(
+      assertAssignable(sql, { tenantId: TENANT, userId: WORKER, warehouseId: OTHER_WH }),
+    ).rejects.toThrow(/warehouse/);
+  });
+});

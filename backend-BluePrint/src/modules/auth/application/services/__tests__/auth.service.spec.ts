@@ -6,9 +6,11 @@ import { AppException } from '../../../../../shared/exceptions/app.exception';
 import { Role } from '../../../../../shared/types/role.enum';
 import { Tenant, TenantPlan } from '../../../domain/entities/tenant.entity';
 import { User } from '../../../domain/entities/user.entity';
+import { SessionRepository } from '../../../infrastructure/repositories/session.repository';
 import { TenantRepository } from '../../../infrastructure/repositories/tenant.repository';
 import { UserRepository } from '../../../infrastructure/repositories/user.repository';
 import { AuthService } from '../auth.service';
+import { digestRefreshToken } from '../session-policy';
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -37,6 +39,55 @@ const makeUser = (overrides: Partial<User> = {}): User =>
     ...overrides,
   });
 
+type SessionRow = {
+  id: string;
+  userId: string;
+  tenantId: string;
+  refreshHash: string;
+  previousRefreshHash: string | null;
+  expiresAt: Date;
+  rotatedAt: Date | null;
+  revokedAt: Date | null;
+};
+
+function createMemorySessions() {
+  const rows = new Map<string, SessionRow>();
+  return {
+    rows,
+    create: jest.fn(
+      async (input: Omit<SessionRow, 'previousRefreshHash' | 'rotatedAt' | 'revokedAt'>) => {
+        rows.set(input.id, {
+          ...input,
+          previousRefreshHash: null,
+          rotatedAt: null,
+          revokedAt: null,
+        });
+      },
+    ),
+    findById: jest.fn(async (id: string) => rows.get(id) ?? null),
+    rotate: jest.fn(async (id: string, oldHash: string, newHash: string, expiresAt: Date) => {
+      const row = rows.get(id);
+      if (
+        !row ||
+        row.revokedAt ||
+        row.refreshHash !== oldHash ||
+        row.expiresAt.getTime() <= Date.now()
+      ) {
+        return false;
+      }
+      row.previousRefreshHash = row.refreshHash;
+      row.refreshHash = newHash;
+      row.expiresAt = expiresAt;
+      row.rotatedAt = new Date();
+      return true;
+    }),
+    revoke: jest.fn(async (id: string) => {
+      const row = rows.get(id);
+      if (row) row.revokedAt = new Date();
+    }),
+  };
+}
+
 // ── test suite ────────────────────────────────────────────────────────────────
 
 describe('AuthService', () => {
@@ -45,6 +96,25 @@ describe('AuthService', () => {
   let tenantRepository: jest.Mocked<TenantRepository>;
   let jwtService: jest.Mocked<JwtService>;
   let configService: jest.Mocked<ConfigService>;
+  let sessions: {
+    rows: Map<
+      string,
+      {
+        id: string;
+        userId: string;
+        tenantId: string;
+        refreshHash: string;
+        previousRefreshHash: string | null;
+        expiresAt: Date;
+        rotatedAt: Date | null;
+        revokedAt: Date | null;
+      }
+    >;
+    create: jest.Mock;
+    findById: jest.Mock;
+    rotate: jest.Mock;
+    revoke: jest.Mock;
+  };
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
@@ -57,13 +127,19 @@ describe('AuthService', () => {
             findById: jest.fn(),
             updateLastLogin: jest.fn().mockResolvedValue(undefined),
             updateRefreshTokenHash: jest.fn().mockResolvedValue(undefined),
+            setLoginAttempts: jest.fn().mockResolvedValue(undefined),
           },
         },
         {
           provide: TenantRepository,
           useValue: {
             findBySlug: jest.fn(),
+            findActiveById: jest.fn(),
           },
+        },
+        {
+          provide: SessionRepository,
+          useValue: (sessions = createMemorySessions()),
         },
         {
           provide: JwtService,
@@ -75,11 +151,14 @@ describe('AuthService', () => {
         {
           provide: ConfigService,
           useValue: {
-            get: jest.fn().mockReturnValue({
-              secret: 'test-secret',
-              expiresIn: '1h',
-              refreshSecret: 'test-refresh-secret',
-              refreshExpiresIn: '7d',
+            get: jest.fn((key: string) => {
+              if (key === 'jwt.refreshSecret') return 'test-refresh-secret';
+              return {
+                secret: 'test-secret',
+                expiresIn: '1h',
+                refreshSecret: 'test-refresh-secret',
+                refreshExpiresIn: '7d',
+              };
             }),
           },
         },
@@ -184,6 +263,56 @@ describe('AuthService', () => {
         AppException,
       );
     });
+
+    it('throws 401 when PIN is not configured for WORKER account', async () => {
+      tenantRepository.findBySlug.mockResolvedValueOnce(makeTenant());
+      userRepository.findByEmail.mockResolvedValueOnce(
+        makeUser({ role: Role.WORKER, pinHash: null }),
+      );
+
+      await expect(service.validatePin('worker@acme.com', '1234', 'acme')).rejects.toThrow(
+        /PIN login is not configured/,
+      );
+    });
+
+    it('throws 401 when tenant or worker does not exist', async () => {
+      tenantRepository.findBySlug.mockResolvedValueOnce(null);
+      await expect(service.validatePin('worker@acme.com', '1234', 'unknown')).rejects.toThrow(
+        /Invalid credentials/,
+      );
+
+      tenantRepository.findBySlug.mockResolvedValueOnce(makeTenant());
+      userRepository.findByEmail.mockResolvedValueOnce(null);
+      await expect(service.validatePin('missing@acme.com', '1234', 'acme')).rejects.toThrow(
+        /Invalid credentials/,
+      );
+    });
+
+    it('locks PIN login after five failed attempts', async () => {
+      const tenant = makeTenant();
+      const worker = makeUser({
+        role: Role.WORKER,
+        pinHash: bcrypt.hashSync('1234', 10),
+        failedLoginAttempts: 0,
+        loginLockedUntil: null,
+      });
+      tenantRepository.findBySlug.mockResolvedValue(tenant);
+      userRepository.findByEmail.mockResolvedValue(worker);
+      userRepository.setLoginAttempts.mockImplementation(async (_id, attempts, lockedUntil) => {
+        worker.failedLoginAttempts = attempts as number;
+        worker.loginLockedUntil = lockedUntil as Date | null;
+      });
+
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        await expect(service.validatePin('worker@acme.com', '9999', 'acme')).rejects.toThrow(
+          /Invalid credentials/,
+        );
+      }
+
+      await expect(service.validatePin('worker@acme.com', '1234', 'acme')).rejects.toThrow(
+        /Too many attempts/,
+      );
+    });
   });
 
   // ── login ──────────────────────────────────────────────────────────────────
@@ -192,11 +321,14 @@ describe('AuthService', () => {
     it('issues tokens and persists refresh hash', async () => {
       const user = makeUser();
       jwtService.signAsync.mockResolvedValue('signed-token');
-      configService.get.mockReturnValue({
-        secret: 's',
-        expiresIn: '1h',
-        refreshSecret: 'rs',
-        refreshExpiresIn: '7d',
+      configService.get.mockImplementation((key: string) => {
+        if (key === 'jwt.refreshSecret') return 'test-refresh-secret';
+        return {
+          secret: 's',
+          expiresIn: '1h',
+          refreshSecret: 'rs',
+          refreshExpiresIn: '7d',
+        };
       });
 
       const result = await service.login(user);
@@ -205,9 +337,8 @@ describe('AuthService', () => {
       expect(result.refreshToken).toBe('signed-token');
       expect(result.role).toBe(Role.WAREHOUSE_ADMIN);
       expect(result.expiresIn).toBe(3600);
-      expect(userRepository.updateRefreshTokenHash).toHaveBeenCalledWith(
-        user.id,
-        expect.any(String),
+      expect(sessions.create).toHaveBeenCalledWith(
+        expect.objectContaining({ userId: user.id, tenantId: user.tenantId }),
       );
       expect(userRepository.updateLastLogin).toHaveBeenCalledWith(user.id);
     });
@@ -228,6 +359,112 @@ describe('AuthService', () => {
       const hash = await service.hashPin('5678');
       const valid = await bcrypt.compare('5678', hash);
       expect(valid).toBe(true);
+    });
+  });
+
+  describe('refresh sessions', () => {
+    const oldToken = `header.${'p'.repeat(180)}.same-iat-signature-a`;
+
+    function seedSession() {
+      const user = makeUser();
+      sessions.rows.set('session-1', {
+        id: 'session-1',
+        userId: user.id,
+        tenantId: user.tenantId,
+        refreshHash: digestRefreshToken(oldToken),
+        previousRefreshHash: null,
+        expiresAt: new Date(Date.now() + 60_000),
+        rotatedAt: null,
+        revokedAt: null,
+      });
+      userRepository.findById.mockResolvedValue(user);
+      tenantRepository.findActiveById.mockResolvedValue(makeTenant());
+      jwtService.verify.mockReturnValue({
+        sub: user.id,
+        email: user.email,
+        tenantId: user.tenantId,
+        role: user.role,
+        sid: 'session-1',
+        typ: 'refresh',
+        jti: 'jti-old',
+        iat: 1_700_000_000,
+      });
+      let issued = 0;
+      jwtService.signAsync.mockImplementation(async (payload: { typ?: string; jti?: string }) => {
+        if (payload.typ === 'refresh') {
+          issued += 1;
+          return `header.${'p'.repeat(180)}.same-iat-signature-${issued}`;
+        }
+        return 'access-token';
+      });
+      return user;
+    }
+
+    it('rotates once when two refreshes race', async () => {
+      seedSession();
+      const [first, second] = await Promise.allSettled([
+        service.refresh(oldToken),
+        service.refresh(oldToken),
+      ]);
+      const ok = [first, second].filter((item) => item.status === 'fulfilled');
+      const denied = [first, second].filter((item) => item.status === 'rejected');
+      expect(ok).toHaveLength(1);
+      expect(denied).toHaveLength(1);
+      expect(sessions.rows.get('session-1')?.revokedAt).toBeNull();
+    });
+
+    it('rejects an old refresh token after the race window, including a long same-iat token', async () => {
+      seedSession();
+      const rotated = await service.refresh(oldToken);
+      const row = sessions.rows.get('session-1');
+      if (!row) throw new Error('missing session');
+      row.rotatedAt = new Date(Date.now() - 10_000);
+      await expect(service.refresh(oldToken)).rejects.toThrow(/reuse/);
+      expect(sessions.rows.get('session-1')?.revokedAt).not.toBeNull();
+      await expect(service.refresh(rotated.refreshToken)).rejects.toThrow(AppException);
+    });
+
+    it('closes refresh after logout and after deactivation', async () => {
+      const user = seedSession();
+      await service.logout('session-1', user.id);
+      await expect(service.refresh(oldToken)).rejects.toThrow(/no longer valid/);
+
+      seedSession();
+      user.isActive = false;
+      userRepository.findById.mockResolvedValue(user);
+      await expect(service.refresh(oldToken)).rejects.toThrow(/no longer valid/);
+      expect(sessions.rows.get('session-1')?.revokedAt).not.toBeNull();
+    });
+  });
+
+  it('digest differs for long tokens that bcrypt treats as the same', async () => {
+    const shared = 'h'.repeat(80);
+    const first = `${shared}.same-iat-a`;
+    const second = `${shared}.same-iat-b`;
+    expect(digestRefreshToken(first)).not.toBe(digestRefreshToken(second));
+    const bcryptHash = await bcrypt.hash(first, 4);
+    expect(await bcrypt.compare(second, bcryptHash)).toBe(true);
+  });
+
+  describe('login attempts', () => {
+    it('locks password and PIN attempts after five failures', async () => {
+      const tenant = makeTenant();
+      const user = makeUser({ failedLoginAttempts: 0, loginLockedUntil: null });
+      tenantRepository.findBySlug.mockResolvedValue(tenant);
+      userRepository.findByEmail.mockResolvedValue(user);
+      userRepository.setLoginAttempts.mockImplementation(async (_id, attempts, lockedUntil) => {
+        user.failedLoginAttempts = attempts as number;
+        user.loginLockedUntil = lockedUntil as Date | null;
+      });
+
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        await expect(
+          service.validateUser('admin@acme.com', 'wrong-password', 'acme'),
+        ).rejects.toThrow(/Invalid credentials/);
+      }
+      await expect(
+        service.validateUser('admin@acme.com', 'correct-password', 'acme'),
+      ).rejects.toThrow(/Too many attempts/);
     });
   });
 });

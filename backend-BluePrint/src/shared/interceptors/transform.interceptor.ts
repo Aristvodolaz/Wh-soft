@@ -9,8 +9,14 @@ export interface ApiResponse<T> {
 }
 
 @Injectable()
-export class TransformInterceptor<T> implements NestInterceptor<T, ApiResponse<T>> {
-  intercept(_context: ExecutionContext, next: CallHandler): Observable<ApiResponse<T>> {
+export class TransformInterceptor<T> implements NestInterceptor<T, ApiResponse<T> | T> {
+  intercept(context: ExecutionContext, next: CallHandler): Observable<ApiResponse<T> | T> {
+    const request = context.switchToHttp().getRequest<{ originalUrl?: string; url?: string }>();
+    const url = request.originalUrl ?? request.url ?? '';
+    if (url.startsWith('/api/health') || url.startsWith('/api/metrics')) {
+      return next.handle();
+    }
+
     return next.handle().pipe(
       map((data) => ({
         success: true,

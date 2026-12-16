@@ -5,6 +5,11 @@ export interface JwtPayload {
   email: string;
   tenantId: string;
   role: string;
+  /** Session id. Present on tokens issued after session rotation. */
+  sid?: string;
+  typ?: 'access' | 'refresh';
+  /** Unique id of this refresh token. Two tokens with the same iat still differ. */
+  jti?: string;
   iat?: number;
   exp?: number;
 }

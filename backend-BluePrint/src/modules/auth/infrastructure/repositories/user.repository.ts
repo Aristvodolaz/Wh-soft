@@ -42,6 +42,18 @@ export class UserRepository {
     await this.repo.update({ id: userId }, { lastLoginAt: new Date() });
   }
 
+  /** Record a failed password or PIN attempt, or clear the counter after success. */
+  async setLoginAttempts(
+    userId: string,
+    attempts: number,
+    lockedUntil: Date | null,
+  ): Promise<void> {
+    await this.repo.update(
+      { id: userId },
+      { failedLoginAttempts: attempts, loginLockedUntil: lockedUntil },
+    );
+  }
+
   /**
    * Store or clear the hashed refresh token.
    * Pass null to invalidate all sessions (logout / revoke).

@@ -24,12 +24,16 @@ import * as path from 'path';
 import * as bcrypt from 'bcryptjs';
 import { AppDataSource } from '../data-source';
 import { seedDemoData } from './seed-demo-data';
+import { assertDemoSeedAllowed } from './seed-policy';
 
 dotenv.config({ path: path.resolve(process.cwd(), '.env') });
 
 const BCRYPT_ROUNDS = 12;
 
 async function seed(): Promise<void> {
+  const bootstrapOnly = process.argv.includes('--bootstrap-only');
+  if (!bootstrapOnly) assertDemoSeedAllowed();
+
   console.log('[Seed] Connecting to database…');
   await AppDataSource.initialize();
 
@@ -86,6 +90,12 @@ async function seed(): Promise<void> {
       );
 
       console.log(`[Seed] ✓ Super admin created: "${adminEmail}" (id: ${newUser.id})`);
+    }
+
+    if (bootstrapOnly) {
+      await queryRunner.commitTransaction();
+      console.log('[Seed] ✓ Bootstrap admin complete. Demo data skipped.');
+      return;
     }
 
     // ── Create Test Organization ──────────────────────────────────────────────
@@ -189,9 +199,24 @@ async function seed(): Promise<void> {
     const employeesData = [
       { email: managerEmail, firstName: 'Ivan', lastName: 'Manager', role: 'MANAGER' },
       { email: workerEmail, firstName: 'Stepan', lastName: 'Worker', role: 'WORKER' },
-      { email: 'mariya.worker@blueprint.com', firstName: 'Mariya', lastName: 'Petrenko', role: 'WORKER' },
-      { email: 'andriy.worker@blueprint.com', firstName: 'Andriy', lastName: 'Kostenko', role: 'WORKER' },
-      { email: 'sergiy.worker@blueprint.com', firstName: 'Sergiy', lastName: 'Melnyk', role: 'WORKER' },
+      {
+        email: 'mariya.worker@blueprint.com',
+        firstName: 'Mariya',
+        lastName: 'Petrenko',
+        role: 'WORKER',
+      },
+      {
+        email: 'andriy.worker@blueprint.com',
+        firstName: 'Andriy',
+        lastName: 'Kostenko',
+        role: 'WORKER',
+      },
+      {
+        email: 'sergiy.worker@blueprint.com',
+        firstName: 'Sergiy',
+        lastName: 'Melnyk',
+        role: 'WORKER',
+      },
     ];
 
     for (const emp of employeesData) {
