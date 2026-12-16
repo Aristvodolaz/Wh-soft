@@ -26,7 +26,8 @@ Applies to every agent and human that changes UI in this repository.
 | Token validity and contrast | `tokens-lib.mjs` at build | ACTIVE |
 | Token pipeline behaviour | `design-system/tests/tokens.test.mjs` | ACTIVE |
 | Hard-coded colour detection in components | not yet | PLANNED (incremental, warn-only first) |
-| Storybook and interaction tests | not yet | BLOCKED (see BLOCKERS) |
+| Storybook build (`npm run build-storybook`) | ACTIVE for shared primitives (Button, Input, Badge, StatusIndicator, Modal, Drawer) | not yet run in CI |
+| Storybook accessibility (axe) and interaction tests | not yet (addon installed, no runtime run) | NOT_STARTED (DS-P1-08) |
 | Visual regression | not yet | PLANNED |
 
 ## Agent instructions
