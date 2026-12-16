@@ -2,7 +2,8 @@
 
 import { cn } from '@/shared/lib/cn'
 import { X } from 'lucide-react'
-import { useEffect } from 'react'
+import { useId, useRef } from 'react'
+import { useOverlay } from './use-overlay'
 
 interface ModalProps {
   open: boolean
@@ -20,19 +21,9 @@ const sizeClasses = {
 }
 
 export function Modal({ open, onClose, title, children, className, size = 'md' }: ModalProps) {
-  useEffect(() => {
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
-    }
-    if (open) {
-      document.addEventListener('keydown', handleKey)
-      document.body.style.overflow = 'hidden'
-    }
-    return () => {
-      document.removeEventListener('keydown', handleKey)
-      document.body.style.overflow = ''
-    }
-  }, [open, onClose])
+  const panelRef = useRef<HTMLDivElement>(null)
+  const titleId = useId()
+  useOverlay(open, onClose, panelRef)
 
   if (!open) return null
 
@@ -45,6 +36,11 @@ export function Modal({ open, onClose, title, children, className, size = 'md' }
       />
       {/* Dialog */}
       <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={title ? titleId : undefined}
+        tabIndex={-1}
         className={cn(
           'relative w-full bg-white dark:bg-neutral-800 rounded-xl shadow-xl',
           'animate-in fade-in-0 zoom-in-95 duration-200',
@@ -54,12 +50,14 @@ export function Modal({ open, onClose, title, children, className, size = 'md' }
       >
         {title && (
           <div className="flex items-center justify-between px-6 py-4 border-b border-neutral-100">
-            <h2 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">{title}</h2>
+            <h2 id={titleId} className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">{title}</h2>
             <button
+              type="button"
               onClick={onClose}
+              aria-label="Закрыть"
               className="text-neutral-400 hover:text-neutral-600 transition-colors"
             >
-              <X className="h-5 w-5" />
+              <X className="h-5 w-5" aria-hidden="true" />
             </button>
           </div>
         )}

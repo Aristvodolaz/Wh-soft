@@ -19,3 +19,11 @@ Source: `web-BluePrint/src/shared/ui/`. Import from the barrel `@/shared/ui`.
 
 ## Not added in this pass (on purpose)
 Divider, Link, Typography, Stack, Tooltip and IconButton are not needed by a current screen. Add them when a screen needs them (the mission asks not to build unused components).
+
+## Modal and Drawer (DS-P1-02: shared overlay)
+- Both use `useOverlay` (`web-BluePrint/src/shared/ui/use-overlay.ts`): Escape closes, Tab and Shift+Tab stay inside the panel, focus moves in on open and returns to the element that opened it, body scroll locks and restores.
+- Both render `role="dialog"`, `aria-modal="true"`, and `aria-labelledby` pointing at the title.
+- The close button has an accessible name ("Закрыть") and is `type="button"`.
+- With a title, the close button is the first focusable element, so it receives focus on open.
+- Tests: `__tests__/overlay.test.tsx`.
+- Not yet done: the Modal and Drawer call sites were not changed. Their public props are unchanged.
