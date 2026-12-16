@@ -1,8 +1,14 @@
-import { Controller, Get, VERSION_NEUTRAL } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Logger,
+  ServiceUnavailableException,
+  VERSION_NEUTRAL,
+} from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
-  HealthCheck,
   HealthCheckService,
+  HealthIndicatorFunction,
   MemoryHealthIndicator,
   TypeOrmHealthIndicator,
 } from '@nestjs/terminus';
@@ -12,6 +18,8 @@ import { Public } from '../shared/decorators/public.decorator';
 @ApiTags('health')
 @Controller({ path: 'health', version: VERSION_NEUTRAL })
 export class HealthController {
+  private readonly logger = new Logger(HealthController.name);
+
   constructor(
     private health: HealthCheckService,
     private db: TypeOrmHealthIndicator,
@@ -28,10 +36,9 @@ export class HealthController {
 
   @Get('ready')
   @Public()
-  @HealthCheck()
   @ApiOperation({ summary: 'Readiness: database and redis are reachable' })
   ready() {
-    return this.health.check([
+    return this.minimal([
       () => this.db.pingCheck('database'),
       () => this.redisHealth.isHealthy('redis'),
     ]);
@@ -39,13 +46,26 @@ export class HealthController {
 
   @Get()
   @Public()
-  @HealthCheck()
   @ApiOperation({ summary: 'Проверка состояния (Liveness & Readiness)' })
   check() {
-    return this.health.check([
+    return this.minimal([
       () => this.db.pingCheck('database'),
       () => this.redisHealth.isHealthy('redis'),
       () => this.memory.checkHeap('memory_heap', 512 * 1024 * 1024),
     ]);
+  }
+
+  /** Public responses carry only the status. Dependency detail is logged, never returned. */
+  private async minimal(checks: HealthIndicatorFunction[]): Promise<{ status: 'ok' }> {
+    try {
+      await this.health.check(checks);
+      return { status: 'ok' };
+    } catch (error) {
+      if (error instanceof ServiceUnavailableException) {
+        this.logger.warn(JSON.stringify(error.getResponse()));
+        throw new ServiceUnavailableException({ status: 'error' });
+      }
+      throw error;
+    }
   }
 }

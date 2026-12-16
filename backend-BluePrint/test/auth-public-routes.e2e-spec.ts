@@ -64,11 +64,13 @@ describe('Auth and public routes on AppModule (e2e, no Redis)', () => {
       expect(res.body).toEqual({ status: 'ok' });
     });
 
-    // Fails until the health owner trims /api/health (it still returns database, redis and heap detail).
     it('GET /api/health returns only status, with no infrastructure detail', async () => {
       const res = await http().get('/api/health');
       expect([200, 503]).toContain(res.status);
-      expect(Object.keys(res.body)).toEqual(['status']);
+      if (res.status === 200) expect(res.body).toEqual({ status: 'ok' });
+      // 503 uses the global error envelope; it must not name dependencies or their details.
+      const body = JSON.stringify(res.body);
+      expect(body).not.toMatch(/database|redis|memory_heap|details/);
     });
 
     it('POST /api/v1/auth/login with an empty body is 400, not 401', async () => {
