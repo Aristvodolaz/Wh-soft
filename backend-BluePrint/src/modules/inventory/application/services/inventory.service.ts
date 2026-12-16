@@ -2,6 +2,10 @@ import { Injectable, Logger } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { EventBusService } from '../../../../infrastructure/event-bus/event-bus.service';
 import { AppException } from '../../../../shared/exceptions/app.exception';
+import {
+  assertStockPermission,
+  stockPermissionForMovement,
+} from '../../../../shared/authz/stock-permissions';
 import { CommandScopeService } from '../../../../shared/tenant/command-scope.service';
 import { Cell } from '../../../warehouse/domain/entities/cell.entity';
 import { InventoryItem } from '../../domain/entities/inventory-item.entity';
@@ -250,6 +254,13 @@ export class InventoryService {
     dto: MoveInventoryDto,
     manager?: { query: (text: string, params?: unknown[]) => Promise<unknown> },
   ): Promise<MovementResponseDto> {
+    // Checked here, not only on the route: sync INVENTORY_MOVE reaches this method too.
+    await assertStockPermission(
+      manager ?? this.dataSource,
+      tenantId,
+      performedBy,
+      stockPermissionForMovement(dto.type),
+    );
     await this.scope.assertCommand({
       tenantId,
       warehouseId: dto.warehouseId,
@@ -316,6 +327,7 @@ export class InventoryService {
       reason: string;
     },
   ): Promise<{ before: number; after: number }> {
+    await assertStockPermission(this.dataSource, tenantId, performedBy, 'stock.adjust');
     return this.dataSource.transaction((manager) =>
       applyStockAdjustment(
         { query: (text, params) => manager.query(text, params) },
