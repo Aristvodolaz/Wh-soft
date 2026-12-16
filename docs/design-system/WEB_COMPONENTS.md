@@ -32,3 +32,13 @@ Divider, Link, Typography, Stack, Tooltip and IconButton are not needed by a cur
 - Loading placeholders use one path: `Skeleton` / `TableSkeleton` (`shared/ui/skeleton.tsx`), which applies the single `.skeleton` class defined in `styles/globals.css`. Raw `className="skeleton ..."` markup was replaced in KPI cards and the warehouse zone list.
 - The shimmer is stopped under `prefers-reduced-motion: reduce`. The design-token reduced-motion block only zeroes `--ds-motion-*` variables, so the shimmer needed its own rule.
 - `BarcodeLabel` and `BarcodeScanner` moved from `shared/ui/` to `widgets/inventory/` (domain widgets). Their callers were updated: receiving, picking, and the warehouse page. Moved with `git mv`, so history follows the files.
+
+## Inventory domain components (DS-P1-04)
+Location: `web-BluePrint/src/widgets/inventory/`. Pure presentational components: no API calls, the parent passes values in.
+- `StockStatus`: state badge for stock (`available`, `low`, `out`, `reserved`, `incoming`, `expiring`, `expired`, `damaged`, `blocked`, `discrepancy`). Colours come from `--ds-color-inventory-<state>-text|background`. Each state has a Russian label and a Lucide icon. Numbers use `tabular-nums`.
+- `LowStockIndicator`: `quantity` and `threshold`. Zero shows "Нет в наличии", at or below threshold shows "Мало", otherwise renders nothing.
+- `StockDiscrepancyIndicator`: `expected` and `counted`. Shows the signed difference ("Расхождение +3", "Расхождение −2" with a true minus), or "Без расхождений" when equal.
+- `QuantityStepper`: controlled (`value`, `onChange`), with `min`, `max`, `step`, `disabled`. Buttons are disabled at the bounds. Buttons carry the field label in their accessible name.
+- Contrast: all 14 inventory pairs are in `contrast-pairs.json` and pass in both themes (`build-tokens.mjs --report`, 0 failures).
+- Known gap: `QuantityStepper` buttons are 36 px. Handheld density needs 56 px touch targets. Use the handheld density tokens when a handheld screen adopts this component.
+- Tests: `__tests__/stock-components.test.tsx`.
