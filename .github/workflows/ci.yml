@@ -117,3 +117,14 @@ jobs:
       - run: cp .env.test.example .env.test
       - run: npm run migration:run
       - run: npm run test:e2e
+
+  design-system:
+    name: Design system
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.14.0
+      - run: node design-system/scripts/build-tokens.mjs --check
+      - run: node --test design-system/tests/tokens.test.mjs
