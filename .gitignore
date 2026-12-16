@@ -83,3 +83,7 @@ keystore.properties
 /research/
 /output/
 /docs/BUSINESS_PLAN_CHECKLIST.md
+
+# Local development: verification artifacts and project-local tools (not product code)
+.tools/
+artifacts/

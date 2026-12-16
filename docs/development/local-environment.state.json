@@ -1,0 +1,28 @@
+{
+  "generatedAt": "2026-12-16",
+  "scope": "local development only; no production or shared infrastructure",
+  "services": {
+    "postgres": { "version": "16.14", "host": "127.0.0.1", "port": 15432, "dataDirectory": "scratch: pgdata16 (see risks)", "binaries": "@embedded-postgres/windows-x64@16.14.0-beta.17 (scratch)" },
+    "redis": { "version": "7.4.12", "host": "127.0.0.1", "port": 6399, "authRequired": true, "build": "source, WSL Ubuntu" },
+    "backend": { "port": 3030, "healthcheck": "/api/health/ready", "appEnv": "development", "database": "inventum_demo" },
+    "web": { "port": 3000, "healthcheck": "/login", "apiUrl": "http://localhost:3030/api/v1" },
+    "landing": { "port": 3001, "healthcheck": "/" },
+    "storybook": { "port": 6006, "status": "not installed" }
+  },
+  "databases": {
+    "inventum_dev": { "role": "inventum_app", "migrations": "1710000000026", "seeded": false },
+    "inventum_test": { "role": "inventum_app", "migrations": "not applied", "seeded": false },
+    "inventum_demo": { "role": "inventum_app", "migrations": "1710000000026", "seeded": true, "tenantWithData": "blueprint-log" }
+  },
+  "envFiles": [".env.development.local", ".env.test.local", ".env.demo.local"],
+  "commands": {
+    "setup": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/dev.ps1 setup",
+    "start": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/dev.ps1 start",
+    "stop": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/dev.ps1 stop",
+    "status": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/dev.ps1 status",
+    "seed": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/dev.ps1 seed",
+    "verify": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/dev.ps1 verify"
+  },
+  "verification": { "screens": 42, "consoleErrors": 0, "apiErrors4xx5xx": 0, "horizontalOverflow": 0, "source": "artifacts/local-verification/results.json (gitignored)" },
+  "knownIssues": ["dark theme: KpiCard value and dashboard block titles use text-neutral-900 without dark variant", "settings page is a placeholder", "demo data does not meet MICRO/BUSINESS counts"]
+}
