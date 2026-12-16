@@ -7,11 +7,14 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import * as lib from './tokens-lib.mjs';
 
-const REPO_ROOT = resolve(lib.DESIGN_SYSTEM_DIR, '..');
+// DS_OUT_ROOT redirects every output to a scratch root (used for the change-propagation check).
+const REPO_ROOT = process.env.DS_OUT_ROOT ? resolve(process.env.DS_OUT_ROOT) : resolve(lib.DESIGN_SYSTEM_DIR, '..');
 const OUTPUTS = {
   'web-BluePrint/src/shared/design-tokens/tokens.css': (t) => lib.renderCss(t),
   'web-BluePrint/src/shared/design-tokens/tokens.ts': (t) => lib.renderWebTs(t),
+  'web-BluePrint/src/shared/design-tokens/tailwind-theme.ts': (t) => lib.renderTailwind(t),
   'android-BluePrint/app/src/main/java/com/wmsplatform/ui/designsystem/InventumTokens.kt': (t) => lib.renderKotlin(t),
+  'android-BluePrint/app/src/main/java/com/wmsplatform/ui/designsystem/InventumComposeTheme.kt': (t) => lib.renderCompose(t),
   'design-system/generated/marketing/brand-palette.css': (t) => lib.renderMarketing(t).css,
   'design-system/generated/marketing/brand-palette.md': (t) => lib.renderMarketing(t).md,
 };

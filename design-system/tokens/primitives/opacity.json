@@ -1,0 +1,10 @@
+{
+  "opacity": {
+    "$type": "opacity",
+    "disabled": { "$value": 0.5 },
+    "hover": { "$value": 0.08 },
+    "pressed": { "$value": 0.12 },
+    "scrim": { "$value": 0.55 },
+    "skeleton": { "$value": 0.6 }
+  }
+}

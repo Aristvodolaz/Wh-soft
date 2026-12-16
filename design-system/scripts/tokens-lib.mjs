@@ -1,17 +1,18 @@
 // Canonical token pipeline: load DTCG-style JSON, resolve references, validate, render outputs.
 // Zero dependencies (Node >= 18). Only whole-string references like "{color.neutral.50}" are supported.
 import { readFileSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const DESIGN_SYSTEM_DIR = join(dirname(fileURLToPath(import.meta.url)), '..');
-const TOKENS_DIR = join(DESIGN_SYSTEM_DIR, 'tokens');
+// DS_TOKENS_DIR lets tests and the change-propagation check run against a scratch copy of the sources.
+const TOKENS_DIR = process.env.DS_TOKENS_DIR ? resolve(process.env.DS_TOKENS_DIR) : join(DESIGN_SYSTEM_DIR, 'tokens');
 
 export const SOURCES = {
   base: [
     'primitives/color.json', 'primitives/dimension.json', 'primitives/typography.json',
-    'primitives/motion.json', 'primitives/elevation.json',
-    'semantic/layout.json', 'semantic/typography.json',
+    'primitives/motion.json', 'primitives/elevation.json', 'primitives/opacity.json',
+    'semantic/layout.json', 'semantic/typography.json', 'semantic/component.json',
   ],
   themes: { light: 'themes/light.json', dark: 'themes/dark.json' },
   densities: { comfortable: 'density/comfortable.json', compact: 'density/compact.json', handheld: 'density/handheld.json' },
@@ -25,6 +26,15 @@ const VALUE_RULES = {
   dimension: [/^-?\d+(\.\d+)?(px|em|rem)$/, 'dimension such as 16px or 0.02em'],
   duration: [/^\d+(\.\d+)?ms$/, 'duration such as 120ms'],
   cubicBezier: [/^cubic-bezier\([^)]+\)$/, 'cubic-bezier(...)'],
+};
+
+// Missing-token guard: every group below must exist, and the listed paths must exist in every theme / density.
+export const REQUIRED = {
+  baseGroups: ['color', 'space', 'radius', 'border', 'elevation', 'opacity', 'motion', 'layout', 'breakpoint', 'typography', 'component'],
+  themePaths: ['color.canvas', 'color.surface.default', 'color.text.primary', 'color.border.default', 'color.focus.ring',
+    'color.action.primary.background', 'color.action.primary.text', 'color.action.destructive.background', 'color.action.destructive.text',
+    'color.status.success.text', 'color.status.warning.text', 'color.status.danger.text', 'color.status.info.text', 'color.overlay.scrim'],
+  densityPaths: ['density.control.height', 'density.row.height', 'density.touchTarget.min'],
 };
 
 export function readSource(rel) {
@@ -96,6 +106,10 @@ export function validateValue(path, entry, value, errors) {
     for (const k of keys) if (value?.[k] === undefined) errors.push(`${path}: typography missing "${k}"`);
     return;
   }
+  if (entry.type === 'opacity') {
+    if (typeof value !== 'number' || value < 0 || value > 1) errors.push(`${path}: opacity must be a number between 0 and 1`);
+    return;
+  }
   if (entry.type === 'fontWeight') {
     if (!Number.isInteger(value) || value < 100 || value > 900) errors.push(`${path}: fontWeight must be an integer 100-900`);
     return;
@@ -131,6 +145,10 @@ export function loadTokens() {
       for (const k of keys) if (!reference.has(k)) errors.push(`${label} "${n}" has extra "${k}" not in "${names[0]}"`);
     }
   }
+
+  for (const g of REQUIRED.baseGroups) if (![...base.keys()].some((p) => p === g || p.startsWith(g + '.'))) errors.push(`missing required token group "${g}"`);
+  for (const [n, m] of Object.entries(themes)) for (const p of REQUIRED.themePaths) if (!m.has(p)) errors.push(`theme "${n}" is missing required token "${p}"`);
+  for (const [n, m] of Object.entries(densities)) for (const p of REQUIRED.densityPaths) if (!m.has(p)) errors.push(`density "${n}" is missing required token "${p}"`);
 
   // Resolve each set against its own map first, then the shared base map. Validate typed values.
   const resolveSet = (set) => {
@@ -268,6 +286,16 @@ const toArgb = (hex) => {
   return `0x${argb.toUpperCase()}`;
 };
 
+const kSp = (v) => `${v.replace('px', '')}.sp`;
+const kEm = (v) => `(${v.replace('em', '')}).em`;
+function typographyBlock(t) {
+  return [...t.base].filter(([, e]) => e.type === 'typography').map(([p, e]) => {
+    const n = pascal(p.replace(/^typography\./, ''));
+    const v = e.value;
+    return [`    val ${n}Size = ${kSp(v.fontSize)}`, `    val ${n}LineHeight = ${kSp(v.lineHeight)}`, `    const val ${n}Weight = ${v.fontWeight}`, `    val ${n}LetterSpacing = ${kEm(v.letterSpacing)}`].join('\n');
+  }).join('\n');
+}
+
 export function renderKotlin(t) {
   const colorBlock = (set) => [...set].filter(([, e]) => e.type === 'color').map(([p, e]) => {
     const name = pascal(p.replace(/^color\./, ''));
@@ -287,6 +315,8 @@ package com.wmsplatform.ui.designsystem
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 
 object InventumLightColors {
 ${light}
@@ -297,7 +327,7 @@ ${dark}
 }
 
 object InventumDimens {
-${dimBlock(t.base, ['space.', 'radius.', 'border.', 'layout.'])}
+${dimBlock(t.base, ['space.', 'radius.', 'border.', 'layout.', 'breakpoint.', 'component.'])}
 }
 
 object InventumDensityComfortable {
@@ -314,6 +344,15 @@ ${densityBlock('handheld')}
 
 object InventumMotion {
 ${[...t.base].filter(([, e]) => e.type === 'duration').map(([p, e]) => `    const val ${pascal(p.replace(/^motion\./, ''))}Ms = ${parseInt(e.value, 10)}`).join('\n')}
+${[...t.base].filter(([, e]) => e.type === 'cubicBezier').map(([p, e]) => `    val ${pascal(p.replace(/^motion\./, ''))} = floatArrayOf(${e.value.match(/\(([^)]+)\)/)[1].split(',').map((n) => n.trim() + 'f').join(', ')})`).join('\n')}
+}
+
+object InventumOpacity {
+${[...t.base].filter(([, e]) => e.type === 'opacity').map(([p, e]) => `    const val ${pascal(p.replace(/^opacity\./, ''))} = ${e.value}f`).join('\n')}
+}
+
+object InventumType {
+${typographyBlock(t)}
 }
 `;
 }
@@ -326,4 +365,104 @@ export function renderMarketing(t) {
     css: `/* ${HEADER} Brand reference palette for printed and presentation assets. */\n:root {\n${css}\n}\n`,
     md: `# INVENTUM brand palette (generated)\n\n${HEADER}\n\n| Token | Hex |\n| --- | --- |\n${rows}\n`,
   };
+}
+
+// ---- Tailwind mapping (consumed by tailwind.config.ts via spread; see TOKEN_ARCHITECTURE.md) ----
+export function renderTailwind(t) {
+  const px = (prefix) => Object.fromEntries([...t.base].filter(([p, e]) => p.startsWith(prefix) && e.type !== 'typography').map(([p, e]) => [p.slice(prefix.length), e.value]));
+  const colors = {};
+  for (const [p, e] of t.base) if (e.type === 'color' && p.startsWith('color.')) {
+    const [, group, step] = p.split('.');
+    if (step === undefined) colors[group] = e.value; else (colors[group] ??= {})[step] = e.value;
+  }
+  const theme = {
+    colors,
+    spacing: px('space.'),
+    borderRadius: px('radius.'),
+    borderWidth: Object.fromEntries([...t.base].filter(([p]) => p.startsWith('border.width.')).map(([p, e]) => [p.slice('border.width.'.length), e.value])),
+    boxShadow: px('elevation.'),
+    fontSize: px('typography.fontSize.'),
+    fontFamily: px('typography.fontFamily.'),
+    screens: px('breakpoint.'),
+    opacity: px('opacity.'),
+    transitionDuration: px('motion.duration.'),
+    transitionTimingFunction: px('motion.easing.'),
+  };
+  return `// ${HEADER}
+// Tailwind theme.extend mapping. Plain data with no imports.
+
+export const tailwindTheme = ${JSON.stringify(theme, null, 2)} as const
+`;
+}
+
+// ---- Compose theme mapping ----
+const camel = (path) => path.split('.').map((s, i) => (i ? s.charAt(0).toUpperCase() + s.slice(1) : s)).join('');
+const MATERIAL_ROLES = {
+  primary: 'color.action.primary.background', onPrimary: 'color.action.primary.text',
+  primaryContainer: 'color.selection.background', onPrimaryContainer: 'color.selection.text',
+  secondary: 'color.action.secondary.text', onSecondary: 'color.action.secondary.background',
+  background: 'color.canvas', onBackground: 'color.text.primary',
+  surface: 'color.surface.default', onSurface: 'color.text.primary',
+  surfaceVariant: 'color.surface.sunken', onSurfaceVariant: 'color.text.secondary',
+  outline: 'color.border.strong', outlineVariant: 'color.border.default',
+  error: 'color.action.destructive.background', onError: 'color.action.destructive.text',
+  errorContainer: 'color.status.danger.background', onErrorContainer: 'color.status.danger.text',
+  scrim: 'color.overlay.scrim',
+};
+const MATERIAL_TYPE = {
+  displayLarge: 'display', headlineLarge: 'heading1', headlineMedium: 'heading2', headlineSmall: 'heading3',
+  titleLarge: 'heading4', titleMedium: 'title', bodyLarge: 'bodyLarge', bodyMedium: 'bodyMedium', bodySmall: 'bodySmall',
+  labelLarge: 'label', labelMedium: 'caption', labelSmall: 'overline',
+};
+
+export function renderCompose(t) {
+  const colorPaths = [...t.themes.light].filter(([, e]) => e.type === 'color').map(([p]) => p);
+  const argb = (map, p) => { const e = map.get(p); if (!e) throw new Error(`Compose mapping: missing theme token ${p}`); return `Color(${toArgb(e.value)})`; };
+  const fields = colorPaths.map((p) => `    val ${camel(p.replace(/^color\./, ''))}: Color,`).join('\n');
+  const instance = (name, map) => `val ${name} = InventumColors(\n${colorPaths.map((p) => `    ${camel(p.replace(/^color\./, ''))} = ${argb(map, p)},`).join('\n')}\n)`;
+  const scheme = (fn, map, build) => `fun ${fn}(): ColorScheme = ${build}(\n${Object.entries(MATERIAL_ROLES).map(([r, p]) => `    ${r} = ${argb(map, p)},`).join('\n')}\n)`;
+  const typo = Object.entries(MATERIAL_TYPE).map(([role, tok]) => {
+    const e = t.base.get(`typography.${tok}`);
+    if (!e) throw new Error(`Compose mapping: missing typography.${tok}`);
+    const n = pascal(tok);
+    return `    ${role} = TextStyle(fontSize = InventumType.${n}Size, lineHeight = InventumType.${n}LineHeight, fontWeight = FontWeight(InventumType.${n}Weight), letterSpacing = InventumType.${n}LetterSpacing),`;
+  }).join('\n');
+  return `// ${HEADER}
+package com.wmsplatform.ui.designsystem
+
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.Typography
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+
+/** Every semantic colour token of one theme. Names mirror the token path without the color prefix. */
+data class InventumColors(
+${fields}
+)
+
+${instance('InventumLightSemanticColors', t.themes.light)}
+
+${instance('InventumDarkSemanticColors', t.themes.dark)}
+
+${scheme('inventumLightColorScheme', t.themes.light, 'lightColorScheme')}
+
+${scheme('inventumDarkColorScheme', t.themes.dark, 'darkColorScheme')}
+
+val InventumMaterialTypography = Typography(
+${typo}
+)
+
+val InventumShapes = Shapes(
+    extraSmall = RoundedCornerShape(InventumDimens.RadiusSm),
+    small = RoundedCornerShape(InventumDimens.RadiusControl),
+    medium = RoundedCornerShape(InventumDimens.RadiusCard),
+    large = RoundedCornerShape(InventumDimens.RadiusXl),
+    extraLarge = RoundedCornerShape(InventumDimens.Radius2xl),
+)
+`;
 }

@@ -1,0 +1,33 @@
+{
+  "component": {
+    "button": {
+      "radius": { "$type": "dimension", "$value": "{radius.control}" },
+      "borderWidth": { "$type": "dimension", "$value": "{border.width.default}" },
+      "gap": { "$type": "dimension", "$value": "{space.2}" },
+      "disabledOpacity": { "$type": "opacity", "$value": "{opacity.disabled}" }
+    },
+    "input": {
+      "radius": { "$type": "dimension", "$value": "{radius.control}" },
+      "borderWidth": { "$type": "dimension", "$value": "{border.width.default}" },
+      "disabledOpacity": { "$type": "opacity", "$value": "{opacity.disabled}" }
+    },
+    "card": {
+      "radius": { "$type": "dimension", "$value": "{radius.card}" },
+      "padding": { "$type": "dimension", "$value": "{layout.card.padding}" },
+      "shadow": { "$type": "shadow", "$value": "{elevation.card}" }
+    },
+    "dialog": {
+      "radius": { "$type": "dimension", "$value": "{radius.xl}" },
+      "shadow": { "$type": "shadow", "$value": "{elevation.overlay}" },
+      "maxWidth": { "$type": "dimension", "$value": "512px" }
+    },
+    "badge": {
+      "radius": { "$type": "dimension", "$value": "{radius.pill}" },
+      "paddingX": { "$type": "dimension", "$value": "{space.2}" }
+    },
+    "focusRing": {
+      "width": { "$type": "dimension", "$value": "{border.width.strong}" },
+      "offset": { "$type": "dimension", "$value": "{border.width.strong}" }
+    }
+  }
+}

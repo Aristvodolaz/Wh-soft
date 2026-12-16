@@ -1,22 +1,82 @@
 {
   "layout": {
-    "page": { "padding": { "$type": "dimension", "$value": "{space.4}" } },
-    "section": { "gap": { "$type": "dimension", "$value": "{space.8}" } },
-    "gutter": { "$type": "dimension", "$value": "{space.4}" },
-    "card": { "padding": { "$type": "dimension", "$value": "{space.4}" } }
+    "page": {
+      "padding": {
+        "$type": "dimension",
+        "$value": "{space.4}"
+      }
+    },
+    "section": {
+      "gap": {
+        "$type": "dimension",
+        "$value": "{space.8}"
+      }
+    },
+    "gutter": {
+      "$type": "dimension",
+      "$value": "{space.4}"
+    },
+    "card": {
+      "padding": {
+        "$type": "dimension",
+        "$value": "{space.4}"
+      }
+    },
+    "sidebar": {
+      "width": {
+        "$type": "dimension",
+        "$value": "256px"
+      }
+    },
+    "topbar": {
+      "height": {
+        "$type": "dimension",
+        "$value": "56px"
+      }
+    },
+    "content": {
+      "maxWidth": {
+        "$type": "dimension",
+        "$value": "1280px"
+      }
+    }
   },
   "radius": {
-    "control": { "$type": "dimension", "$value": "{radius.md}" },
-    "card": { "$type": "dimension", "$value": "{radius.lg}" },
-    "pill": { "$type": "dimension", "$value": "{radius.full}" }
+    "control": {
+      "$type": "dimension",
+      "$value": "{radius.md}"
+    },
+    "card": {
+      "$type": "dimension",
+      "$value": "{radius.lg}"
+    },
+    "pill": {
+      "$type": "dimension",
+      "$value": "{radius.full}"
+    }
   },
   "elevation": {
-    "card": { "$type": "shadow", "$value": "{elevation.sm}" },
-    "overlay": { "$type": "shadow", "$value": "{elevation.lg}" }
+    "card": {
+      "$type": "shadow",
+      "$value": "{elevation.sm}"
+    },
+    "overlay": {
+      "$type": "shadow",
+      "$value": "{elevation.lg}"
+    }
   },
   "motion": {
-    "feedback": { "$type": "duration", "$value": "{motion.duration.instant}" },
-    "transition": { "$type": "duration", "$value": "{motion.duration.standard}" },
-    "emphasis": { "$type": "duration", "$value": "{motion.duration.deliberate}" }
+    "feedback": {
+      "$type": "duration",
+      "$value": "{motion.duration.instant}"
+    },
+    "transition": {
+      "$type": "duration",
+      "$value": "{motion.duration.standard}"
+    },
+    "emphasis": {
+      "$type": "duration",
+      "$value": "{motion.duration.deliberate}"
+    }
   }
 }

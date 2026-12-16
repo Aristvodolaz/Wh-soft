@@ -1,6 +1,6 @@
 # Token architecture
 
-Status: IMPLEMENTED for Web (CSS variables and Tailwind colours) and Android (Kotlin colours, dimensions, density, motion) and marketing (CSS and Markdown palette). Not yet used by Storybook or Compose screens.
+Status: IMPLEMENTED for Web (CSS variables, TypeScript, Tailwind mapping, Storybook) and Android (Kotlin tokens, Compose theme mapping, `WmsTheme` integration) and marketing (CSS and Markdown palette).
 
 ## 1. Single source of truth
 
@@ -8,8 +8,8 @@ All tokens live in `design-system/tokens/` as W3C DTCG-shaped JSON (`$value`, `$
 
 ```
 design-system/tokens/
-  primitives/   color.json  dimension.json  typography.json  motion.json  elevation.json
-  semantic/     layout.json  typography.json          (theme-independent purpose tokens)
+  primitives/   color.json  dimension.json  typography.json  motion.json  elevation.json  opacity.json
+  semantic/     layout.json  typography.json  component.json   (theme-independent purpose and component tokens)
   themes/       light.json   dark.json                (semantic colour, one file per theme)
   density/      comfortable.json  compact.json  handheld.json
   contrast-pairs.json                                 (WCAG pairs enforced by the build)
@@ -21,14 +21,16 @@ Generated outputs (do not edit):
 | --- | --- | --- |
 | CSS custom properties | `web-BluePrint/src/shared/design-tokens/tokens.css` | `src/styles/globals.css` (imported) |
 | TypeScript token object and theme maps | `web-BluePrint/src/shared/design-tokens/tokens.ts` | `tailwind.config.ts` |
-| Kotlin colours, dimensions, density, motion | `android-BluePrint/app/src/main/java/com/wmsplatform/ui/designsystem/InventumTokens.kt` | Compose (not yet wired into `Theme.kt`) |
+| Tailwind `theme.extend` mapping (colours, spacing, radius, shadow, font size, screens, opacity, motion) | `web-BluePrint/src/shared/design-tokens/tailwind-theme.ts` | available for `tailwind.config.ts`; the config still uses `tokens.ts` for colours (section 7) |
+| Kotlin colours, dimensions, breakpoints, component dimensions, density, motion, opacity, type roles | `android-BluePrint/app/src/main/java/com/wmsplatform/ui/designsystem/InventumTokens.kt` | Compose (not yet wired into `Theme.kt`) |
+| Compose theme mapping (semantic colour class with light and dark instances, Material colour schemes, Material typography, shapes) | `android-BluePrint/app/src/main/java/com/wmsplatform/ui/designsystem/InventumComposeTheme.kt` | `WmsTheme`, designsystem composables |
 | Marketing palette | `design-system/generated/marketing/brand-palette.css` and `.md` | presentations, proposals, email |
 
 ## 2. Layers
 
 1. **Primitive** (raw values): `color.primary.600 = #2563EB`, `space.4 = 16px`, `motion.duration.instant = 80ms`.
 2. **Semantic** (purpose): `color.text.primary`, `color.action.primary.background`, `color.status.danger.text`, `layout.page.padding`, `typography.bodyMedium`. Semantic colour lives in the theme files so each theme can map the same purpose to different primitives.
-3. **Component** (specific): not created yet. The mission asks to avoid these unless semantic tokens are not enough. The first component tokens will be added when a component cannot be expressed with semantic tokens.
+3. **Component** (specific): `semantic/component.json` holds `component.button|input|card|dialog|badge|focusRing.*` (radius, border width, padding, shadow, disabled opacity, dialog max width). They reference only semantic or primitive tokens. Tokens that would depend on density are not added; components read `--ds-density-*` directly.
 
 Dark theme is a separate file with its own mapping, not an inversion. Example: primary action is `primary.600` in light and `primary.400` in dark, with dark text on it.
 
@@ -56,7 +58,13 @@ Dark theme is a separate file with its own mapping, not an inversion. Example: p
 - unsupported `$type` values;
 - theme or density sets that do not define the same paths;
 - typography roles missing a required field;
-- WCAG contrast failures for every pair in `contrast-pairs.json` (both themes).
+- WCAG contrast failures for every pair in `contrast-pairs.json` (both themes);
+- opacity values outside 0 to 1;
+- missing required groups (`color`, `space`, `radius`, `border`, `elevation`, `opacity`, `motion`, `layout`, `breakpoint`, `typography`, `component`) and missing required theme and density paths (`REQUIRED` in `tokens-lib.mjs`).
+
+Stale generated files are caught by `--check`. Generation is deterministic (same sources give byte-identical files; tested).
+
+`DS_TOKENS_DIR` and `DS_OUT_ROOT` environment variables point the build at a scratch copy of the sources and a scratch output root. The tests use them to prove that a changed token reaches the CSS, TypeScript, Tailwind, Kotlin and Compose outputs, and that broken sources fail the build, without touching the repository.
 
 ## 6. Commands
 
@@ -73,7 +81,7 @@ node --test design-system/tests/tokens.test.mjs        # unit tests for the pipe
 - **Only whole-string references** (`"{a.b}"`) are supported. Embedded interpolation is not.
 - **Shadows** are CSS shadow strings, not the DTCG composite type, because Tailwind and CSS consume them directly.
 - **Typography roles** are composite tokens emitted as individual CSS variables (`--ds-typography-body-medium-font-size`). Tailwind's `fontSize` is not yet driven by tokens; it is unchanged.
-- **Tailwind wiring** is limited to colours (`primary`, `success`, `warning`, `danger`, `info`, `neutral`, `accent`). Spacing, radius and shadows still come from the hand-written config and carry the same values. Their migration is a separate step.
+- **Tailwind wiring** is limited to colours (the generated `tailwind-theme.ts` also carries spacing, radius, shadow, font size, screens, opacity and motion, but `tailwind.config.ts` is outside the wave 3 write scope and not yet switched to it) (`primary`, `success`, `warning`, `danger`, `info`, `neutral`, `accent`). Spacing, radius and shadows still come from the hand-written config and carry the same values. Their migration is a separate step.
 - **Android** outputs compile with the app (`:app:compileDebugKotlin`) and have a contrast test. `Theme.kt` does not use them yet; that migration is DS-P1-07 ([BLOCKERS.md](BLOCKERS.md)).
 
 ## 8. Changing a token (the workflow)

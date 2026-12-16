@@ -93,3 +93,102 @@ test('generated outputs are up to date with the canonical sources', () => {
   // Fails when someone edits tokens without regenerating (stale generated files).
   execFileSync(process.execPath, [BUILD, '--check'], { cwd: REPO_ROOT, stdio: 'pipe' });
 });
+
+// ---- Scratch-copy tests: run the real build against a modified copy of the sources. ----
+import { cpSync, mkdtempSync, readFileSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { spawnSync } from 'node:child_process';
+
+function scratch() {
+  const dir = mkdtempSync(join(tmpdir(), 'ds-tokens-'));
+  cpSync(join(lib.DESIGN_SYSTEM_DIR, 'tokens'), join(dir, 'tokens'), { recursive: true });
+  return { dir, tokens: join(dir, 'tokens'), out: join(dir, 'out') };
+}
+function build(s, ...args) {
+  return spawnSync(process.execPath, [BUILD, ...args], { cwd: REPO_ROOT, encoding: 'utf8', env: { ...process.env, DS_TOKENS_DIR: s.tokens, DS_OUT_ROOT: s.out } });
+}
+function edit(file, fn) {
+  const j = JSON.parse(readFileSync(file, 'utf8'));
+  fn(j);
+  writeFileSync(file, JSON.stringify(j, null, 2));
+}
+const OUT_WEB = 'web-BluePrint/src/shared/design-tokens';
+const OUT_KT = 'android-BluePrint/app/src/main/java/com/wmsplatform/ui/designsystem';
+
+test('generation is deterministic: two renders are byte-identical', () => {
+  const a = lib.loadTokens();
+  const b = lib.loadTokens();
+  for (const f of ['renderCss', 'renderWebTs', 'renderTailwind', 'renderKotlin', 'renderCompose']) assert.equal(lib[f](a), lib[f](b));
+});
+
+test('opacity outside 0..1 is rejected', () => {
+  const errors = [];
+  lib.validateValue('opacity.bad', { type: 'opacity', file: 'inline' }, 1.5, errors);
+  lib.validateValue('opacity.ok', { type: 'opacity', file: 'inline' }, 0.5, errors);
+  assert.equal(errors.length, 1);
+});
+
+test('a canonical change in a scratch copy reaches CSS, TypeScript, Tailwind, Kotlin and Compose outputs', () => {
+  const s = scratch();
+  try {
+    assert.equal(build(s).status, 0);
+    edit(join(s.tokens, 'primitives/color.json'), (j) => { j.color.primary['600'].$value = '#1F52D6'; });
+    const r = build(s);
+    assert.equal(r.status, 0, r.stderr);
+    const read = (rel) => readFileSync(join(s.out, rel), 'utf8');
+    assert.match(read(`${OUT_WEB}/tokens.css`), /--ds-color-primary-600: #1F52D6;/);
+    assert.match(read(`${OUT_WEB}/tokens.ts`), /#1F52D6/);
+    assert.match(read(`${OUT_WEB}/tailwind-theme.ts`), /"600": "#1F52D6"/);
+    assert.match(read(`${OUT_KT}/InventumTokens.kt`), /Color\(0xFF1F52D6\)/);
+    assert.match(read(`${OUT_KT}/InventumComposeTheme.kt`), /primary = Color\(0xFF1F52D6\)/);
+  } finally { rmSync(s.dir, { recursive: true, force: true }); }
+});
+
+test('stale generated files are detected by --check', () => {
+  const s = scratch();
+  try {
+    assert.equal(build(s).status, 0);
+    assert.equal(build(s, '--check').status, 0);
+    const css = join(s.out, OUT_WEB, 'tokens.css');
+    writeFileSync(css, readFileSync(css, 'utf8') + '\n/* hand edit */\n');
+    const r = build(s, '--check');
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /Stale generated token files/);
+  } finally { rmSync(s.dir, { recursive: true, force: true }); }
+});
+
+test('the build fails on a missing reference, a circular reference, an invalid value and a missing required group', () => {
+  const cases = [
+    ['primitives/color.json', (j) => { j.color.primary['600'].$value = '{color.nope.1}'; }, /missing reference target "color.nope.1"/],
+    ['primitives/color.json', (j) => { j.color.primary['600'].$value = '{color.primary.700}'; j.color.primary['700'].$value = '{color.primary.600}'; }, /circular reference/],
+    ['primitives/color.json', (j) => { j.color.primary['600'].$value = 'blue'; }, /invalid color "blue"/],
+    ['primitives/opacity.json', (j) => { j.opacity.disabled.$value = 2; }, /opacity must be a number between 0 and 1/],
+  ];
+  for (const [file, mutate, expected] of cases) {
+    const s = scratch();
+    try {
+      edit(join(s.tokens, file), mutate);
+      const r = build(s);
+      assert.equal(r.status, 1, `expected failure for ${expected}`);
+      assert.match(r.stderr, expected);
+    } finally { rmSync(s.dir, { recursive: true, force: true }); }
+  }
+});
+
+test('removing a theme token from one theme or a required group is reported', () => {
+  const s = scratch();
+  try {
+    edit(join(s.tokens, 'themes/dark.json'), (j) => { delete j.color.focus; });
+    const r = build(s);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /theme "dark" is missing "color.focus.ring"/);
+    assert.match(r.stderr, /theme "dark" is missing required token "color.focus.ring"/);
+  } finally { rmSync(s.dir, { recursive: true, force: true }); }
+  const t = scratch();
+  try {
+    edit(join(t.tokens, 'primitives/opacity.json'), (j) => { j.opacity = { $type: 'opacity' }; });
+    const r = build(t);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /missing required token group "opacity"/);
+  } finally { rmSync(t.dir, { recursive: true, force: true }); }
+});

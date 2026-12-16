@@ -289,6 +289,13 @@ export const tokens = {
     "card": "0 1px 3px rgba(15,23,42,0.10)",
     "overlay": "0 10px 24px rgba(15,23,42,0.12), 0 2px 6px rgba(15,23,42,0.08)"
   },
+  "opacity": {
+    "disabled": 0.5,
+    "hover": 0.08,
+    "pressed": 0.12,
+    "scrim": 0.55,
+    "skeleton": 0.6
+  },
   "layout": {
     "page": {
       "padding": "16px"
@@ -299,6 +306,46 @@ export const tokens = {
     "gutter": "16px",
     "card": {
       "padding": "16px"
+    },
+    "sidebar": {
+      "width": "256px"
+    },
+    "topbar": {
+      "height": "56px"
+    },
+    "content": {
+      "maxWidth": "1280px"
+    }
+  },
+  "component": {
+    "button": {
+      "radius": "8px",
+      "borderWidth": "1px",
+      "gap": "8px",
+      "disabledOpacity": 0.5
+    },
+    "input": {
+      "radius": "8px",
+      "borderWidth": "1px",
+      "disabledOpacity": 0.5
+    },
+    "card": {
+      "radius": "12px",
+      "padding": "16px",
+      "shadow": "0 1px 3px rgba(15,23,42,0.10)"
+    },
+    "dialog": {
+      "radius": "16px",
+      "shadow": "0 10px 24px rgba(15,23,42,0.12), 0 2px 6px rgba(15,23,42,0.08)",
+      "maxWidth": "512px"
+    },
+    "badge": {
+      "radius": "9999px",
+      "paddingX": "8px"
+    },
+    "focusRing": {
+      "width": "2px",
+      "offset": "2px"
     }
   }
 } as const
