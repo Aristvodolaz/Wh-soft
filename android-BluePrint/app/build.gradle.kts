@@ -14,9 +14,15 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
+        // Release has no built-in server: the user enters an https base URL at sign-in.
+        buildConfigField("String", "DEFAULT_API_BASE_URL", "\"\"")
     }
 
     buildTypes {
+        debug {
+            // Emulator alias for the host machine's localhost; debug-only.
+            buildConfigField("String", "DEFAULT_API_BASE_URL", "\"http://10.0.2.2:3030/api/v1\"")
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(
@@ -33,6 +39,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

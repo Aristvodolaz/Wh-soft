@@ -12,12 +12,13 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import com.wmsplatform.BuildConfig
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.Locale
 
-/** Emulator alias for the host machine's localhost. The API prefix matches the backend global route. */
-const val DEFAULT_API_BASE_URL = "http://10.0.2.2:3030/api/v1"
+/** Per-build default: emulator alias in debug, empty in release (entered by the user). */
+val DEFAULT_API_BASE_URL: String = BuildConfig.DEFAULT_API_BASE_URL
 
 data class TokenPayload(
     val accessToken: String,
@@ -331,6 +332,9 @@ fun normalizeBaseUrl(raw: String): String {
     val trimmed = raw.trim().trimEnd('/')
     if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) {
         throw ApiException("Адрес API должен начинаться с http:// или https://")
+    }
+    if (!BuildConfig.DEBUG && trimmed.startsWith("http://")) {
+        throw ApiException("В релизной сборке адрес API должен использовать https://")
     }
     return trimmed
 }
