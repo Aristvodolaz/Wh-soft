@@ -66,3 +66,20 @@ data/leads/
 /package.json
 /package-lock.json
 graphify-out/
+
+# Machine-specific local settings (absolute paths, permission allowlists)
+.claude/settings.local.json
+**/.claude/settings.local.json
+
+# Local Android SDK and signing configuration
+local.properties
+**/local.properties
+keystore.properties
+**/keystore.properties
+*.jks
+*.keystore
+
+# Local business, lead and research material. Not product source; do not commit.
+/research/
+/output/
+/docs/BUSINESS_PLAN_CHECKLIST.md
