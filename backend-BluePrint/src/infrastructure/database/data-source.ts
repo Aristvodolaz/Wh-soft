@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import { DataSource } from 'typeorm';
-import { databaseSsl } from './release-policy';
+import { assertLocalDataSourceHost, databaseSsl } from './release-policy';
 import * as dotenv from 'dotenv';
 import * as path from 'path';
 
@@ -10,6 +10,8 @@ dotenv.config({
   path: path.resolve(process.cwd(), envFile),
   override: Boolean(process.env.ENV_FILE),
 });
+
+assertLocalDataSourceHost(process.env.DB_HOST ?? 'localhost', process.env);
 
 /**
  * TypeORM DataSource for CLI operations.

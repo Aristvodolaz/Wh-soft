@@ -23,3 +23,18 @@ export function assertBackupDatabase(name: string | undefined): string {
   }
   return database;
 }
+
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
+
+/**
+ * Migrations, seeds and tests run through the CLI data source. Refuse any non-loopback
+ * host unless the operator opts in with ALLOW_REMOTE_DATABASE=true.
+ */
+export function assertLocalDataSourceHost(host: string, env: { ALLOW_REMOTE_DATABASE?: string }): void {
+  const name = host.trim().toLowerCase();
+  if (LOOPBACK_HOSTS.has(name) || env.ALLOW_REMOTE_DATABASE === 'true') return;
+  throw new Error(
+    `Refusing CLI database host "${host}". Only loopback hosts are allowed by default. ` +
+      'Set ALLOW_REMOTE_DATABASE=true only for a deliberate, approved operation.',
+  );
+}
