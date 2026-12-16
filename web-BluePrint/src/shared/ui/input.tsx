@@ -1,5 +1,5 @@
 import { cn } from '@/shared/lib/cn'
-import { forwardRef, type InputHTMLAttributes } from 'react'
+import { forwardRef, useId, type InputHTMLAttributes } from 'react'
 
 interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   label?: string
@@ -12,6 +12,9 @@ interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
 export const Input = forwardRef<HTMLInputElement, InputProps>(
   ({ className, label, helperText, error, leftIcon, rightIcon, id, ...props }, ref) => {
     const inputId = id || label?.toLowerCase().replace(/\s+/g, '-')
+    const autoId = useId()
+    const baseId = inputId ?? autoId
+    const describedBy = [error && `${baseId}-error`, helperText && !error && `${baseId}-help`].filter(Boolean).join(' ') || undefined
 
     return (
       <div className="flex flex-col gap-1.5">
@@ -33,6 +36,8 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
           <input
             ref={ref}
             id={inputId}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={describedBy}
             className={cn(
               'w-full h-9 rounded-md border bg-white dark:bg-neutral-800 px-3 text-base text-neutral-900 dark:text-neutral-100 placeholder:text-neutral-400 dark:placeholder:text-neutral-500',
               'transition-colors duration-150',
@@ -53,9 +58,9 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
             </div>
           )}
         </div>
-        {error && <p className="text-xs text-danger-600">{error}</p>}
+        {error && <p id={`${baseId}-error`} className="text-xs text-danger-600">{error}</p>}
         {helperText && !error && (
-          <p className="text-xs text-neutral-500">{helperText}</p>
+          <p id={`${baseId}-help`} className="text-xs text-neutral-500">{helperText}</p>
         )}
       </div>
     )
