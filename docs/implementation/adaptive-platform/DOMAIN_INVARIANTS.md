@@ -28,7 +28,7 @@ Scope: `backend-BluePrint/src/modules/orders/**`. Inventory stock rules are owne
 
 1. Lock the order. If the command id already exists for this order, return a no-op (`quantity: 0`). If it exists for another order, reject with 409.
 2. Quantity must be a positive integer. The order must be IN_PICKING.
-3. The scan must match one order line. `picked + quantity <= requested`.
+3. The scan must match one order line. `picked + quantity <= requested`, and `picked + quantity <= allocated_quantity` (a pick cannot exceed the reservation; refused with a domain error, not the DB CHECK).
 4. Stock must match the lot and cell filters and hold at least `quantity`.
 5. Insert one `order_picks` row (id = command id). Increase `picked_quantity` (guarded in SQL to stay <= requested). Line status becomes PICKED when the line is full.
 6. If every line is full, the order moves IN_PICKING to PICKED. Otherwise it stays IN_PICKING.
@@ -38,12 +38,12 @@ Scope: `backend-BluePrint/src/modules/orders/**`. Inventory stock rules are owne
 1. Lock the order. If the command id already exists for this order, return a no-op. If it exists for another order, reject with 409.
 2. The order must be IN_PICKING, PICKED or PACKED. SHIPPED is rejected.
 3. Without `allowPartial`, all lines must be fully picked.
-4. Ship every picked quantity not yet shipped (`order_picks.quantity - shipped_quantity`). If nothing is unshipped, reject.
+4. `quantity` (optional, positive integer) is the units this command ships. Omitted means every picked unit not yet shipped. The amount must not exceed the unshipped picked quantity of the order. Units are allocated to picks in `(created_at, id)` order, so the shipped total is always a prefix of the picks. If nothing is unshipped, reject.
 5. Per lot: `inventory_items.quantity` drops by the shipped amount, and `reserved_quantity` drops by the part held by **this order's** reservations, up to the amount shipped. Shipping must not consume reservations held by other orders; if it would, the command is rejected.
 6. Each consumed reservation row loses that quantity; a row that reaches 0 is marked released.
-7. One `inventory_movements` OUTBOUND row per lot. `order_picks.shipped_quantity` is set to `quantity`.
+7. One `inventory_movements` OUTBOUND row per lot. Each allocated pick gets `shipped_quantity` increased by the units allocated to it (guarded: never above `quantity`).
 8. One `order_shipments` row (id = command id, `partial` = not complete).
-9. The order becomes SHIPPED only when picked quantity equals requested quantity. A partial ship leaves the status unchanged.
+9. The order becomes SHIPPED only when shipped units reach the requested quantity. A partial ship leaves the status unchanged (IN_PICKING or PICKED).
 
 ## Cancel (`applyCancel`)
 
@@ -57,10 +57,14 @@ Scope: `backend-BluePrint/src/modules/orders/**`. Inventory stock rules are owne
 - `0 <= reserved_quantity <= quantity`
 - `order_picks.quantity > 0`
 - `order_picks.shipped_quantity` between 0 and `quantity` (migration 024)
-- `order_items.picked_quantity <= requested_quantity` (enforced in the pick command)
+- `order_items.picked_quantity <= requested_quantity` and `<= allocated_quantity` (enforced in the pick command; DB CHECK on allocated)
+- Per order: `SUM(order_picks.shipped_quantity) = SUM(order_shipments.deducted)` (checked and repaired by migration 025 for legacy data)
 
 ## Known limits
 
 - Quantities are integers. Fractional quantities are a proposal only: see `adr/ADR-001-fractional-quantities.md` (PROPOSED).
 - Idempotency for a repeated command with a different body: the first body wins; the repeat is a no-op and its body is not compared.
-- Pick and ship were not run against a real PostgreSQL database in this change. The `*.pg.spec.ts` files run only with `RUN_STOCK_PG=1`.
+- Reservation reassignment between orders is not implemented (approved decision 1 allows it as a later explicit command). A pick is not bound to a reservation lot: the allocation check is per line, and the ship-time check protects other orders' reservations on the lot.
+- Shipped quantity is derived per line from `order_picks.shipped_quantity`; `order_items` has no shipped column.
+- Legacy shipments (before migration 024) did not release `order_reservations` rows of the shipped orders. Those rows remain unreleased, so `inventory_items.reserved_quantity` may include them. Reconciling them needs a business decision and is not done by migration.
+- The DB-backed tests are in `fulfillment.migrated.pg.spec.ts` (migrated schema, gated by `RUN_STOCK_PG=1` and a `_test` database). `fulfill-stock.pg.spec.ts` uses a temporary schema.

@@ -378,7 +378,7 @@ export class OrdersService {
   async shipOrder(
     tenantId: string,
     orderId: string,
-    input: { commandId: string; allowPartial: boolean; performedBy: string },
+    input: { commandId: string; allowPartial: boolean; performedBy: string; quantity?: number | null },
   ) {
     return this.dataSource.transaction((manager) =>
       applyShip(sqlOf(manager), { ...input, tenantId, orderId }),

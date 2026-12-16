@@ -23,7 +23,7 @@ function fakeDb(seed: { requested: number; reserved: number; stockQty: number; s
     order: { id: ORDER, tenant_id: TENANT, warehouse_id: WH, type: 'OUTBOUND', status: seed.status ?? 'IN_PICKING' },
     products: [{ id: PRODUCT, tenant_id: TENANT, sku: 'SKU-100', barcode: 'EAN-100' }],
     order_items: [
-      { id: LINE, tenant_id: TENANT, order_id: ORDER, product_id: PRODUCT, requested_quantity: seed.requested, picked_quantity: 0, status: 'ALLOCATED' },
+      { id: LINE, tenant_id: TENANT, order_id: ORDER, product_id: PRODUCT, requested_quantity: seed.requested, allocated_quantity: seed.requested, picked_quantity: 0, status: 'ALLOCATED' },
     ] as Row[],
     order_picks: [] as Row[],
     order_shipments: [] as Row[],
@@ -61,7 +61,7 @@ function fakeDb(seed: { requested: number; reserved: number; stockQty: number; s
         .filter((i) => i.order_id === p[0] && (p[2] == null || i.id === p[2]))
         .map((i) => {
           const pr = db.products.find((x) => x.id === i.product_id)!;
-          return { id: i.id, product_id: i.product_id, requested_quantity: i.requested_quantity, picked_quantity: i.picked_quantity, sku: pr.sku, barcode: pr.barcode };
+          return { id: i.id, product_id: i.product_id, requested_quantity: i.requested_quantity, picked_quantity: i.picked_quantity, allocated_quantity: i.allocated_quantity, sku: pr.sku, barcode: pr.barcode };
         });
     }
     if (/SELECT id, cell_id, lot_number, quantity FROM inventory_items/.test(q)) {
@@ -72,7 +72,7 @@ function fakeDb(seed: { requested: number; reserved: number; stockQty: number; s
     }
     if (/^INSERT INTO order_picks/.test(q)) {
       if (db.order_picks.some((r) => r.id === p[0])) throw new Error('duplicate key value violates unique constraint "pk_order_picks"');
-      db.order_picks.push({ id: p[0], tenant_id: p[1], order_id: p[2], order_item_id: p[3], inventory_item_id: p[4], cell_id: p[5], lot_number: p[6], quantity: p[7], barcode: p[8], shipped_quantity: 0 });
+      db.order_picks.push({ id: p[0], tenant_id: p[1], order_id: p[2], order_item_id: p[3], inventory_item_id: p[4], cell_id: p[5], lot_number: p[6], quantity: p[7], barcode: p[8], shipped_quantity: 0, seq: db.order_picks.length });
       return [];
     }
     if (/UPDATE order_items SET picked_quantity = picked_quantity \+ \$1/.test(q)) {
@@ -95,14 +95,12 @@ function fakeDb(seed: { requested: number; reserved: number; stockQty: number; s
         picked: db.order_items.reduce((s, i) => s + i.picked_quantity, 0),
       }];
     }
-    if (/SUM\(quantity - shipped_quantity\) AS deduct/.test(q)) {
-      const byLot = new Map<string, number>();
-      for (const pk of db.order_picks) {
-        if (pk.shipped_quantity < pk.quantity) {
-          byLot.set(pk.inventory_item_id, (byLot.get(pk.inventory_item_id) ?? 0) + pk.quantity - pk.shipped_quantity);
-        }
-      }
-      return [...byLot.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([id, deduct]) => ({ inventory_item_id: id, deduct }));
+    if (/AS picked_units/.test(q)) {
+      const mine = db.order_picks.filter((pk) => pk.order_id === p[0]);
+      return [{ picked_units: mine.reduce((s, pk) => s + pk.quantity, 0), shipped_units: mine.reduce((s, pk) => s + pk.shipped_quantity, 0) }];
+    }
+    if (/SELECT id, inventory_item_id, quantity, shipped_quantity FROM order_picks/.test(q)) {
+      return db.order_picks.filter((pk) => pk.order_id === p[0] && pk.shipped_quantity < pk.quantity).sort((a, b) => (a.seq - b.seq)).map((pk) => ({ id: pk.id, inventory_item_id: pk.inventory_item_id, quantity: pk.quantity, shipped_quantity: pk.shipped_quantity }));
     }
     if (/SELECT id, quantity, reserved_quantity FROM inventory_items/.test(q)) {
       return db.inventory_items.filter((s) => s.id === p[0]).map((s) => ({ id: s.id, quantity: s.quantity, reserved_quantity: s.reserved_quantity }));
@@ -128,9 +126,11 @@ function fakeDb(seed: { requested: number; reserved: number; stockQty: number; s
       db.inventory_movements.push({ type: 'OUTBOUND', quantity: p[1] });
       return [];
     }
-    if (/UPDATE order_picks SET shipped_quantity = quantity/.test(q)) {
-      for (const pk of db.order_picks) if (pk.order_id === p[0] && pk.shipped_quantity < pk.quantity) pk.shipped_quantity = pk.quantity;
-      return [];
+    if (/UPDATE order_picks SET shipped_quantity = shipped_quantity \+ \$1/.test(q)) {
+      const pk = db.order_picks.find((x) => x.id === p[1] && x.shipped_quantity + Number(p[0]) <= x.quantity);
+      if (!pk) return [];
+      pk.shipped_quantity += Number(p[0]);
+      return [{ id: pk.id }];
     }
     if (/^INSERT INTO order_shipments/.test(q)) {
       db.order_shipments.push({ id: p[0], tenant_id: p[1], order_id: p[2], deducted: p[3], partial: p[4] });

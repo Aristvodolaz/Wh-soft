@@ -65,12 +65,12 @@ describePg('postgres pick and ship', () => {
       type varchar NOT NULL, status varchar NOT NULL, shipped_at timestamptz)`);
     await db.query(`CREATE TABLE order_items (
       id uuid PRIMARY KEY, tenant_id uuid NOT NULL, order_id uuid NOT NULL, product_id uuid NOT NULL,
-      requested_quantity int NOT NULL, picked_quantity int NOT NULL DEFAULT 0,
+      requested_quantity int NOT NULL, allocated_quantity int NOT NULL DEFAULT 0, picked_quantity int NOT NULL DEFAULT 0,
       status varchar NOT NULL DEFAULT 'ALLOCATED')`);
     await db.query(`CREATE TABLE order_picks (
       id uuid PRIMARY KEY, tenant_id uuid NOT NULL, order_id uuid NOT NULL, order_item_id uuid NOT NULL,
       inventory_item_id uuid NOT NULL, cell_id uuid, lot_number varchar, quantity int NOT NULL, barcode varchar NOT NULL,
-      shipped_quantity int NOT NULL DEFAULT 0)`);
+      shipped_quantity int NOT NULL DEFAULT 0, created_at timestamptz NOT NULL DEFAULT clock_timestamp())`);
     await db.query(`CREATE TABLE order_reservations (
       id uuid PRIMARY KEY, tenant_id uuid NOT NULL, order_id uuid NOT NULL, order_item_id uuid NOT NULL,
       inventory_item_id uuid NOT NULL, quantity int NOT NULL, released boolean NOT NULL DEFAULT false)`);
@@ -99,8 +99,8 @@ describePg('postgres pick and ship', () => {
       [ORDER, TENANT, WAREHOUSE],
     );
     await db.query(
-      `INSERT INTO order_items (id, tenant_id, order_id, product_id, requested_quantity, picked_quantity)
-       VALUES ($1,$2,$3,$4,5,0)`,
+      `INSERT INTO order_items (id, tenant_id, order_id, product_id, requested_quantity, allocated_quantity, picked_quantity)
+       VALUES ($1,$2,$3,$4,5,5,0)`,
       [LINE, TENANT, ORDER, PRODUCT],
     );
   }, 15000);

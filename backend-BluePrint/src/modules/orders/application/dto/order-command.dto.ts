@@ -1,0 +1,88 @@
+import { Type } from 'class-transformer';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, Min } from 'class-validator';
+
+export class PickLineDto {
+  @Type(() => Object)
+  @ApiProperty({ description: 'Idempotency key for this pick.' })
+  @Type(() => Object)
+  @IsString()
+  @IsNotEmpty()
+  commandId: string;
+
+  @ApiProperty({ description: 'SKU or barcode scanned from the order line.' })
+  @IsString()
+  @IsNotEmpty()
+  barcode: string;
+
+  @ApiProperty({ minimum: 1 })
+  @IsInt()
+  @Min(1)
+  quantity: number;
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  orderItemId?: string;
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  inventoryItemId?: string;
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  cellId?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  lotNumber?: string;
+}
+
+export class ReceiveLineDto {
+  @Type(() => Object)
+  @ApiProperty({ description: 'Idempotency key for this receipt.' })
+  @Type(() => Object)
+  @IsString()
+  @IsNotEmpty()
+  commandId: string;
+
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  warehouseId: string;
+
+  @ApiProperty()
+  @IsInt()
+  actualQuantity: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  lotNumber?: string;
+
+  @ApiPropertyOptional({ description: 'ISO date (YYYY-MM-DD).' })
+  @IsOptional()
+  @IsString()
+  expiryDate?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  serialNumber?: string;
+}
+
+export class PlaceReceiptDto {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  warehouseId: string;
+
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  inventoryItemId: string;
+
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  cellId: string;
+}
