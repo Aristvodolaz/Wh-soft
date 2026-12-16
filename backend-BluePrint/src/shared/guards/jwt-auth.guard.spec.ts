@@ -38,8 +38,8 @@ describe('JwtAuthGuard (deny by default)', () => {
   let app: INestApplication;
 
   beforeAll(async () => {
-    // Registered globally here so the test proves the guard denies unannotated routes.
-    // app.module.ts does not register JwtAuthGuard today; see SECURITY_PLAN.md.
+    // Registered globally here so this test proves the guard's behaviour in isolation.
+    // AppModule registration is checked in app-guards.spec.ts.
     const moduleRef = await Test.createTestingModule({
       controllers: [ProbeController],
       providers: [{ provide: APP_GUARD, useClass: JwtAuthGuard }],

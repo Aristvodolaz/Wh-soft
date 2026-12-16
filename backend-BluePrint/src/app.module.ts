@@ -7,6 +7,7 @@ import { CorrelationIdMiddleware } from './shared/middleware/correlation-id.midd
 import type Redis from 'ioredis';
 import { REDIS_CLIENT } from './infrastructure/redis/redis.constants';
 import { ThrottlerRedisStorage } from './infrastructure/redis/throttler-redis.storage';
+import { JwtAuthGuard } from './shared/guards/jwt-auth.guard';
 
 import appConfig from './config/app.config';
 import databaseConfig from './config/database.config';
@@ -92,6 +93,11 @@ import { HealthModule } from './health/health.module';
     {
       provide: APP_GUARD,
       useClass: ThrottlerGuard,
+    },
+    // Deny by default: every route needs a valid access token unless marked @Public()
+    {
+      provide: APP_GUARD,
+      useClass: JwtAuthGuard,
     },
   ],
 })

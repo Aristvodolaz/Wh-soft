@@ -18,10 +18,10 @@ import { RefreshTokenDto } from '../../application/dto/refresh-token.dto';
 import { TokenResponseDto } from '../../application/dto/token-response.dto';
 import { JwtRefreshPayload } from '../../application/strategies/jwt-refresh.strategy';
 import { User } from '../../domain/entities/user.entity';
+import { CredentialsAuthGuard } from '../guards/credentials-auth.guard';
 
 @ApiTags('auth')
 @Controller('auth')
-@Public() // All auth endpoints are public — no JWT required to reach them
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
@@ -30,8 +30,9 @@ export class AuthController {
    * Email + password login. Returns access + refresh token pair.
    */
   @Post('login')
+  @Public() // Issues tokens, so it cannot require one
   @HttpCode(HttpStatus.OK)
-  @UseGuards(AuthGuard('local'))
+  @UseGuards(CredentialsAuthGuard('local'))
   @Throttle({ default: { ttl: 60_000, limit: 10 } }) // Stricter rate limit on login
   @ApiOperation({ summary: 'Вход через email и пароль' })
   @ApiBody({ type: LoginDto })
@@ -47,6 +48,7 @@ export class AuthController {
    * The old refresh token is immediately invalidated (token rotation).
    */
   @Post('refresh')
+  @Public() // Authenticated by the refresh token below, not by an access token
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthGuard('jwt-refresh'))
   @ApiBearerAuth('refresh-token')
@@ -63,8 +65,9 @@ export class AuthController {
    * Numeric PIN authentication for WORKER role on mobile scanners.
    */
   @Post('mobile-pin')
+  @Public()
   @HttpCode(HttpStatus.OK)
-  @UseGuards(AuthGuard('mobile-pin'))
+  @UseGuards(CredentialsAuthGuard('mobile-pin'))
   @Throttle({ default: { ttl: 60_000, limit: 10 } }) // Stricter rate limit
   @ApiOperation({ summary: 'Вход по мобильному PIN-коду (только для роли WORKER)' })
   @ApiBody({ type: MobilePinLoginDto })
@@ -77,7 +80,7 @@ export class AuthController {
   /** Revoke the session in the access token. Other devices stay signed in. */
   @Post('logout')
   @HttpCode(HttpStatus.OK)
-  @UseGuards(AuthGuard('jwt'))
+  @UseGuards(AuthGuard('jwt')) // Not @Public: revoking a session needs the access token
   @ApiBearerAuth('JWT')
   @ApiOperation({ summary: 'Завершить текущую сессию' })
   async logout(@CurrentUser() user: JwtPayload): Promise<{ revoked: true }> {
