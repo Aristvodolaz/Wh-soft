@@ -112,4 +112,33 @@ describe('buildCapabilityView (pure)', () => {
     expect(view.operationalProfile).toBe(OperationalProfile.WMS);
     expect(view.capabilities).toContain(Capability.WAREHOUSE_LAYOUT);
   });
+
+  describe('onboardMicro', () => {
+    it('sets MICRO, starts a three-calendar-month trial and provisions storage', async () => {
+      const profile = row({ operationalProfile: 'WMS' }) as Row & Record<string, unknown>;
+      const repo = { findOne: jest.fn().mockResolvedValue(profile), save: jest.fn().mockResolvedValue(profile) };
+      const ensure = jest.fn().mockResolvedValue({ warehouseId: 'w', zoneId: 'z', cellId: 'c' });
+      const service = new OrganizationService(repo as never, () => new Date('2026-12-16T10:00:00Z'), {
+        ensureForTenant: ensure,
+      } as unknown as DefaultStorageService);
+      await service.onboardMicro('t1');
+      expect(profile).toMatchObject({ operationalProfile: 'MICRO', subscriptionStatus: 'TRIAL' });
+      expect((profile.trialEndsAt as Date).toISOString()).toBe('2027-03-16T10:00:00.000Z');
+      expect(ensure).toHaveBeenCalledWith('t1');
+    });
+
+    it('never restarts an existing trial', async () => {
+      const started = new Date('2026-10-01T00:00:00Z');
+      const profile = row({ subscriptionStatus: 'TRIAL', trialEndsAt: new Date('2027-01-01T00:00:00Z') }) as Row &
+        Record<string, unknown>;
+      profile.trialStartedAt = started;
+      const repo = { findOne: jest.fn().mockResolvedValue(profile), save: jest.fn() };
+      const service = new OrganizationService(repo as never, () => NOW, {
+        ensureForTenant: jest.fn().mockResolvedValue({}),
+      } as unknown as DefaultStorageService);
+      await service.onboardMicro('t1');
+      expect(profile.trialStartedAt).toBe(started);
+      expect((profile.trialEndsAt as Date).toISOString()).toBe('2027-01-01T00:00:00.000Z');
+    });
+  });
 });

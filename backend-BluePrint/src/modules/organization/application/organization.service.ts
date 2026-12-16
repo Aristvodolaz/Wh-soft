@@ -7,6 +7,8 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Capability, OperationalProfile } from '../domain/capability.model';
+import { SubscriptionStatus } from '../domain/subscription-state';
+import { trialWindow } from '../domain/trial-calendar';
 import { buildCapabilityView, CapabilityView } from '../domain/capability-view';
 import { OrganizationProfile } from '../domain/organization-profile.entity';
 import { DefaultStorage, DefaultStorageService } from './default-storage.service';
@@ -40,6 +42,24 @@ export class OrganizationService {
   async provisionDefaultStorage(tenantId: string): Promise<DefaultStorage | null> {
     const profile = await this.load(tenantId);
     if (profile.operationalProfile !== OperationalProfile.MICRO) return null;
+    return this.defaultStorage.ensureForTenant(tenantId);
+  }
+
+  /**
+   * Internal onboarding for a new MICRO organisation (no HTTP route; the creation flow calls it).
+   * Sets the profile, starts the three-calendar-month trial once, and provisions default storage.
+   * Safe to repeat: an existing trial is never restarted.
+   */
+  async onboardMicro(tenantId: string, timeZone = 'UTC'): Promise<DefaultStorage> {
+    const profile = await this.load(tenantId);
+    profile.operationalProfile = OperationalProfile.MICRO;
+    if (!profile.trialStartedAt) {
+      const window = trialWindow(this.now(), timeZone);
+      profile.subscriptionStatus = SubscriptionStatus.TRIAL;
+      profile.trialStartedAt = window.trialStartedAt;
+      profile.trialEndsAt = window.trialEndsAt;
+    }
+    await this.profiles.save(profile);
     return this.defaultStorage.ensureForTenant(tenantId);
   }
 
