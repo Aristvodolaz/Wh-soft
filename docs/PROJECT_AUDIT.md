@@ -62,97 +62,89 @@ P0 — блокирует безопасный учёт или контроль 
 
 ### A02 · P0 · Проверка прав исполнителя различается между HTTP и sync
 
-[TasksService](../backend-BluePrint/src/modules/tasks/application/services/tasks.service.ts) в `startTask` игнорирует `_userId`; `completeTask`/`failTask` не проверяют assignee. [HTTP-контроллер](../backend-BluePrint/src/modules/tasks/interface/controllers/tasks.controller.ts) допускает WORKER и передаёт вызов напрямую. Между тем [SyncService.ownTask](../backend-BluePrint/src/modules/sync/application/services/sync.service.ts) проверяет исполнителя. Работник, знающий ID задачи коллеги того же tenant, проходит HTTP-проверку роли.
+BP-04 свёл проверку в `decideTaskAccess`. HTTP и sync передают одного актёра. WORKER не стартует, не завершает и не проваливает чужое назначение; менеджер может сделать это в своём tenant. Отказ не пишет задачу.
 
-**Задача:** BP-04. Авторизация должна жить в общем application-слое и одинаково работать для обоих каналов.
+**Задача:** закрыта в BP-04. Составные ключи связанных ID закрыты в BP-05.
 
 ### A03 · P0 · Tenant-фильтрация корня не обеспечивает целостность связанных ID
 
-[InventoryService.move](../backend-BluePrint/src/modules/inventory/application/services/inventory.service.ts) блокирует и проверяет исходный остаток, но не загружает целевую ячейку с проверкой tenant/warehouse/активности. Обновление `Cell` выполняется по одному `id`. [OrdersService](../backend-BluePrint/src/modules/orders/application/services/orders.service.ts) принимает warehouse/product ID без соответствующей tenant-проверки; [TasksService.createTask](../backend-BluePrint/src/modules/tasks/application/services/tasks.service.ts) напрямую сохраняет связанные ID и `assignedTo`. В [миграции остатков](../backend-BluePrint/src/infrastructure/database/migrations/1710000000007-CreateInventoryItems.ts) внешние ключи одноуровневые по UUID, а не составные по tenant.
+BP-05 проверяет warehouse, zone, cell, product, order, inventory item и assignee до записи. Чужой tenant, чужой склад и неактивный ресурс отклоняются. Обновление ячейки идёт по `id`, `tenant_id` и `warehouse_id`. Составные внешние ключи `(tenant_id, id)` описаны в миграции `1710000000015`; при уже существующих расхождениях миграция останавливается и ничего не удаляет. Это фильтры приложения и ограничения БД, не RLS.
 
-**Задача:** BP-05. Нельзя заявлять «полную изоляцию на уровне БД» на основании одного поля `tenant_id`.
+**Задача:** закрыта в BP-05 unit-тестами. Миграция на PostgreSQL в этой среде не запускалась: Docker недоступен. Партии и гонки перемещений остаются в A04 / BP-06.
 
 ### A04 · P0 · Перемещения могут смешивать партии и терять конкурентные изменения
 
-В [InventoryService.move](../backend-BluePrint/src/modules/inventory/application/services/inventory.service.ts) целевой остаток выбирается по product/cell/warehouse/tenant, без lot/serial/expiry. Он не блокируется перед read-modify-write; уникального ключа складской идентичности в миграции нет. Два источника могут создать два назначения или перезаписать прирост существующего назначения. Освобождение ячейки основывается только на одной исходной строке, хотя в ней могут оставаться другие товары.
+BP-06 проверен на PostgreSQL `wms_test` (порт 5433): параллельные переводы не теряют количество, последнее списание не уходит ниже нуля, разные лоты не сливаются, серийный номер не дублируется, ошибка откатывается.
 
-**Задача:** BP-06. Нужны PostgreSQL concurrency-тесты; mocks этого не доказывают.
+**Задача:** закрыта в BP-06.
 
 ### A05 · P0 · Инвентаризация показывает успех без изменения количества
 
-[Экран audit](../web-BluePrint/src/app/(dashboard)/inventory/audit/page.tsx) отправляет `Math.abs(delta)` с одинаковыми from/to и типом ADJUSTMENT. [Сервис move](../backend-BluePrint/src/modules/inventory/application/services/inventory.service.ts) всегда сначала вычитает, затем прибавляет на назначение, не различая экономический смысл типов. Для корректировки 10 → 8 итог остаётся 10; знак положительной корректировки также потерян. При достаточном доступном остатке операция может вернуть успех.
+Команда `POST /inventory/adjust` отдельно от move. На PostgreSQL `wms_test` (порт 5433) 10→8 и 10→12 дают 8 и 12, повтор не пишет вторую проводку, чужая версия конфликтует, количество ниже резерва отклоняется. Экран audit вызывает adjust. Тест страницы показывает текст конфликта на строке и не считает строку успешной. Живой браузер не запускался.
 
-**Задача:** BP-07. Корректировка должна быть самостоятельной командой с причиной и проверкой версии остатка.
+**Задача:** закрыта в BP-07.
 
 ### A06 · P1 · Журнал движений и вложенные данные не согласованы с API
 
-[inventory-api.ts](../web-BluePrint/src/features/inventory/api/inventory-api.ts) запрашивает `GET /inventory/movements`, которого нет в [контроллере](../backend-BluePrint/src/modules/inventory/interface/controllers/inventory.controller.ts). UI использует `item.product`, но response-mappers остатков и строк заказа возвращают ID и скалярные поля без вложенного product. [Picking](../web-BluePrint/src/app/(dashboard)/orders/[id]/picking/page.tsx) ищет штрихкод через `item.product?.sku`.
+Списки заказов, задач, товаров, остатков, пользователей и складов отдают один envelope `{ items, nextCursor }`. Поиск и курсор `(createdAt, id)` не повторяют строку с тем же временем на следующей странице; это unit-тест, не прогон SQL на PostgreSQL. Контракт отклоняет страницу без `nextCursor` и товар без `sku`. Каждый вызов feature API веб-клиента совпадает с маршрутом контроллера.
 
-**Задача:** BP-08. Зафиксировать DTO, реализовать журнал, проверить UI на настоящем API.
+**Задача:** закрыта в BP-08. SQL журнала на PostgreSQL не запускался.
 
 ### A07 · P0 · Заказ меняет статус без полного складского проведения
 
-[OrdersService](../backend-BluePrint/src/modules/orders/application/services/orders.service.ts) сохраняет заказ и строки последовательно вне общей транзакции. `transitionStatus` изменяет статус и даты, но не резервирует и не списывает товар. [Приёмка](../web-BluePrint/src/app/(dashboard)/receiving/page.tsx) заканчивается confirm; [сборка](../web-BluePrint/src/app/(dashboard)/orders/[id]/picking/page.tsx) хранит отметки в React Set и отправляет общий mark-picked. Серверный `pickedQuantity` таким способом не проводится.
+Отбор 3 из 5 сохраняется в `order_picks` и читается новым подключением. Чужой штрихкод отбор не создаёт. Неполный заказ без разрешённой частичной отгрузки не становится `SHIPPED` и не меняет остаток. Разрешённая частичная отгрузка списывает 3, освобождает резерв и пишет одно движение `OUTBOUND` на 3; повтор списывает 0. Строка, остаток и журнал сходятся. Это проверено на PostgreSQL `wms_test`, схема `bp11`. Экран сборки показывает серверный `pickedQuantity`. Живой браузер не открывался.
 
-**Задачи:** BP-09–BP-11. Разделить документ заказа и факт движения; связать их атомарными командами.
+**Задача:** BP-11 закрыт по отбору и отгрузке. Следующая открытая задача — BP-12.
 
 ### A08 · P0 · Claim и auto-assign не защищены от гонки
 
-[TasksService](../backend-BluePrint/src/modules/tasks/application/services/tasks.service.ts) читает PENDING, затем сохраняет ASSIGNED отдельным действием. Одну задачу могут одновременно получить несколько работников. Аналогичные read-check-save переходы требуют контроля версии; завершение складской задачи само по себе не проводит остатки.
+Claim — условный `UPDATE` только из `PENDING` без исполнителя. 20 одновременных claim оставляют одного исполнителя. Завершение TRANSFER вызывает перемещение остатка в той же транзакции, что статус и строка события. Слишком большое количество откатывается: статус остаётся `IN_PROGRESS`, остаток не меняется. Повтор complete не пишет второе движение. Проведённую задачу нельзя отменить без компенсационной команды. Это проверено на PostgreSQL `wms_test`, схема `bp12`.
 
-**Задача:** BP-12. Назначение — через условный UPDATE либо блокировку в транзакции; побочные эффекты — ровно один раз.
+**Задача:** BP-12 закрыт по claim и complete. Следующая открытая задача — BP-13.
 
 ### A09 · P0 · Sync ledger не атомарен с бизнес-операцией
 
-[SyncService.processOne](../backend-BluePrint/src/modules/sync/application/services/sync.service.ts) отдельно записывает PROCESSING, вызывает `execute`, затем `finish`. Если move уже закоммичен, а finish падает, обработчик удаляет ledger-запись и предлагает RETRY: повтор может списать товар ещё раз. При остановке процесса между claim и finish операция остаётся IN_FLIGHT без механизма восстановления. Backdate выполняется также отдельно от перехода задачи.
-
-**Задача:** BP-13. Это вывод из последовательности транзакций; runtime crash-injection не выполнялся. Наличие unique opId и unit-тестов недостаточно для гарантии exactly-once эффекта.
+Закрыто для доказанного контура в BP-13. [claimAndApply](../backend-BluePrint/src/modules/sync/application/services/sync-ledger.ts) пишет ключ, эффект и результат в транзакции вызывающего. Сбой до эффекта и сбой после вставки движения откатывают оба. Повтор после commit не пишет второе движение. Ключ после commit не удаляется. Просроченный `PROCESSING` забирается следующим claim; живой lease остаётся `IN_FLIGHT` до истечения. Тот же opId с другим телом — `CONFLICT`. Бизнес-ошибка хранится как `REJECTED`, временная ошибка откатывает ключ. Хранение завершённых строк — 90 дней; `PROCESSING` очистка не удаляет. `RUN_STOCK_PG=1 npx jest --runInBand --testPathPattern sync-ledger.pg.spec` на `127.0.0.1:5433/wms_test`, схема `bp13`: 7 passed. Миграция `1710000000019` не применялась к базе разработчика. Прогон не шёл через HTTP Nest и не вызывал `applyStockMove`.
 
 ### A10 · P1 · Offline-движок пока не даёт готового offline-сценария
 
-Импортов `SyncEngine` в рабочие страницы нет. [SyncEngine](../web-BluePrint/src/shared/lib/offline/sync-engine.ts) выбирает готовые к отправке записи после фильтра `nextAttemptAt`, поэтому более поздняя операция может обогнать отложенную предыдущую. Cursor общий, а pull может меняться по warehouse. Сервер возвращает только задачи текущего assignee, поэтому переназначенная задача не попадает в delta прежнего работника. [IndexedDbStore](../web-BluePrint/src/shared/lib/offline/indexeddb-store.ts) по умолчанию использует общий `wms-terminal`; tenant/user-изоляцию нужно задать при интеграции.
-
-**Задача:** BP-14. Нужны transport, очередь конфликтов, изоляция сессий, snapshot/tombstone и браузерные тесты IndexedDB.
+Закрыто для jsdom и fake-indexeddb в BP-14. [offlineDbName](../web-BluePrint/src/shared/lib/offline/offline-session.ts) отделяет базу и курсор по tenant, user и warehouse. Logout останавливает синхронизацию и оставляет неотправленную очередь этому пользователю. Поздняя операция не обгоняет более раннюю, которая ещё ждёт. Вкладки делят одну последовательность; устройства — нет. Снимок удаляет задачу, которую сервер больше не отдаёт этому работнику. Курсор пишется после последней страницы. `npx jest --runInBand --testPathPatterns "offline|sync-queue-panel"`: 29 passed. `sync-pull.spec`: 2 passed; SQL с `LIMIT` на PostgreSQL не выполнялся. Живой браузер и путь без сети в нём не проверялись.
 
 ### A11 · P1 · Клиент real-time несовместим с сервером
 
-[use-websocket.ts](../web-BluePrint/src/shared/hooks/use-websocket.ts) создаёт браузерный `new WebSocket('/ws?...')`; [gateway](../backend-BluePrint/src/infrastructure/websocket/websocket.gateway.ts) работает через Socket.IO namespace `/ws`. Это разные протоколы. Названия order-событий также расходятся. Gateway и [EventBus](../backend-BluePrint/src/infrastructure/event-bus/event-bus.service.ts) живут внутри процесса, а Kubernetes задаёт две реплики.
-
-**Задача:** BP-15. Согласовать протокол, события, lifecycle токенов и межрепличную доставку.
+Закрыто для модульных тестов в BP-15. Клиент подключается через Socket.IO `auth.token` и не переподключается после logout. [event-outbox](../backend-BluePrint/src/infrastructure/event-bus/event-outbox.ts) пишет событие в журнал вызывающей транзакции: откат не оставляет строку, другая реплика читает зафиксированную строку и отдаёт её только своему tenant. Повтор курсора и повтор того же id не доставляют событие второй раз. `event-outbox.spec`: 3 passed. `realtime-session.test`: 2 passed. `socket-token.spec`: 1 passed. Живой браузер, два процесса и PostgreSQL не запускались. Миграция `1710000000020` не применялась к базе разработчика.
 
 ### A12 · P0 · Refresh-клиент может ожидать самого себя; серверу нужна полноценная модель сессий
 
-[interceptors.ts](../web-BluePrint/src/shared/api/interceptors.ts) отправляет refresh тем же клиентом. Его ответ 401 при `isRefreshing=true` ставится в очередь ожидания refresh, который ждёт завершения этого запроса. Очередь имеет только resolve-ветку, отказ не завершает подписчиков. Обновление storage не синхронизирует Zustand-токен.
+BP-03 вынес refresh на отдельный HTTP-клиент: login, refresh и logout не входят в повторную обработку 401, очередь ожидания завершается и при ошибке. Сессия хранится в `user_sessions`: уникальный `jti` на каждый refresh, SHA-256 всего токена, атомарная ротация. Несколько устройств — несколько сессий. Повтор старого токена после окна гонки отзывает только эту сессию. `JwtStrategy` на каждом запросе проверяет пользователя, tenant и отзыв сессии и подставляет текущую роль из БД.
 
-[AuthService](../backend-BluePrint/src/modules/auth/application/services/auth.service.ts) хранит один bcrypt-хеш полного refresh JWT на пользователя, не использует уникальный session/jti и не делает атомарную ротацию. Для длинного токена требуется digest без ограничения bcrypt на первые 72 байта. [JwtStrategy](../backend-BluePrint/src/modules/auth/application/strategies/jwt.strategy.ts) возвращает payload без проверки актуального статуса пользователя. В клиентских auth/storage/interceptor остались диагностические логи токенов и содержимого ответов.
-
-**Задача:** BP-03. Деактивацию, logout/revoke, параллельный refresh и повторное использование покрыть негативными тестами.
+**Задача:** закрыта в BP-03 unit-тестами. Сквозной e2e на PostgreSQL в этой среде не запускался.
 
 ### A13 · P1 · Сотрудники и интеграции не являются полноценными серверными функциями
 
-[EmployeesModule](../backend-BluePrint/src/modules/employees/employees.module.ts) пуст. [EmployeeStore](../web-BluePrint/src/features/employees/store/employee-store.ts) сохраняет профили в локальный Zustand persist под общим `wms-employees`; серверный users API предоставляет список. Локальное создание карточки не создаёт авторизуемого пользователя. [Экран integrations](../web-BluePrint/src/app/(dashboard)/integrations/page.tsx) имитирует проверку `setTimeout` и сообщает успех.
+[EmployeesModule](../backend-BluePrint/src/modules/employees/employees.module.ts) создаёт учётную запись, отдельно меняет роль и профиль, деактивирует и отзывает сессии, назначает склад и смену. Это доказано на `127.0.0.1:5433/wms_test`, схема `bp16`: `employee-admin.pg.spec` 2 passed. Локальный [EmployeeStore](../web-BluePrint/src/features/employees/store/employee-store.ts) не подменяет роль в таблице: строка показывает роль из `/users`. Создание, правка и деактивация идут на `/employees`. `npx jest --runInBand --testPathPatterns employees/__tests__/page.test`: 15 passed. `npx tsc --noEmit --incremental false` в web: exit 0. [Экран integrations](../web-BluePrint/src/app/(dashboard)/integrations/page.tsx) имитирует проверку `setTimeout` и сообщает успех. Живой браузер для входа нового сотрудника не открывался. Миграция `1710000000021` не применялась к базе разработчика.
 
-**Задачи:** BP-16, BP-20. До появления backend-коннекторов UI должен ясно обозначать демонстрационный режим.
+**Задачи:** BP-20 для интеграций. Экран сотрудников закрыт тестом, не живым браузером.
 
 ### A14 · P1 · Конфигурация эксплуатации расходится с bootstrap
 
-В [.env.example](../backend-BluePrint/.env.example) CORS перечисляет 3000/3001, тогда как web работает на 3040. [main.ts](../backend-BluePrint/src/main.ts) включает URI versioning, а [Dockerfile](../backend-BluePrint/Dockerfile) и [deployment](../backend-BluePrint/k8s/deployment.yaml) проверяют `/api/health`. HealthController не version-neutral: ожидаемый маршрут — `/api/v1/health`. E2E bootstrap не воспроизводит весь production bootstrap. `APP_ENV` управляет приложением, Dockerfile задаёт только `NODE_ENV`.
+BP-02 согласовал CORS (`http://localhost:3040`), нейтральные `/api/health` и `/api/metrics` (Docker HEALTHCHECK, пробы Kubernetes и Prometheus path) и общий `configureApp`. [TransformInterceptor](../backend-BluePrint/src/shared/interceptors/transform.interceptor.ts) не оборачивает эти два пути. `APP_ENV=production` задаётся в образе вместе с `NODE_ENV`. Демонстрационный seed запрещён, если `APP_ENV` или `NODE_ENV` равен production. Отдельная БД описана в `docker-compose.test.yml`; имя обязано заканчиваться на `_test`.
 
-[MetricsController](../backend-BluePrint/src/infrastructure/metrics/metrics.controller.ts) возвращает текст Prometheus, но глобальный [TransformInterceptor](../backend-BluePrint/src/shared/interceptors/transform.interceptor.ts) оборачивает любой результат в JSON. В Kubernetes scrape-path тоже без `/v1`. `.dockerignore` отсутствует при `COPY . .`. Миграции автоматически не запускаются; npm migration CLI требует dev-зависимости, отсутствующие в runner. TLS БД использует `rejectUnauthorized: false`.
+Контейнер, `pg_restore`, секреты, алерты и две реплики BP-17 пропущены: Docker недоступен.
 
-**Задачи:** BP-02, BP-17. Проверить реальные HTTP-ответы контейнера, а не только YAML.
+**Задача:** BP-17. Проверить реальные HTTP-ответы контейнера, а не только YAML.
 
 ### A15 · P2 · Аналитика и оптимизация требуют продуктовой валидации
 
-[AnalyticsService](../backend-BluePrint/src/modules/analytics/application/services/analytics.service.ts) считает low/out-of-stock по строкам остатков, а не агрегированным SKU; один SKU в нескольких ячейках может исказить метрику. День определяется CURRENT_DATE БД, хотя у склада есть timezone. [WorkforceService](../backend-BluePrint/src/modules/optimization/application/services/workforce.service.ts) берёт всех WORKER tenant без фактических назначений на склады/смены. [SlottingService.apply](../backend-BluePrint/src/modules/optimization/application/services/slotting.service.ts) создаёт задания без идентификатора применённого плана и защиты от повторного применения; требования к зависимым перемещениям описаны текстом, не исполняемым графом.
+[AnalyticsService](../backend-BluePrint/src/modules/analytics/application/services/analytics.service.ts) суммирует количество SKU по ячейкам. Нулевой SKU не считается low stock: фильтр `qty <> 0`. На `127.0.0.1:5433/wms_test`, схема `bp18`, `sku-summary.pg.spec` дал 2 SKU, 5 единиц, 1 low stock и 1 out of stock. День отчёта в timezone склада по-прежнему доказан только `kpi-stock.spec`, не этим SQL. Пользователь склада формулу не подтверждал. [Slotting apply](../backend-BluePrint/src/modules/optimization/application/services/slotting-command.ts) отличает dry-run, повтор, устаревший план и цикл; `slotting-command.spec` passed. Backtest на двух точках даёт MAE 2.5. Экран `/analytics/recommendations` показывает эту ошибку и текст `measured error only; no savings claimed`; `plan-review.test` passed. `confirmPlan` отличает preview, подтверждение, повтор и устаревший id. `runBounded` и `planSlotting` останавливаются по размеру, шагам CPU или времени и не возвращают экономию пробега. Живой браузер не открывался. Таблица `slotting_applications` на PostgreSQL не создавалась. [WorkforceService](../backend-BluePrint/src/modules/optimization/application/services/workforce.service.ts) выбирает сотрудников склада внутри смены; этот SQL на PostgreSQL не выполнялся.
 
-**Задача:** BP-18. Алгоритмические unit-тесты проходят, но это не доказательство экономического эффекта на реальном складе.
+**Задача:** BP-18. Экономический эффект на реальном складе не измерялся.
 
 ### A16 · P1/P2 · Лендинги, документация и лицензирование расходятся
 
-[Next.js subscribe](../landing-BluePrint/app/api/subscribe/route.ts) хранит персональные данные в локальном JSON, без распределённой записи, schema-валидации всех полей и ограничения частоты POST; CSV строится прямой интерполяцией значений без полноценного escaping и защиты от формул. Локальный альтернативный `landing/server.js` отправляет заявки в Telegram при заданных переменных, но считает ответ успешным даже при HTTP-ошибке Telegram; при отказе записи в файл это может скрыть потерю заявки. Этот `landing/` не отслеживался Git на момент аудита.
+Канонический приём заявок — [landing-BluePrint](../landing-BluePrint/lib/leads.ts). `lead-intake.test`: 4 passed. Плохой email — 400. Два одновременных поста одного email оставляют одну строку. Лимит — 5 постов с одного адреса за 60 секунд. Сбой `write` даёт 500 `Lead was not saved` и не сохраняет строку. Маршрут пишет в `data/leads`, по одному файлу на адрес, с исключительным созданием. Два пересекающихся поста одного адреса оставляют один файл; `lead-intake.test`: 7 passed. `retainLeads` удаляет заявку старше 90 суток. `npx tsc --noEmit` в `landing-BluePrint`: exit 0. Шрифты — локальные пакеты `@fontsource`. Фиктивный успех теста интеграции снят; частные webhook-адреса отклоняет `webhook-guard.test` (1 passed). Sandbox маркетплейса не подключался: нет учётных данных.
 
-В старом README заявлялись готовый Android и корневая MIT-лицензия. Android содержит только три документа, корневого LICENSE нет, backend имеет `UNLICENSED`, у web отдельный LICENSE. Исторический tracker отмечает `.dockerignore` выполненным, хотя файла нет.
+В старом README заявлялись готовый Android и корневая MIT-лицензия. Android содержит только три документа, корневого LICENSE нет, backend имеет `UNLICENSED`, у web отдельный LICENSE. Файл `backend-BluePrint/.dockerignore` есть. Образ, `pg_restore`, секреты, алерты и две реплики не проверялись: Docker недоступен.
 
 **Задачи:** BP-19–BP-21. Новый README исправляет описание текущего состояния, но не реализует недостающие функции.
 

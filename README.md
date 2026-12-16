@@ -133,7 +133,18 @@ npm run db:seed
 npm run start:dev
 ```
 
-`db:seed` создаёт демонстрационные организации и пользователей с известными паролями. Используйте его только в локальной или специально выделенной demo-БД.
+`npm run db:seed` создаёт администратора и демонстрационную организацию. В `APP_ENV=production` или `NODE_ENV=production` демонстрационные данные не создаются: для первого администратора используйте `npm run db:bootstrap`.
+
+Отдельная тестовая база не совпадает с рабочей:
+
+```bash
+docker compose -f docker-compose.test.yml up -d
+copy .env.test.example .env.test
+npm run migration:run:test
+npm run test:e2e
+```
+
+В PowerShell `copy` заменяет `cp`. `DB_NAME` в `.env.test` обязан заканчиваться на `_test`.
 
 ### 3. Запустить веб-панель
 
@@ -150,13 +161,15 @@ npm run dev
 
 ```dotenv
 NEXT_PUBLIC_API_URL=http://localhost:3030/api/v1
+NEXT_PUBLIC_WS_URL=http://localhost:3030
 ```
 
 | Адрес | Назначение |
 | :--- | :--- |
 | [localhost:3040](http://localhost:3040) | Веб-панель |
 | [localhost:3030/docs](http://localhost:3030/docs) | Swagger; доступен вне `APP_ENV=production` |
-| [localhost:3030/api/v1/health](http://localhost:3030/api/v1/health) | Проверка API, PostgreSQL и Redis |
+| [localhost:3030/api/health](http://localhost:3030/api/health) | Проверка API, PostgreSQL и Redis. Путь без версии, его же используют Docker и Kubernetes |
+| [localhost:3030/api/metrics](http://localhost:3030/api/metrics) | Метрики Prometheus, без JSON-обёртки |
 
 После seed можно войти в организацию `blueprint-log`:
 
@@ -180,9 +193,11 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Адрес — [localhost:3000](http://localhost:3000). Замените `ADMIN_TOKEN` в `.env.local`: он защищает просмотр заявок через `GET /api/subscribe`. POST сохраняет заявки в `data/emails.json`; комментарии о SMTP в примере окружения не означают, что отправка писем реализована.
+Адрес — [localhost:3000](http://localhost:3000). Для просмотра заявок через `GET /api/subscribe` задайте `ADMIN_TOKEN` и `ADMIN_TOTP_SECRET` в `.env.local`; запрос требует токен и текущий TOTP-код в заголовке `X-Admin-TOTP`. POST сохраняет заявки в `data/leads/`; комментарии о SMTP в примере окружения не означают, что отправка писем реализована.
 
 ## Разработка и проверки
+
+Перед публичным запуском выполните [проверку безопасности](docs/SECURITY_REVIEW_2026-12-14.md).
 
 Команды выполняются из соответствующего приложения:
 
