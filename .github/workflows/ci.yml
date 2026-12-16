@@ -59,3 +59,61 @@ jobs:
       - run: npm ci
       - run: npx tsc --noEmit --incremental false
       - run: npm run build
+
+  backend-e2e:
+    name: Backend e2e
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend-BluePrint
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: wms_user
+          POSTGRES_PASSWORD: wms_password
+          POSTGRES_DB: wms_test
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U wms_user -d wms_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6380:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      APP_ENV: test
+      APP_PORT: 3031
+      APP_CORS_ORIGIN: http://localhost:3040,http://localhost:3000
+      ENV_FILE: .env.test
+      DB_HOST: localhost
+      DB_PORT: 5433
+      DB_USER: wms_user
+      DB_PASSWORD: wms_password
+      DB_NAME: wms_test
+      DB_SSL: false
+      REDIS_HOST: localhost
+      REDIS_PORT: 6380
+      JWT_SECRET: test-jwt-secret-must-be-at-least-32-chars
+      JWT_REFRESH_SECRET: test-refresh-secret-must-be-at-least-32
+      THROTTLE_TTL: 60
+      THROTTLE_LIMIT: 100
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.14.0
+          cache: npm
+          cache-dependency-path: backend-BluePrint/package-lock.json
+      - run: npm ci
+      - run: cp .env.test.example .env.test
+      - run: npm run migration:run
+      - run: npm run test:e2e

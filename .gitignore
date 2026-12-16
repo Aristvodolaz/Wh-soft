@@ -19,9 +19,13 @@ coverage/
 .env
 .env.local
 .env.*.local
+.env.test
 !.env.example
+!.env.test.example
 **/.env
+**/.env.test
 !**/.env.example
+!**/.env.test.example
 .idea/
 .vscode/
 *.suo
@@ -41,6 +45,8 @@ npm-debug.log*
 # Lead capture data
 data/emails.json
 **/data/emails.json
+data/leads/
+**/data/leads/
 
 # Local commercial drafts, generators and exports. The product is the
 # backend, web, landing and android directories plus docs/README.
@@ -59,3 +65,4 @@ data/emails.json
 /update_v4.py
 /package.json
 /package-lock.json
+graphify-out/
