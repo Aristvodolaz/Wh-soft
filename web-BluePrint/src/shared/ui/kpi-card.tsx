@@ -1,5 +1,6 @@
 import { cn } from '@/shared/lib/cn'
 import { TrendingUp, TrendingDown, Minus } from 'lucide-react'
+import { Skeleton } from './skeleton'
 import { Card } from './card'
 
 interface KpiCardProps {
@@ -19,9 +20,9 @@ export function KpiCard({ title, value, trend, icon, accent = 'none', className,
   if (loading) {
     return (
       <Card className={cn('p-5', className)}>
-        <div className="skeleton h-4 w-24 rounded mb-3" />
-        <div className="skeleton h-9 w-16 rounded mb-2" />
-        <div className="skeleton h-3 w-20 rounded" />
+        <Skeleton className="h-4 w-24 mb-3" />
+        <Skeleton className="h-9 w-16 mb-2" />
+        <Skeleton className="h-3 w-20" />
       </Card>
     )
   }

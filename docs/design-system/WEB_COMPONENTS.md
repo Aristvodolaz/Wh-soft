@@ -27,3 +27,8 @@ Divider, Link, Typography, Stack, Tooltip and IconButton are not needed by a cur
 - With a title, the close button is the first focusable element, so it receives focus on open.
 - Tests: `__tests__/overlay.test.tsx`.
 - Not yet done: the Modal and Drawer call sites were not changed. Their public props are unchanged.
+
+## Skeleton and barcode (DS-P1-03)
+- Loading placeholders use one path: `Skeleton` / `TableSkeleton` (`shared/ui/skeleton.tsx`), which applies the single `.skeleton` class defined in `styles/globals.css`. Raw `className="skeleton ..."` markup was replaced in KPI cards and the warehouse zone list.
+- The shimmer is stopped under `prefers-reduced-motion: reduce`. The design-token reduced-motion block only zeroes `--ds-motion-*` variables, so the shimmer needed its own rule.
+- `BarcodeLabel` and `BarcodeScanner` moved from `shared/ui/` to `widgets/inventory/` (domain widgets). Their callers were updated: receiving, picking, and the warehouse page. Moved with `git mv`, so history follows the files.

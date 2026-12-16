@@ -1,7 +1,7 @@
 'use client'
 
 import { useRef, useCallback } from 'react'
-import { Input } from './input'
+import { Input } from '@/shared/ui/input'
 import { ScanLine } from 'lucide-react'
 
 interface BarcodeScannerProps {

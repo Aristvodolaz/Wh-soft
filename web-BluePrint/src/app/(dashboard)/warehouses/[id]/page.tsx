@@ -7,6 +7,7 @@ import {
 import { Badge } from '@/shared/ui/badge'
 import { Button } from '@/shared/ui/button'
 import { Card } from '@/shared/ui/card'
+import { Skeleton } from '@/shared/ui/skeleton'
 import { Modal } from '@/shared/ui/modal'
 import { Input } from '@/shared/ui/input'
 import { Select } from '@/shared/ui/select'
@@ -16,7 +17,7 @@ import { ZoneType } from '@/entities/warehouse/types'
 import type { Zone, Cell } from '@/entities/warehouse/types'
 import Link from 'next/link'
 import { MapPin, Globe, Plus, Layers, QrCode, Printer, Barcode, CheckSquare, Square } from 'lucide-react'
-import { BarcodeLabel } from '@/shared/ui/barcode-label'
+import { BarcodeLabel } from '@/widgets/inventory/barcode-label'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
@@ -437,8 +438,8 @@ export default function WarehousePage({ params }: { params: { id: string } }) {
           <div className="grid grid-cols-3 gap-4">
             {Array.from({ length: 3 }).map((_, i) => (
               <Card key={i} className="p-4">
-                <div className="skeleton h-5 w-24 rounded mb-2" />
-                <div className="skeleton h-4 w-16 rounded" />
+                <Skeleton className="h-5 w-24 mb-2" />
+                <Skeleton className="h-4 w-16" />
               </Card>
             ))}
           </div>

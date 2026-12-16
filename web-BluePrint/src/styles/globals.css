@@ -39,6 +39,12 @@
     animation: shimmer 1.2s linear infinite;
   }
 
+  @media (prefers-reduced-motion: reduce) {
+    .skeleton {
+      animation: none;
+    }
+  }
+
   .scrollbar-thin {
     scrollbar-width: thin;
     scrollbar-color: theme('colors.neutral.300') transparent;
