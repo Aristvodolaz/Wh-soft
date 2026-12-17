@@ -5,26 +5,6 @@ on:
   pull_request:
 
 jobs:
-  prepare_credentials:
-    name: Prepare per-run CI credentials
-    runs-on: ubuntu-latest
-    outputs:
-      db_password: ${{ steps.generate.outputs.db_password }}
-      jwt_secret: ${{ steps.generate.outputs.jwt_secret }}
-      jwt_refresh_secret: ${{ steps.generate.outputs.jwt_refresh_secret }}
-    steps:
-      - id: generate
-        run: |
-          db=$(openssl rand -hex 24)
-          jwt=$(openssl rand -hex 32)
-          refresh=$(openssl rand -hex 32)
-          echo "::add-mask::$db"
-          echo "::add-mask::$jwt"
-          echo "::add-mask::$refresh"
-          echo "db_password=$db" >> "$GITHUB_OUTPUT"
-          echo "jwt_secret=$jwt" >> "$GITHUB_OUTPUT"
-          echo "jwt_refresh_secret=$refresh" >> "$GITHUB_OUTPUT"
-
   backend:
     name: Backend
     runs-on: ubuntu-latest
@@ -82,25 +62,11 @@ jobs:
 
   backend-e2e:
     name: Backend e2e
-    needs: prepare_credentials
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: backend-BluePrint
     services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: inventum_ci
-          POSTGRES_PASSWORD: ${{ needs.prepare_credentials.outputs.db_password }}
-          POSTGRES_DB: wms_test
-        ports:
-          - 5433:5432
-        options: >-
-          --health-cmd "pg_isready -U inventum_ci -d wms_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
       redis:
         image: redis:7-alpine
         ports:
@@ -118,13 +84,10 @@ jobs:
       DB_HOST: localhost
       DB_PORT: 5433
       DB_USER: inventum_ci
-      DB_PASSWORD: ${{ needs.prepare_credentials.outputs.db_password }}
       DB_NAME: wms_test
       DB_SSL: false
       REDIS_HOST: localhost
       REDIS_PORT: 6380
-      JWT_SECRET: ${{ needs.prepare_credentials.outputs.jwt_secret }}
-      JWT_REFRESH_SECRET: ${{ needs.prepare_credentials.outputs.jwt_refresh_secret }}
       THROTTLE_TTL: 60
       THROTTLE_LIMIT: 100
     steps:
@@ -135,6 +98,30 @@ jobs:
           cache: npm
           cache-dependency-path: backend-BluePrint/package-lock.json
       - run: npm ci
+      - name: Generate per-run credentials
+        run: |
+          db=$(openssl rand -hex 24)
+          jwt=$(openssl rand -hex 32)
+          refresh=$(openssl rand -hex 32)
+          echo "::add-mask::$db"
+          echo "::add-mask::$jwt"
+          echo "::add-mask::$refresh"
+          {
+            echo "DB_PASSWORD=$db"
+            echo "JWT_SECRET=$jwt"
+            echo "JWT_REFRESH_SECRET=$refresh"
+          } >> "$GITHUB_ENV"
+      - name: Start PostgreSQL for this run
+        run: |
+          docker run -d --name ci-postgres -p 5433:5432 \
+            -e POSTGRES_USER=inventum_ci -e POSTGRES_DB=wms_test -e POSTGRES_PASSWORD \
+            postgres:16-alpine
+          for i in $(seq 1 30); do
+            if docker exec ci-postgres pg_isready -U inventum_ci -d wms_test; then exit 0; fi
+            sleep 2
+          done
+          echo "PostgreSQL did not become ready" >&2
+          exit 1
       - name: Write test environment with per-run credentials
         run: |
           cp .env.test.example .env.test
@@ -144,6 +131,9 @@ jobs:
             -e "s|^JWT_REFRESH_SECRET=.*|JWT_REFRESH_SECRET=${JWT_REFRESH_SECRET}|" .env.test
       - run: npm run migration:run
       - run: npm run test:e2e
+      - name: Remove PostgreSQL container
+        if: always()
+        run: docker rm -f ci-postgres || true
 
   design-system:
     name: Design system
