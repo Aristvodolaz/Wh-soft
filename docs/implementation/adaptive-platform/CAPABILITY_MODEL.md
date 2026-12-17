@@ -55,3 +55,22 @@ effective = entitled, minus WRITE capabilities when canMutate(status) is false
 - The server computes the result. The client never sends its own capability set.
 - `OrganizationService.assertCapability(tenantId, capability)` throws 403 when the capability is missing.
   Mutating endpoints in other modules must call it. Wiring is not done (see API_CONTRACTS.md).
+
+## Verified by tests
+
+Last run: `npx jest src/modules/organization` gave 95 passed, 12 skipped (PostgreSQL specs, not run).
+
+| Behaviour | Test file |
+|---|---|
+| Presets; effective set; additive `enabledCapabilities`; entitlements remove capabilities; read-only states keep VIEW and EXPORT only; no duplicates, enum order | `domain/capability.model.spec.ts` |
+| View built from a snapshot: WMS default, unknown values dropped, expiry derived without persistence | `application/organization.service.spec.ts` |
+| Read-only exactly at the trial end instant; view fields carry no user/role/permission data; entitlements depend only on the plan | `domain/trial-lifecycle.spec.ts` |
+| `assertCapability` 403 on missing capability; storage provisioned only for MICRO | `application/organization.service.spec.ts` |
+
+## NOT implemented
+
+- Entitlements are a placeholder: `entitlementsForPlan` grants every capability to every plan. No test
+  shows real plan gating; the narrow-entitlement test passes entitlements directly to the pure function.
+- Separation from user permissions is shown only structurally (no user or role input exists in this
+  module). No test combines this model with the role/permission system of other modules.
+- `assertCapability` is not wired into mutating endpoints of other modules.

@@ -48,3 +48,29 @@ Every other pair is refused with `InvalidSubscriptionTransitionError`. Expiry mu
 - No persisted transition or audit log yet. The stored status is not updated on expiry.
 - The organisation creation flow must set TRIAL and `trial_ends_at` explicitly. Column defaults are
   ACTIVE with no trial, which is correct for existing organisations.
+
+## Verified by tests (Jest, backend-BluePrint, `npx jest src/modules/organization`)
+
+Last run: 9 suites passed, 2 skipped (PostgreSQL specs, not run); 95 tests passed, 12 skipped.
+All use explicit instants or an injected clock, never the real time.
+
+| Behaviour | Test file |
+|---|---|
+| Jan 31 + 3 = Apr 30; Nov 30 + 3 = Feb 28 / Feb 29; May 31 + 3 = Aug 31; Dec rolls the year | `domain/trial-calendar.spec.ts` |
+| Time zone: New York DST, Kolkata fixed offset, Berlin year crossing, DST conversion | `domain/trial-calendar.spec.ts` |
+| Leap day: start 2028-02-29 ends 2028-05-29 | `domain/trial-lifecycle.spec.ts` |
+| Year transition: start 2026-11-15 ends 2027-02-15 | `domain/trial-lifecycle.spec.ts` |
+| Time zone date boundary: 2027-01-31T23:30Z is 2027-02-01 in Asia/Tokyo | `domain/trial-lifecycle.spec.ts` |
+| All allowed and refused transitions; CANCELLED terminal; TRIAL cannot jump to EXPIRED | `domain/subscription-state.spec.ts` |
+| `resolveTrialExpiry`: end is exclusive (TRIAL 1 ms before, READ_ONLY at the instant) | `domain/subscription-state.spec.ts`, `domain/trial-lifecycle.spec.ts` |
+| Expired trial gives read-only view and 403 on write capability, no persisted change | `application/organization.service.spec.ts`, `domain/trial-lifecycle.spec.ts` |
+| `onboardMicro` starts a 3-month trial and never restarts an existing one | `application/organization.service.spec.ts` |
+
+## NOT implemented
+
+- EXPIRED is never persisted or reached automatically. It is only a valid manual transition target.
+- The stored status is not updated when a trial lapses; READ_ONLY is derived on read.
+- No trial reminders or notifications.
+- No sign-up route that creates an organisation in TRIAL. Only `onboardMicro` on an existing organisation.
+- No ACTIVE activation or payment flow.
+- Not tested against a real database in this run (PostgreSQL specs skipped).
