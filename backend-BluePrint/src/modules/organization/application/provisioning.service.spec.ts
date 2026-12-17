@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, NotFoundException, UnauthorizedException } from '@nestjs/common';
-import { newInvitationToken } from '../domain/provisioning';
+import { newInvitationToken, provisioningFingerprint, validateOrganizationDraft } from '../domain/provisioning';
 import { ProvisioningService } from './provisioning.service';
 
 const NOW = new Date('2027-01-31T12:00:00Z');
@@ -52,19 +52,28 @@ describe('ProvisioningService.createOrganization', () => {
     expect(calls.some((c) => c.sql.includes('platform_audit_log') && c.params[2] === 'ORGANIZATION_CREATED')).toBe(true);
   });
 
-  it('is idempotent: the same key and details return the existing organisation without inserting', async () => {
+  const fingerprintOf = (d: typeof draft) => provisioningFingerprint(validateOrganizationDraft(d));
+
+  it('is idempotent: the same key and details return the existing organisation, with no second audit row', async () => {
+    // INSERT ... ON CONFLICT DO NOTHING returns no row; the re-read by provisioning key finds the winner.
     const { service, calls } = build((sql) =>
-      sql.includes('SELECT id, name')
-        ? [{ id: TENANT, name: 'Synthetic Shop', slug: 'synthetic-shop', operational_profile: 'MICRO', industry_profile: 'RETAIL' }]
-        : [],
+      created(sql)
+        ? []
+        : sql.includes('provisioning_fingerprint FROM tenants WHERE provisioning_key')
+          ? [{ id: TENANT, provisioning_fingerprint: fingerprintOf(draft) }]
+          : [],
     );
     expect(await service.createOrganization(ACTOR, draft)).toEqual({ tenantId: TENANT, created: false });
-    expect(calls.some((c) => created(c.sql))).toBe(false);
+    expect(calls.some((c) => c.sql.includes('platform_audit_log'))).toBe(false);
   });
 
   it('refuses a reused key with different details', async () => {
     const { service } = build((sql) =>
-      sql.includes('SELECT id, name') ? [{ id: TENANT, name: 'Other', slug: 'other', operational_profile: 'WMS', industry_profile: 'GENERAL' }] : [],
+      created(sql)
+        ? []
+        : sql.includes('provisioning_fingerprint FROM tenants WHERE provisioning_key')
+          ? [{ id: TENANT, provisioning_fingerprint: fingerprintOf({ ...draft, operationalProfile: 'WMS' }) }]
+          : [],
     );
     await expect(service.createOrganization(ACTOR, draft)).rejects.toBeInstanceOf(ConflictException);
   });
@@ -82,7 +91,8 @@ describe('ProvisioningService.activateOrganization', () => {
     const result = await service.activateOrganization(ACTOR, TENANT, 'UTC');
     expect(result.activated).toBe(true);
     expect(result.trialEndsAt?.toISOString()).toBe('2027-04-30T12:00:00.000Z');
-    expect(storage.ensureForTenant).toHaveBeenCalledWith(TENANT);
+    // Storage joins the activation transaction through the same EntityManager.
+    expect(storage.ensureForTenant).toHaveBeenCalledWith(TENANT, expect.anything());
     expect(calls.some((c) => c.sql.includes('UPDATE tenants') && c.sql.includes('activated_at'))).toBe(true);
   });
 

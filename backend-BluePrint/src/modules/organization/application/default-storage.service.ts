@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import type { EntityManager } from 'typeorm';
 import { DefaultStorageIds, defaultStorageIds } from '../domain/system-storage';
 
 export interface DefaultStorage {
@@ -14,7 +15,8 @@ export const DEFAULT_STORAGE_STORE = Symbol('DEFAULT_STORAGE_STORE');
  * (ON CONFLICT DO NOTHING), then read back the row that exists. The stored id wins over the seed id.
  */
 export interface DefaultStorageStore {
-  ensure(tenantId: string, ids: DefaultStorageIds): Promise<DefaultStorage>;
+  /** With a manager, the write joins the caller's transaction and commits or rolls back with it. */
+  ensure(tenantId: string, ids: DefaultStorageIds, manager?: EntityManager): Promise<DefaultStorage>;
 }
 
 @Injectable()
@@ -22,7 +24,7 @@ export class DefaultStorageService {
   constructor(@Inject(DEFAULT_STORAGE_STORE) private readonly store: DefaultStorageStore) {}
 
   /** Repeated calls return the same identifiers and create nothing new. */
-  ensureForTenant(tenantId: string): Promise<DefaultStorage> {
-    return this.store.ensure(tenantId, defaultStorageIds(tenantId));
+  ensureForTenant(tenantId: string, manager?: EntityManager): Promise<DefaultStorage> {
+    return this.store.ensure(tenantId, defaultStorageIds(tenantId), manager);
   }
 }

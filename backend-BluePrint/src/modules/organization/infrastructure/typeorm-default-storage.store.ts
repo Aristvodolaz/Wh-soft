@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import { DataSource, EntityManager } from 'typeorm';
 import { DefaultStorage, DefaultStorageStore } from '../application/default-storage.service';
 import { DefaultStorageIds } from '../domain/system-storage';
 
@@ -7,8 +7,8 @@ import { DefaultStorageIds } from '../domain/system-storage';
 export class TypeOrmDefaultStorageStore implements DefaultStorageStore {
   constructor(private readonly dataSource: DataSource) {}
 
-  ensure(tenantId: string, ids: DefaultStorageIds): Promise<DefaultStorage> {
-    return this.dataSource.transaction(async (m) => {
+  ensure(tenantId: string, ids: DefaultStorageIds, manager?: EntityManager): Promise<DefaultStorage> {
+    const work = async (m: EntityManager): Promise<DefaultStorage> => {
       await m.query(
         `INSERT INTO "warehouses" ("id", "tenant_id", "name", "code", "timezone", "is_active", "settings")
          VALUES ($1, $2, $3, $4, 'UTC', true, $5::jsonb)
@@ -49,6 +49,7 @@ export class TypeOrmDefaultStorageStore implements DefaultStorageStore {
       ]);
 
       return { warehouseId: w.id, zoneId: z.id, cellId: c.id };
-    });
+    };
+    return manager ? work(manager) : this.dataSource.transaction(work);
   }
 }

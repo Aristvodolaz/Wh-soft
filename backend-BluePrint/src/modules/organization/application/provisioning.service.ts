@@ -17,6 +17,7 @@ import {
   INVITATION_TTL_MS,
   newInvitationToken,
   OrganizationDraft,
+  provisioningFingerprint,
   ProvisioningValidationError,
   validateInvitationEmail,
   validateOrganizationDraft,
@@ -27,8 +28,8 @@ import { DefaultStorageService } from './default-storage.service';
 
 /**
  * Platform administration: creates organisations, activates them, and invites their first
- * administrator. Customers cannot call any of these methods. The HTTP layer enforces the platform
- * administrator guard; each method also records an audit row in the same transaction as its change.
+ * administrator. The HTTP layer enforces the platform administrator guard. Every state change
+ * writes its audit row in the same transaction as the change.
  */
 @Injectable()
 export class ProvisioningService {
@@ -38,30 +39,18 @@ export class ProvisioningService {
     private readonly defaultStorage: DefaultStorageService,
   ) {}
 
-  /** Idempotent: the same provisioningKey with the same details returns the existing organisation. */
+  /** Idempotent: the same key with the same canonical request returns the existing organisation. */
   async createOrganization(actorId: string, draft: OrganizationDraft): Promise<{ tenantId: string; created: boolean }> {
     const v = this.validated(() => validateOrganizationDraft(draft));
+    const fingerprint = provisioningFingerprint(v);
     return this.dataSource.transaction(async (m) => {
-      const [existing] = await m.query(
-        `SELECT id, name, slug, operational_profile, industry_profile FROM tenants WHERE provisioning_key = $1`,
-        [v.provisioningKey],
-      );
-      if (existing) {
-        const same =
-          existing.name === v.name &&
-          existing.slug === v.slug &&
-          existing.operational_profile === v.operationalProfile &&
-          existing.industry_profile === v.industryProfile;
-        if (!same) throw new ConflictException('provisioningKey was already used for a different organisation');
-        return { tenantId: existing.id as string, created: false };
-      }
-
       const tenantId = randomUUID();
+      // DO NOTHING on any unique key. A racing identical request waits for the winner, then reads it below.
       const inserted = await m.query(
         `INSERT INTO tenants (id, name, slug, operational_profile, industry_profile, subscription_status,
-                              enabled_capabilities, provisioning_key)
-         VALUES ($1, $2, $3, $4, $5, 'ACTIVE', $6::jsonb, $7)
-         ON CONFLICT (slug) DO NOTHING
+                              enabled_capabilities, provisioning_key, provisioning_fingerprint)
+         VALUES ($1, $2, $3, $4, $5, 'PENDING', $6::jsonb, $7, $8)
+         ON CONFLICT DO NOTHING
          RETURNING id`,
         [
           tenantId,
@@ -71,9 +60,22 @@ export class ProvisioningService {
           v.industryProfile,
           JSON.stringify(v.capabilities),
           v.provisioningKey,
+          fingerprint,
         ],
       );
-      if (!inserted.length) throw new ConflictException('slug is already used by another organisation');
+      if (!inserted.length) {
+        const [byKey] = await m.query(
+          `SELECT id, provisioning_fingerprint FROM tenants WHERE provisioning_key = $1`,
+          [v.provisioningKey],
+        );
+        if (byKey) {
+          if (byKey.provisioning_fingerprint !== fingerprint) {
+            throw new ConflictException('provisioningKey was already used for a different request');
+          }
+          return { tenantId: byKey.id as string, created: false };
+        }
+        throw new ConflictException('slug is already used by another organisation');
+      }
 
       await this.audit(m, actorId, tenantId, 'ORGANIZATION_CREATED', null, {
         name: v.name,
@@ -81,52 +83,60 @@ export class ProvisioningService {
         operationalProfile: v.operationalProfile,
         industryProfile: v.industryProfile,
         capabilities: v.capabilities,
+        subscriptionStatus: 'PENDING',
       }, null);
       return { tenantId, created: true };
     });
   }
 
   /**
-   * Activates an organisation once. The three-calendar-month trial starts here, not at creation.
-   * Repeating the call changes nothing and does not restart the trial.
+   * Activates an organisation in ONE transaction: lifecycle, trial, default storage and audit commit
+   * together or not at all. A repeated call restarts no trial; it re-ensures default storage (idempotent).
+   * On failure, a PROVISIONING_FAILED audit row is written in its own transaction and the error is rethrown.
    */
   async activateOrganization(
     actorId: string,
     tenantId: string,
     timeZone = 'UTC',
   ): Promise<{ activated: boolean; trialEndsAt: Date | null; operationalProfile: OperationalProfile }> {
-    const result = await this.dataSource.transaction(async (m) => {
-      const row = await this.lockTenant(m, tenantId);
-      if (row.activated_at) {
-        return { activated: false, trialEndsAt: row.trial_ends_at as Date | null, operationalProfile: row.operational_profile as OperationalProfile };
+    try {
+      return await this.dataSource.transaction(async (m) => {
+        const row = await this.lockTenant(m, tenantId);
+        const profile = row.operational_profile as OperationalProfile;
+        if (profile === OperationalProfile.MICRO) await this.defaultStorage.ensureForTenant(tenantId, m);
+        if (row.activated_at) {
+          return { activated: false, trialEndsAt: row.trial_ends_at as Date | null, operationalProfile: profile };
+        }
+        if (!row.is_active) throw new ConflictException('organisation is suspended');
+
+        const at = this.now();
+        const window = trialWindow(at, timeZone);
+        await m.query(
+          `UPDATE tenants
+              SET activated_at = $2,
+                  trial_started_at = $3,
+                  trial_ends_at = $4,
+                  subscription_status = 'TRIAL'
+            WHERE id = $1`,
+          [tenantId, at, window.trialStartedAt, window.trialEndsAt],
+        );
+        await this.audit(m, actorId, tenantId, 'ORGANIZATION_ACTIVATED', { activatedAt: null }, {
+          activatedAt: at.toISOString(),
+          trialStartsAt: window.trialStartedAt.toISOString(),
+          trialEndsAt: window.trialEndsAt.toISOString(),
+          timeZone,
+        }, null);
+        return { activated: true, trialEndsAt: window.trialEndsAt, operationalProfile: profile };
+      });
+    } catch (err) {
+      // The failed transaction rolled back, so its audit row would be lost with it. Record the failure separately.
+      if (!(err instanceof NotFoundException) && !(err instanceof ConflictException)) {
+        await this.dataSource.transaction((m) =>
+          this.audit(m, actorId, tenantId, 'PROVISIONING_FAILED', null, { operation: 'ACTIVATE' }, errorCategory(err)),
+        );
       }
-      const at = this.now();
-      const window = trialWindow(at, timeZone);
-      await m.query(
-        `UPDATE tenants
-            SET activated_at = $2,
-                trial_started_at = COALESCE(trial_started_at, $3),
-                trial_ends_at = COALESCE(trial_ends_at, $4),
-                subscription_status = CASE WHEN trial_started_at IS NULL THEN 'TRIAL' ELSE subscription_status END
-          WHERE id = $1`,
-        [tenantId, at, window.trialStartedAt, window.trialEndsAt],
-      );
-      await this.audit(m, actorId, tenantId, 'ORGANIZATION_ACTIVATED', { activatedAt: null }, {
-        activatedAt: at.toISOString(),
-        trialStartsAt: window.trialStartedAt.toISOString(),
-        trialEndsAt: window.trialEndsAt.toISOString(),
-        timeZone,
-      }, null);
-      return {
-        activated: true,
-        trialEndsAt: window.trialEndsAt,
-        operationalProfile: row.operational_profile as OperationalProfile,
-      };
-    });
-    if (result.activated && result.operationalProfile === OperationalProfile.MICRO) {
-      await this.defaultStorage.ensureForTenant(tenantId);
+      throw err;
     }
-    return result;
   }
 
   /**
@@ -173,7 +183,8 @@ export class ProvisioningService {
   async revokeInvitation(actorId: string, invitationId: string, reason: string): Promise<void> {
     const why = this.nameOrThrow(reason, 'reason');
     await this.dataSource.transaction(async (m) => {
-      const [row] = await m.query(
+      // TypeORM returns [rows, rowCount] for UPDATE, so the first row sits one level deeper.
+      const [[row]] = await m.query(
         `UPDATE organization_invitations SET revoked_at = $2
           WHERE id = $1 AND consumed_at IS NULL AND revoked_at IS NULL
           RETURNING tenant_id`,
@@ -186,7 +197,7 @@ export class ProvisioningService {
 
   /**
    * Activates the invited account. A reused, expired, revoked or unknown token gets the same answer,
-   * so the response does not reveal which tokens exist.
+   * so the response does not reveal which tokens exist. Concurrent acceptance is serialised by the row lock.
    */
   async acceptInvitation(token: string, password: string): Promise<{ tenantId: string; userId: string }> {
     this.validated(() => validatePassword(password));
@@ -274,4 +285,9 @@ function invalidInvitation(): UnauthorizedException {
 
 function isUniqueViolation(err: unknown): boolean {
   return typeof err === 'object' && err !== null && (err as { code?: string }).code === '23505';
+}
+
+/** Category only, never the message or stack: those can contain data. */
+function errorCategory(err: unknown): string {
+  return err instanceof Error ? err.constructor.name : 'UNKNOWN';
 }

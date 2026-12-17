@@ -3,6 +3,8 @@
  * Data is never deleted in any state. Export is allowed in every state (see capability model).
  */
 export enum SubscriptionStatus {
+  /** Organisation created but not yet activated. No trial, no operational access. */
+  PENDING = 'PENDING',
   TRIAL = 'TRIAL',
   ACTIVE = 'ACTIVE',
   EXPIRED = 'EXPIRED',
@@ -14,6 +16,8 @@ export enum SubscriptionStatus {
 export const SUBSCRIPTION_TRANSITIONS: Readonly<
   Record<SubscriptionStatus, readonly SubscriptionStatus[]>
 > = {
+  // Activation starts the trial. Nothing else moves a pending organisation.
+  [SubscriptionStatus.PENDING]: [SubscriptionStatus.TRIAL, SubscriptionStatus.CANCELLED],
   [SubscriptionStatus.TRIAL]: [
     SubscriptionStatus.ACTIVE,
     SubscriptionStatus.READ_ONLY,

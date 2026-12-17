@@ -108,3 +108,19 @@ export function invitationIsOpen(
 ): boolean {
   return !row.consumedAt && !row.revokedAt && row.expiresAt.getTime() > now.getTime();
 }
+
+/**
+ * Canonical fingerprint of the material provisioning request. Capability order and duplicates do not
+ * matter; every other field does. An existing key with a different fingerprint is a conflict.
+ */
+export function provisioningFingerprint(v: ValidatedOrganization): string {
+  const canonical = JSON.stringify({
+    name: v.name,
+    slug: v.slug,
+    operationalProfile: v.operationalProfile,
+    industryProfile: v.industryProfile,
+    capabilities: [...v.capabilities].sort(),
+    initialSubscriptionStatus: 'PENDING',
+  });
+  return createHash('sha256').update(canonical, 'utf8').digest('hex');
+}
