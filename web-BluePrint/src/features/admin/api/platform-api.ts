@@ -1,7 +1,6 @@
 import { apiClient } from '@/shared/api'
 
-/** Responses are wrapped by the server as { success, data, timestamp }. */
-type Wrapped<T> = { data: T }
+// The shared client unwraps the server's { success, data, timestamp } envelope, so responses are the payload.
 
 export type PlatformRole = 'PLATFORM_SUPER_ADMIN' | 'PLATFORM_ADMIN'
 
@@ -47,30 +46,30 @@ export interface IssuedInvitation {
 
 export const platformApi = {
   me: async (): Promise<PlatformMe> => {
-    const { data } = await apiClient.get<Wrapped<PlatformMe>>('/platform/me')
-    return data.data
+    const { data } = await apiClient.get<PlatformMe>('/platform/me')
+    return data
   },
 
   organizations: async (params: { page: number; pageSize: number; search?: string }): Promise<OrganizationPage> => {
-    const { data } = await apiClient.get<Wrapped<OrganizationPage>>('/platform/organizations', { params })
-    return data.data
+    const { data } = await apiClient.get<OrganizationPage>('/platform/organizations', { params })
+    return data
   },
 
   createOrganization: async (body: CreateOrganizationBody) => {
-    const { data } = await apiClient.post<Wrapped<unknown>>('/platform/organizations', body)
-    return data.data
+    const { data } = await apiClient.post<{ tenantId: string; created: boolean }>('/platform/organizations', body)
+    return data
   },
 
   activate: async (id: string) => {
-    const { data } = await apiClient.post<Wrapped<unknown>>(`/platform/organizations/${id}/activate`, {})
-    return data.data
+    const { data } = await apiClient.post(`/platform/organizations/${id}/activate`, {})
+    return data
   },
 
   inviteAdministrator: async (
     id: string,
     body: { email: string; firstName: string; lastName: string },
   ): Promise<IssuedInvitation> => {
-    const { data } = await apiClient.post<Wrapped<IssuedInvitation>>(`/platform/organizations/${id}/invitations`, body)
-    return data.data
+    const { data } = await apiClient.post<IssuedInvitation>(`/platform/organizations/${id}/invitations`, body)
+    return data
   },
 }
