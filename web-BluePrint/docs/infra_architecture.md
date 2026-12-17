@@ -168,7 +168,7 @@ jobs:
     services:
       postgres:
         image: postgres:16
-        env: { POSTGRES_DB: wms_test, POSTGRES_PASSWORD: test }
+        env: { POSTGRES_DB: wms_test, POSTGRES_PASSWORD: <per-run-generated> }
         ports: ['5432:5432']
       redis:
         image: redis:7
@@ -187,7 +187,7 @@ jobs:
       - run: npm run test:cov
         working-directory: backend
         env:
-          DATABASE_URL: postgresql://postgres:test@localhost:5432/wms_test
+          DATABASE_URL: postgresql://<db-user>:<per-run-generated>@localhost:5432/wms_test
           REDIS_URL: redis://localhost:6379
       - uses: codecov/codecov-action@v3
 
@@ -456,7 +456,7 @@ services:
     image: postgres:16
     environment:
       POSTGRES_DB: wms_dev
-      POSTGRES_PASSWORD: devpassword
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
     ports: ["5432:5432"]
     volumes: [postgres_data:/var/lib/postgresql/data]
 
@@ -485,7 +485,7 @@ services:
     ports: ["3000:3000"]
     depends_on: [postgres, redis, kafka]
     environment:
-      DATABASE_URL: postgresql://postgres:devpassword@postgres:5432/wms_dev
+      DATABASE_URL: postgresql://postgres:${DB_PASSWORD}@postgres:5432/wms_dev
       REDIS_URL: redis://redis:6379
       KAFKA_BROKERS: kafka:9092
     volumes: [./backend/src:/app/src]  # hot reload

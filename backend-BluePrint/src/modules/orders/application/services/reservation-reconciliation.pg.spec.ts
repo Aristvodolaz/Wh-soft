@@ -17,6 +17,9 @@ const { Client } = require('pg') as { Client: new (config: object) => PgClient }
 const describePg = process.env.RUN_STOCK_PG === '1' ? describe : describe.skip;
 
 function config(): object {
+  for (const key of ['ORDERS_PG_HOST', 'ORDERS_PG_PORT', 'ORDERS_PG_USER', 'ORDERS_PG_PASSWORD']) {
+    if (!process.env[key]) throw new Error(`${key} is required when RUN_STOCK_PG=1`);
+  }
   const database = process.env.ORDERS_PG_DATABASE ?? '';
   if (!database.endsWith('_test')) throw new Error('ORDERS_PG_DATABASE must end with _test.');
   return {
