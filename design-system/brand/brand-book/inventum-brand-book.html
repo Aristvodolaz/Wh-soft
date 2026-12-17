@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head>
+<head><style>/* Bundled brand fonts, SIL OFL 1.1 (see ../fonts) */@font-face{font-family:"DM Sans";font-style:normal;font-weight:400;font-display:block;src:url("../fonts/dm-sans-latin-400-normal.woff2") format("woff2");}@font-face{font-family:"DM Sans";font-style:normal;font-weight:500;font-display:block;src:url("../fonts/dm-sans-latin-500-normal.woff2") format("woff2");}@font-face{font-family:"DM Sans";font-style:normal;font-weight:600;font-display:block;src:url("../fonts/dm-sans-latin-600-normal.woff2") format("woff2");}@font-face{font-family:"DM Sans";font-style:normal;font-weight:700;font-display:block;src:url("../fonts/dm-sans-latin-700-normal.woff2") format("woff2");}@font-face{font-family:"IBM Plex Mono";font-style:normal;font-weight:400;font-display:block;src:url("../fonts/ibm-plex-mono-latin-400-normal.woff2") format("woff2");}@font-face{font-family:"IBM Plex Mono";font-style:normal;font-weight:500;font-display:block;src:url("../fonts/ibm-plex-mono-latin-500-normal.woff2") format("woff2");}@font-face{font-family:"IBM Plex Mono";font-style:normal;font-weight:600;font-display:block;src:url("../fonts/ibm-plex-mono-latin-600-normal.woff2") format("woff2");}@font-face{font-family:"IBM Plex Mono";font-style:normal;font-weight:700;font-display:block;src:url("../fonts/ibm-plex-mono-latin-700-normal.woff2") format("woff2");}</style>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>INVENTUM brand book (provisional, Direction C, pending owner approval)</title>
@@ -477,7 +477,7 @@ ul.tight { margin: 0; padding-left: 5mm; font-size: 10pt; } ul.tight li { margin
     <div class="card" style="width:90mm"><strong>Status</strong><br>Provisional. Direction C (Adaptive Operations) is the working direction recorded in project history (2026-12-16, commit 61f2d554) and is PROVISIONAL pending owner approval. This is not a final brand approval.</div>
     <div class="card" style="width:90mm"><strong>Not yet cleared</strong><br>Trademark and legal clearance for the name and mark have not been done. Do not use the name or mark in commerce until that review is complete.</div>
   </div>
-  <p class="cap" style="margin-top:10mm">Colour values and contrast ratios in this book are read from the canonical token files (design-system/tokens) through the token library. Logo files are the existing SVGs in design-system/brand/logo. Type families are the token stacks; font files are not bundled.</p>
+  <p class="cap" style="margin-top:10mm">Colour values and contrast ratios in this book are read from the canonical token files (design-system/tokens) through the token library. Logo files are the existing SVGs in design-system/brand/logo. Type families are the token stacks; DM Sans and IBM Plex Mono are bundled in design-system/brand/fonts under the SIL Open Font License 1.1 (see ASSET_LICENSES.md).</p>
 </section>
 
 <section class="page" id="purpose">
@@ -746,7 +746,7 @@ ul.tight { margin: 0; padding-left: 5mm; font-size: 10pt; } ul.tight li { margin
       <p style="font-family:IBM Plex Mono, Menlo, monospace;font-size:16pt;margin:0">IBM Plex Mono 0123 SKU-4471</p>
       <p class="hx">IBM Plex Mono, Menlo, monospace</p>
       <p>Operational quantities and prices use tabular numerals.</p>
-      <div class="note">Font files are not bundled in the repository. The stacks fall back to system-ui and monospace on machines without these fonts. Open Font License 1.1 is expected for both families; confirm before bundling (see ASSET_LICENSES.md).</div>
+      <div class="note">DM Sans and IBM Plex Mono are bundled in design-system/brand/fonts under the SIL Open Font License 1.1 (see ASSET_LICENSES.md). The stacks fall back to system-ui and monospace only if the bundled files cannot load.</div>
       <p>Landing page (current): Exo 2 and Manrope. Migration to DM Sans is recommended but not applied (BLOCKERS item 8).</p>
     </div>
     <div>
@@ -1128,7 +1128,7 @@ ul.tight { margin: 0; padding-left: 5mm; font-size: 10pt; } ul.tight li { margin
     <li>Trademark and legal clearance for the name and mark (BLOCKERS item 4).</li>
     <li>The legacy lockup file uses live text; the new files in brand/logo use stroked-path wordmarks with PNG exports (see Logo system).</li>
     <li>Three-month offer must be confirmed by the business owner before publication.</li>
-    <li>Font files are not bundled; the page uses system fallbacks where DM Sans or IBM Plex Mono are not installed.</li>
+    <li>DM Sans and IBM Plex Mono are bundled in design-system/brand/fonts; system fallbacks apply only if those files cannot load.</li>
     <li>Dark theme values and the Android palette are not yet reviewed (BLOCKERS items 7 and 9).</li>
   </ul>
 </section>
@@ -1139,7 +1139,7 @@ ul.tight { margin: 0; padding-left: 5mm; font-size: 10pt; } ul.tight li { margin
   <tr><td class="hx">color.accent.500</td><td><span class="sw-inline" style="background:#EA580C"></span><span class="hx">#EA580C</span></td><td>Origin module of the mark on dark backgrounds, app icon</td><td>5.67:1 on neutral.950 (non-text needs 3:1)</td></tr></tbody></table>
   <p class="cap">No existing token was edited. Teal (Direction A) and other concept-only colours are not proposed, because Direction A is not selected. The mark on dark otherwise uses primary.400, which exists.</p>
   <h3>Decisions for the owner</h3>
-  <ul class="tight"><li>Approve Direction C, or choose A or B. This book is provisional until then.</li><li>Approve the proposed accent.500 token, or accept accent.100 (#FFEDD5) as the dark origin colour.</li><li>Confirm the free-access offer wording before any publication.</li><li>Commission trademark clearance and legal footer text.</li><li>Approve font licences (OFL) and decide whether to bundle DM Sans and IBM Plex Mono.</li></ul>
+  <ul class="tight"><li>Approve Direction C, or choose A or B. This book is provisional until then.</li><li>Approve the proposed accent.500 token, or accept accent.100 (#FFEDD5) as the dark origin colour.</li><li>Confirm the free-access offer wording before any publication.</li><li>Commission trademark clearance and legal footer text.</li><li>Accept the bundled font licences (OFL 1.1, see ASSET_LICENSES.md).</li></ul>
   <h3>Limits of this edition</h3>
   <ul class="tight"><li>The new wordmark is a custom stroked-path drawing; a professionally drawn and kerned wordmark is not done. The older lockup file still uses live text.</li><li>No axe scan or visual-regression baseline.</li><li>Print proofing and physical minimum-size tests are not done.</li></ul>
 </section>
