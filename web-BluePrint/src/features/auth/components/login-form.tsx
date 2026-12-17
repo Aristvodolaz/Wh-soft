@@ -5,6 +5,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { useMutation } from '@tanstack/react-query'
 import { useRouter } from 'next/navigation'
+import { microApi } from '@/features/micro/api/micro-api'
 import toast from 'react-hot-toast'
 import { Building2, Lock, Mail } from 'lucide-react'
 import { authApi } from '../api/auth-api'
@@ -20,6 +21,16 @@ const loginSchema = z.object({
 
 type LoginFormData = z.infer<typeof loginSchema>
 
+/** MICRO tenants land on their own workspace; everything else keeps the dashboard. */
+export async function resolvePostLoginPath(): Promise<string> {
+  try {
+    const caps = await microApi.capabilities()
+    return caps.operationalProfile === 'MICRO' ? '/micro' : '/dashboard'
+  } catch {
+    return '/dashboard';
+  }
+}
+
 export function LoginForm() {
   const router = useRouter()
   const setTokens = useAuthStore((s) => s.setTokens)
@@ -34,10 +45,10 @@ export function LoginForm() {
 
   const { mutate: login, isPending } = useMutation({
     mutationFn: authApi.login,
-    onSuccess: (data) => {
+    onSuccess: async (data) => {
       setTokens(data.accessToken, data.refreshToken)
       toast.success('Добро пожаловать!')
-      router.push('/dashboard')
+      router.push(await resolvePostLoginPath())
     },
     onError: (error: unknown) => {
       const status = (error as { response?: { status?: number } })?.response?.status

@@ -20,7 +20,20 @@ export function HistoryScreen() {
         <EmptyState title="Операций пока нет" />
       ) : (
         <>
-          <div className="overflow-x-auto rounded-lg border border-[color:var(--ds-color-border-default)] bg-[var(--ds-color-surface-default)]">
+          <ul className="divide-y divide-[color:var(--ds-color-border-default)] rounded-lg border border-[color:var(--ds-color-border-default)] bg-[var(--ds-color-surface-default)] sm:hidden">
+            {rows.map((m) => (
+              <li key={m.id} className="space-y-1 px-3 py-3">
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className="text-sm">{operationLabel(m)}</span>
+                  <span className="font-semibold tabular-nums">{signedQuantity(m)}</span>
+                </div>
+                <div className="text-sm">{m.productName} <span className="text-xs text-[color:var(--ds-color-text-secondary)]">{m.sku}</span></div>
+                <div className="text-xs text-[color:var(--ds-color-text-secondary)]">{formatDateTime(m.createdAt)} · {m.performedByName ?? '—'}</div>
+                {m.reason && <div className="text-xs">{m.reason}</div>}
+              </li>
+            ))}
+          </ul>
+          <div className="hidden overflow-x-auto rounded-lg border sm:block border-[color:var(--ds-color-border-default)] bg-[var(--ds-color-surface-default)]">
             <table className="w-full text-left text-sm">
               <caption className="sr-only">История операций</caption>
               <thead className="text-[color:var(--ds-color-text-secondary)]">
