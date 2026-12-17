@@ -1,0 +1,49 @@
+'use client'
+
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { platformApi, type CreateOrganizationBody } from './platform-api'
+
+export const platformKeys = {
+  me: ['platform', 'me'] as const,
+  organizations: (params: { page: number; pageSize: number; search: string }) =>
+    ['platform', 'organizations', params] as const,
+}
+
+export function usePlatformMe(enabled: boolean) {
+  return useQuery({ queryKey: platformKeys.me, queryFn: platformApi.me, enabled, retry: false })
+}
+
+export function useOrganizations(params: { page: number; pageSize: number; search: string }) {
+  return useQuery({
+    queryKey: platformKeys.organizations(params),
+    queryFn: () => platformApi.organizations({ ...params, search: params.search || undefined }),
+    placeholderData: (previous) => previous,
+  })
+}
+
+export function useCreateOrganization() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body: CreateOrganizationBody) => platformApi.createOrganization(body),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['platform', 'organizations'] }),
+  })
+}
+
+export function useActivateOrganization() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => platformApi.activate(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['platform', 'organizations'] }),
+  })
+}
+
+export function useInviteAdministrator() {
+  return useMutation({
+    mutationFn: (args: { id: string; email: string; firstName: string; lastName: string }) =>
+      platformApi.inviteAdministrator(args.id, {
+        email: args.email,
+        firstName: args.firstName,
+        lastName: args.lastName,
+      }),
+  })
+}
