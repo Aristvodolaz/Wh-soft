@@ -1,5 +1,6 @@
-import { IsIn, IsOptional, IsString, Length, Matches, IsArray, ArrayMaxSize } from 'class-validator';
+import { IsIn, IsOptional, IsString, Length, Matches, IsArray, ArrayMaxSize, IsUUID } from 'class-validator';
 import { INDUSTRY_PROFILES } from '../domain/provisioning';
+import { PLATFORM_ROLES, PlatformRole } from '../domain/platform-permissions';
 
 export class CreateOrganizationDto {
   @IsString() @Length(2, 255) name!: string;
@@ -25,7 +26,13 @@ export class InviteAdministratorDto {
   @IsString() @Length(1, 100) lastName!: string;
 }
 
-export class RevokeInvitationDto {
+export class ReasonDto {
+  @IsString() @Length(3, 500) reason!: string;
+}
+
+export class GrantPlatformRoleDto {
+  @IsUUID() userId!: string;
+  @IsIn([...PLATFORM_ROLES]) role!: PlatformRole;
   @IsString() @Length(3, 500) reason!: string;
 }
 

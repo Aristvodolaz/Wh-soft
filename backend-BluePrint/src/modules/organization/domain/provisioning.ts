@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'crypto';
 import { Capability, isCapability, OperationalProfile, PROFILE_PRESETS } from './capability.model';
+import { passwordFitsBcrypt } from './platform-permissions';
 
 /**
  * Administrator-controlled provisioning rules. Pure functions, no I/O.
@@ -98,6 +99,9 @@ export function validateInvitationEmail(email: string): string {
 export function validatePassword(password: string): void {
   if (typeof password !== 'string' || password.length < MIN_PASSWORD_LENGTH || password.length > 128) {
     throw new ProvisioningValidationError(`password must be ${MIN_PASSWORD_LENGTH}-128 characters`);
+  }
+  if (!passwordFitsBcrypt(password)) {
+    throw new ProvisioningValidationError('password must be at most 72 bytes in UTF-8');
   }
 }
 

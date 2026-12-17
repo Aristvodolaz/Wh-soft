@@ -269,5 +269,29 @@ describePg('Platform provisioning (PostgreSQL, migrated schema)', () => {
       await expect(service.acceptInvitation(token, 'correct horse battery')).rejects.toBeInstanceOf(UnauthorizedException);
       expect(await audits(tenantId, 'INVITATION_REVOKED')).toBe(1);
     });
+
+    it('reissue invalidates the old token and the new one is accepted once', async () => {
+      const tenantId = await activatedTenant();
+      const email = `reissue-${randomUUID().slice(0, 6)}@example.invalid`;
+      const first = await service.inviteAdministrator(ACTOR, tenantId, { email, firstName: 'A', lastName: 'B' });
+      const second = await service.reissueInvitation(ACTOR, first.invitationId, 'Synthetic reissue test');
+      await expect(service.acceptInvitation(first.token, 'correct horse battery')).rejects.toBeInstanceOf(UnauthorizedException);
+      const accepted = await service.acceptInvitation(second.token, 'correct horse battery');
+      userIds.push(accepted.userId);
+      expect(await audits(tenantId, 'INVITATION_REISSUED')).toBe(1);
+    });
+
+    it('suspension is reversible and keeps the organisation row and its trial', async () => {
+      const tenantId = await activatedTenant();
+      const before = await activated(tenantId);
+      await service.suspendOrganization(ACTOR, tenantId, 'Synthetic suspension test');
+      expect((await ds.query(`SELECT is_active FROM tenants WHERE id = $1`, [tenantId]))[0].is_active).toBe(false);
+      await expect(service.suspendOrganization(ACTOR, tenantId, 'again')).rejects.toBeInstanceOf(ConflictException);
+      await service.reactivateOrganization(ACTOR, tenantId, 'Synthetic reactivation test');
+      const after = await activated(tenantId);
+      expect(after.trial_ends_at.getTime()).toBe(before.trial_ends_at.getTime());
+      expect(await audits(tenantId, 'ORGANIZATION_SUSPENDED')).toBe(1);
+      expect(await audits(tenantId, 'ORGANIZATION_REACTIVATED')).toBe(1);
+    });
   });
 });

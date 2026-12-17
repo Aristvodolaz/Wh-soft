@@ -9,6 +9,7 @@ import { OrganizationProfile } from './domain/organization-profile.entity';
 import { TypeOrmDefaultStorageStore } from './infrastructure/typeorm-default-storage.store';
 import { OrganizationController } from './interface/organization.controller';
 import { ProvisioningService } from './application/provisioning.service';
+import { PlatformAdminsService } from './application/platform-admins.service';
 import { InvitationController, PlatformController } from './interface/platform.controller';
 import { PlatformAdminGuard } from './interface/platform-admin.guard';
 
@@ -19,6 +20,7 @@ import { PlatformAdminGuard } from './interface/platform-admin.guard';
     OrganizationService,
     MicroStockService,
     ProvisioningService,
+    PlatformAdminsService,
     PlatformAdminGuard,
     DefaultStorageService,
     { provide: DEFAULT_STORAGE_STORE, useClass: TypeOrmDefaultStorageStore },

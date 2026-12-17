@@ -25,11 +25,18 @@ import {
 } from '../domain/provisioning';
 import { ORGANIZATION_CLOCK, Clock } from './organization.service';
 import { DefaultStorageService } from './default-storage.service';
+import { writePlatformAudit } from './platform-audit';
+
+export interface IssuedInvitation {
+  invitationId: string;
+  token: string;
+  expiresAt: Date;
+}
 
 /**
- * Platform administration: creates organisations, activates them, and invites their first
- * administrator. The HTTP layer enforces the platform administrator guard. Every state change
- * writes its audit row in the same transaction as the change.
+ * Platform administration: creates organisations, activates and suspends them, and invites their first
+ * administrator. The HTTP layer enforces the platform permission. Every state change writes its audit
+ * row in the same transaction as the change.
  */
 @Injectable()
 export class ProvisioningService {
@@ -140,6 +147,30 @@ export class ProvisioningService {
   }
 
   /**
+   * Suspends an organisation. is_active=false stops its existing sessions on their next request
+   * (the JWT strategy checks the tenant on every request). Customer data and subscription state are kept.
+   */
+  async suspendOrganization(actorId: string, tenantId: string, reason: string): Promise<void> {
+    const why = this.nameOrThrow(reason, 'reason');
+    await this.dataSource.transaction(async (m) => {
+      const row = await this.lockTenant(m, tenantId);
+      if (!row.is_active) throw new ConflictException('organisation is already suspended');
+      await m.query(`UPDATE tenants SET is_active = false WHERE id = $1`, [tenantId]);
+      await this.audit(m, actorId, tenantId, 'ORGANIZATION_SUSPENDED', { isActive: true }, { isActive: false }, why);
+    });
+  }
+
+  async reactivateOrganization(actorId: string, tenantId: string, reason: string): Promise<void> {
+    const why = this.nameOrThrow(reason, 'reason');
+    await this.dataSource.transaction(async (m) => {
+      const row = await this.lockTenant(m, tenantId);
+      if (row.is_active) throw new ConflictException('organisation is not suspended');
+      await m.query(`UPDATE tenants SET is_active = true WHERE id = $1`, [tenantId]);
+      await this.audit(m, actorId, tenantId, 'ORGANIZATION_REACTIVATED', { isActive: false }, { isActive: true }, why);
+    });
+  }
+
+  /**
    * Issues a single-use invitation for the first organisation administrator. Returns the raw token
    * once; only its hash is stored. Nothing is emailed here: delivery is an approved out-of-band channel.
    */
@@ -147,43 +178,48 @@ export class ProvisioningService {
     actorId: string,
     tenantId: string,
     input: { email: string; firstName: string; lastName: string },
-  ): Promise<{ invitationId: string; token: string; expiresAt: Date }> {
+  ): Promise<IssuedInvitation> {
     const email = this.validated(() => validateInvitationEmail(input.email));
     const firstName = this.nameOrThrow(input.firstName, 'firstName');
     const lastName = this.nameOrThrow(input.lastName, 'lastName');
 
     return this.dataSource.transaction(async (m) => {
-      const tenant = await this.lockTenant(m, tenantId);
-      if (!tenant.activated_at) throw new ConflictException('activate the organisation before inviting its administrator');
-      if (!tenant.is_active) throw new ConflictException('organisation is not active');
+      const issued = await this.issueInvitation(m, actorId, tenantId, email, firstName, lastName);
+      await this.audit(m, actorId, tenantId, 'ORG_ADMIN_INVITED', null, { invitationId: issued.invitationId, email, expiresAt: issued.expiresAt.toISOString() }, null);
+      return issued;
+    });
+  }
 
-      const [taken] = await m.query(`SELECT 1 FROM users WHERE tenant_id = $1 AND lower(email) = $2`, [tenantId, email]);
-      if (taken) throw new ConflictException('this email already has an account in the organisation');
-
-      const { token, tokenHash } = newInvitationToken();
-      const invitationId = randomUUID();
-      const createdAt = this.now();
-      const expiresAt = new Date(createdAt.getTime() + INVITATION_TTL_MS);
-      try {
-        await m.query(
-          `INSERT INTO organization_invitations
-             (id, tenant_id, email, first_name, last_name, role, token_hash, expires_at, created_by, created_at)
-           VALUES ($1, $2, $3, $4, $5, 'SUPER_ADMIN', $6, $7, $8, $9)`,
-          [invitationId, tenantId, email, firstName, lastName, tokenHash, expiresAt, actorId, createdAt],
-        );
-      } catch (err) {
-        if (isUniqueViolation(err)) throw new ConflictException('an open invitation already exists for this email');
-        throw err;
-      }
-      await this.audit(m, actorId, tenantId, 'ORG_ADMIN_INVITED', null, { invitationId, email, expiresAt: expiresAt.toISOString() }, null);
-      return { invitationId, token, expiresAt };
+  /**
+   * Replaces an open invitation with a new token. The old token stops working in the same transaction,
+   * so at most one open invitation exists for the email.
+   */
+  async reissueInvitation(actorId: string, invitationId: string, reason: string): Promise<IssuedInvitation> {
+    const why = this.nameOrThrow(reason, 'reason');
+    return this.dataSource.transaction(async (m) => {
+      const [inv] = await m.query(
+        `SELECT id, tenant_id, email, first_name, last_name FROM organization_invitations
+          WHERE id = $1 AND consumed_at IS NULL AND revoked_at IS NULL FOR UPDATE`,
+        [invitationId],
+      );
+      if (!inv) throw new NotFoundException('invitation not found or no longer open');
+      const tenantId = inv.tenant_id as string;
+      await m.query(`UPDATE organization_invitations SET revoked_at = $2 WHERE id = $1`, [invitationId, this.now()]);
+      const issued = await this.issueInvitation(
+        m, actorId, tenantId, inv.email as string, inv.first_name as string, inv.last_name as string,
+      );
+      await this.audit(m, actorId, tenantId, 'INVITATION_REISSUED', { invitationId }, {
+        invitationId: issued.invitationId,
+        expiresAt: issued.expiresAt.toISOString(),
+      }, why);
+      return issued;
     });
   }
 
   async revokeInvitation(actorId: string, invitationId: string, reason: string): Promise<void> {
     const why = this.nameOrThrow(reason, 'reason');
     await this.dataSource.transaction(async (m) => {
-      // TypeORM returns [rows, rowCount] for UPDATE, so the first row sits one level deeper.
+      // UPDATE returns [rows, rowCount] in TypeORM, so the first row sits one level deeper.
       const [[row]] = await m.query(
         `UPDATE organization_invitations SET revoked_at = $2
           WHERE id = $1 AND consumed_at IS NULL AND revoked_at IS NULL
@@ -238,6 +274,40 @@ export class ProvisioningService {
     });
   }
 
+  /** Checks that the organisation can receive an invitation, then inserts a hash-only row. */
+  private async issueInvitation(
+    m: EntityManager,
+    actorId: string,
+    tenantId: string,
+    email: string,
+    firstName: string,
+    lastName: string,
+  ): Promise<IssuedInvitation> {
+    const tenant = await this.lockTenant(m, tenantId);
+    if (!tenant.activated_at) throw new ConflictException('activate the organisation before inviting its administrator');
+    if (!tenant.is_active) throw new ConflictException('organisation is not active');
+
+    const [taken] = await m.query(`SELECT 1 FROM users WHERE tenant_id = $1 AND lower(email) = $2`, [tenantId, email]);
+    if (taken) throw new ConflictException('this email already has an account in the organisation');
+
+    const { token, tokenHash } = newInvitationToken();
+    const invitationId = randomUUID();
+    const createdAt = this.now();
+    const expiresAt = new Date(createdAt.getTime() + INVITATION_TTL_MS);
+    try {
+      await m.query(
+        `INSERT INTO organization_invitations
+           (id, tenant_id, email, first_name, last_name, role, token_hash, expires_at, created_by, created_at)
+         VALUES ($1, $2, $3, $4, $5, 'SUPER_ADMIN', $6, $7, $8, $9)`,
+        [invitationId, tenantId, email, firstName, lastName, tokenHash, expiresAt, actorId, createdAt],
+      );
+    } catch (err) {
+      if (isUniqueViolation(err)) throw new ConflictException('an open invitation already exists for this email');
+      throw err;
+    }
+    return { invitationId, token, expiresAt };
+  }
+
   private async lockTenant(m: EntityManager, tenantId: string): Promise<Record<string, any>> {
     const [row] = await m.query(
       `SELECT id, is_active, activated_at, trial_ends_at, operational_profile FROM tenants WHERE id = $1 FOR UPDATE`,
@@ -247,7 +317,7 @@ export class ProvisioningService {
     return row;
   }
 
-  private async audit(
+  private audit(
     m: EntityManager,
     actorId: string,
     tenantId: string | null,
@@ -256,11 +326,7 @@ export class ProvisioningService {
     next: object | null,
     reason: string | null,
   ): Promise<void> {
-    await m.query(
-      `INSERT INTO platform_audit_log (actor_user_id, target_tenant_id, operation, previous_values, new_values, reason)
-       VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6)`,
-      [actorId, tenantId, operation, previous ? JSON.stringify(previous) : null, next ? JSON.stringify(next) : null, reason],
-    );
+    return writePlatformAudit(m, actorId, tenantId, operation, previous, next, reason);
   }
 
   private validated<T>(fn: () => T): T {
