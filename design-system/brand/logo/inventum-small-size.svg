@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" role="img" aria-label="INVENTUM symbol optimised for 24 px">
-  <!-- Editable: wordmark is stroked paths (no font needed). Colours are token values; #EA580C is a proposed token (color.accent.500). -->
+  <!-- Editable: wordmark is stroked paths (no font needed). Colours are canonical token values except #EA580C, which is a proposed colour (color.accent.500) not yet in the tokens and pending owner approval. -->
   <title>INVENTUM symbol optimised for 24 px</title>
 <rect x="0" y="0" width="6" height="6" rx="1.2" fill="#2563EB"/><rect x="0" y="9" width="6" height="6" rx="1.2" fill="#2563EB"/><rect x="9" y="9" width="6" height="6" rx="1.2" fill="#2563EB"/><rect x="9" y="18" width="6" height="6" rx="1.2" fill="#2563EB"/><rect x="18" y="18" width="6" height="6" rx="1.2" fill="#2563EB"/><rect x="0" y="18" width="6" height="6" rx="1.2" fill="#C2410C"/>
 </svg>
