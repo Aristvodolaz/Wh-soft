@@ -8,13 +8,18 @@ import { ORGANIZATION_CLOCK, OrganizationService } from './application/organizat
 import { OrganizationProfile } from './domain/organization-profile.entity';
 import { TypeOrmDefaultStorageStore } from './infrastructure/typeorm-default-storage.store';
 import { OrganizationController } from './interface/organization.controller';
+import { ProvisioningService } from './application/provisioning.service';
+import { InvitationController, PlatformController } from './interface/platform.controller';
+import { PlatformAdminGuard } from './interface/platform-admin.guard';
 
 @Module({
   imports: [TypeOrmModule.forFeature([OrganizationProfile]), InventoryModule],
-  controllers: [OrganizationController, MicroController],
+  controllers: [OrganizationController, MicroController, PlatformController, InvitationController],
   providers: [
     OrganizationService,
     MicroStockService,
+    ProvisioningService,
+    PlatformAdminGuard,
     DefaultStorageService,
     { provide: DEFAULT_STORAGE_STORE, useClass: TypeOrmDefaultStorageStore },
     { provide: ORGANIZATION_CLOCK, useValue: () => new Date() },
