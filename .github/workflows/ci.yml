@@ -5,6 +5,26 @@ on:
   pull_request:
 
 jobs:
+  prepare_credentials:
+    name: Prepare per-run CI credentials
+    runs-on: ubuntu-latest
+    outputs:
+      db_password: ${{ steps.generate.outputs.db_password }}
+      jwt_secret: ${{ steps.generate.outputs.jwt_secret }}
+      jwt_refresh_secret: ${{ steps.generate.outputs.jwt_refresh_secret }}
+    steps:
+      - id: generate
+        run: |
+          db=$(openssl rand -hex 24)
+          jwt=$(openssl rand -hex 32)
+          refresh=$(openssl rand -hex 32)
+          echo "::add-mask::$db"
+          echo "::add-mask::$jwt"
+          echo "::add-mask::$refresh"
+          echo "db_password=$db" >> "$GITHUB_OUTPUT"
+          echo "jwt_secret=$jwt" >> "$GITHUB_OUTPUT"
+          echo "jwt_refresh_secret=$refresh" >> "$GITHUB_OUTPUT"
+
   backend:
     name: Backend
     runs-on: ubuntu-latest
@@ -62,6 +82,7 @@ jobs:
 
   backend-e2e:
     name: Backend e2e
+    needs: prepare_credentials
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -71,7 +92,7 @@ jobs:
         image: postgres:16-alpine
         env:
           POSTGRES_USER: inventum_ci
-          POSTGRES_PASSWORD: ${{ secrets.CI_DB_PASSWORD }}
+          POSTGRES_PASSWORD: ${{ needs.prepare_credentials.outputs.db_password }}
           POSTGRES_DB: wms_test
         ports:
           - 5433:5432
@@ -97,13 +118,13 @@ jobs:
       DB_HOST: localhost
       DB_PORT: 5433
       DB_USER: inventum_ci
-      DB_PASSWORD: ${{ secrets.CI_DB_PASSWORD }}
+      DB_PASSWORD: ${{ needs.prepare_credentials.outputs.db_password }}
       DB_NAME: wms_test
       DB_SSL: false
       REDIS_HOST: localhost
       REDIS_PORT: 6380
-      JWT_SECRET: ${{ secrets.CI_JWT_SECRET }}
-      JWT_REFRESH_SECRET: test-refresh-secret-must-be-at-least-32
+      JWT_SECRET: ${{ needs.prepare_credentials.outputs.jwt_secret }}
+      JWT_REFRESH_SECRET: ${{ needs.prepare_credentials.outputs.jwt_refresh_secret }}
       THROTTLE_TTL: 60
       THROTTLE_LIMIT: 100
     steps:
@@ -114,7 +135,13 @@ jobs:
           cache: npm
           cache-dependency-path: backend-BluePrint/package-lock.json
       - run: npm ci
-      - run: cp .env.test.example .env.test
+      - name: Write test environment with per-run credentials
+        run: |
+          cp .env.test.example .env.test
+          sed -i -e "s|^DB_USER=.*|DB_USER=inventum_ci|" \
+            -e "s|^DB_PASSWORD=.*|DB_PASSWORD=${DB_PASSWORD}|" \
+            -e "s|^JWT_SECRET=.*|JWT_SECRET=${JWT_SECRET}|" \
+            -e "s|^JWT_REFRESH_SECRET=.*|JWT_REFRESH_SECRET=${JWT_REFRESH_SECRET}|" .env.test
       - run: npm run migration:run
       - run: npm run test:e2e
 
