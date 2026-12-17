@@ -70,13 +70,13 @@ jobs:
       postgres:
         image: postgres:16-alpine
         env:
-          POSTGRES_USER: wms_user
-          POSTGRES_PASSWORD: wms_password
+          POSTGRES_USER: inventum_ci
+          POSTGRES_PASSWORD: ${{ secrets.CI_DB_PASSWORD }}
           POSTGRES_DB: wms_test
         ports:
           - 5433:5432
         options: >-
-          --health-cmd "pg_isready -U wms_user -d wms_test"
+          --health-cmd "pg_isready -U inventum_ci -d wms_test"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
@@ -96,13 +96,13 @@ jobs:
       ENV_FILE: .env.test
       DB_HOST: localhost
       DB_PORT: 5433
-      DB_USER: wms_user
-      DB_PASSWORD: wms_password
+      DB_USER: inventum_ci
+      DB_PASSWORD: ${{ secrets.CI_DB_PASSWORD }}
       DB_NAME: wms_test
       DB_SSL: false
       REDIS_HOST: localhost
       REDIS_PORT: 6380
-      JWT_SECRET: test-jwt-secret-must-be-at-least-32-chars
+      JWT_SECRET: ${{ secrets.CI_JWT_SECRET }}
       JWT_REFRESH_SECRET: test-refresh-secret-must-be-at-least-32
       THROTTLE_TTL: 60
       THROTTLE_LIMIT: 100
