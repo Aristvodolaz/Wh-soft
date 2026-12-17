@@ -16,9 +16,10 @@ describe('trialWindow: calendar edge cases', () => {
     expect(w.trialEndsAt.toISOString()).toBe('2027-02-15T08:30:00.000Z');
   });
 
-  it('time zone boundary: 2027-01-31T23:30Z is already 2027-02-01 in Asia/Tokyo, so it ends 2027-05-01 08:30 JST', () => {
-    const w = trialWindow(new Date('2027-01-31T23:30:00Z'), 'Asia/Tokyo'); // 2027-02-01 08:30 JST
-    expect(w.trialEndsAt.toISOString()).toBe('2027-04-30T23:30:00.000Z'); // = 2027-05-01 08:30 JST
+  it('time zone changes the end: 2026-01-30T15:00Z is Jan 31 in Tokyo, so the trial ends Apr 30 in Tokyo (Apr 29 15:00Z) but Apr 30 15:00Z in UTC', () => {
+    const at = new Date('2026-01-30T15:00:00Z');
+    expect(trialWindow(at).trialEndsAt.toISOString()).toBe('2026-04-30T15:00:00.000Z');
+    expect(trialWindow(at, 'Asia/Tokyo').trialEndsAt.toISOString()).toBe('2026-04-29T15:00:00.000Z');
   });
 });
 

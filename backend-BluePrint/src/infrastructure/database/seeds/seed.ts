@@ -15,7 +15,7 @@
  *   SEED_TENANT_NAME    — tenant display name   (default: "WMS Demo")
  *   SEED_TENANT_SLUG    — tenant URL slug        (default: "wms-demo")
  *   SEED_ADMIN_EMAIL    — super admin email      (default: "admin@wms-demo.com")
- *   SEED_ADMIN_PASSWORD — super admin password   (default: "Admin1234!")
+ *   SEED_ADMIN_PASSWORD — super admin password   (required; no default)
  */
 
 import 'reflect-metadata';
@@ -33,6 +33,7 @@ const BCRYPT_ROUNDS = 12;
 async function seed(): Promise<void> {
   const bootstrapOnly = process.argv.includes('--bootstrap-only');
   if (!bootstrapOnly) assertDemoSeedAllowed();
+  if (!process.env.SEED_ADMIN_PASSWORD) throw new Error('SEED_ADMIN_PASSWORD is required');
 
   console.log('[Seed] Connecting to database…');
   await AppDataSource.initialize();
@@ -45,7 +46,7 @@ async function seed(): Promise<void> {
     const tenantName = process.env.SEED_TENANT_NAME ?? 'WMS Demo';
     const tenantSlug = process.env.SEED_TENANT_SLUG ?? 'wms-demo';
     const adminEmail = process.env.SEED_ADMIN_EMAIL ?? 'admin@wms-demo.com';
-    const adminPassword = process.env.SEED_ADMIN_PASSWORD ?? 'Admin1234!';
+    const adminPassword = process.env.SEED_ADMIN_PASSWORD;
 
     // ── Check if tenant already exists ───────────────────────────────────────
     const existingTenant = await queryRunner.query(
