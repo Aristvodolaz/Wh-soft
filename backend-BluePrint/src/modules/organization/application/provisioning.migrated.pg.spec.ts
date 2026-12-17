@@ -141,6 +141,19 @@ describePg('Platform provisioning (PostgreSQL, migrated schema)', () => {
       expect(err.message).not.toMatch(/duplicate key|constraint|relation|SQL/i);
     });
 
+    it('lists organisations with a literal search and reports the total past the last page', async () => {
+      const token = `Listing${randomUUID().slice(0, 8)}`;
+      const { tenantId } = await service.createOrganization(ACTOR, draft({ name: `Synthetic ${token}` }));
+      tenantIds.push(tenantId);
+      const found = await service.listOrganizations({ page: 1, pageSize: 10, search: token });
+      expect(found.total).toBe(1);
+      expect(found.items[0]).toMatchObject({ id: tenantId, subscriptionStatus: 'PENDING', isActive: true, userCount: 0 });
+      // A LIKE metacharacter must match literally, not as a wildcard.
+      expect((await service.listOrganizations({ page: 1, pageSize: 10, search: '%' })).total).toBe(0);
+      const beyond = await service.listOrganizations({ page: 999, pageSize: 10, search: token });
+      expect(beyond).toMatchObject({ items: [], total: 1 });
+    });
+
     it('refuses an unknown capability before any write', async () => {
       await expect(service.createOrganization(ACTOR, draft({ capabilities: ['FREE_EVERYTHING'] })))
         .rejects.toBeInstanceOf(BadRequestException);

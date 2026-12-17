@@ -1,0 +1,100 @@
+import { INestApplication } from '@nestjs/common';
+import { randomUUID } from 'crypto';
+import * as bcrypt from 'bcryptjs';
+import * as request from 'supertest';
+import { DataSource } from 'typeorm';
+import { createE2eApp } from './create-e2e-app';
+
+/**
+ * Platform administration over HTTP, against the migrated test database.
+ * Synthetic tenants and users are created per run and removed afterwards.
+ */
+describe('Platform administration (e2e)', () => {
+  let app: INestApplication;
+  let ds: DataSource;
+  const tag = randomUUID().slice(0, 8);
+  const platformTenant = randomUUID();
+  const tenantUser = randomUUID();
+  const platformUser = randomUUID();
+  const password = `Synthetic-${tag}-Passw0rd!`;
+  const createdOrgs: string[] = [];
+
+  beforeAll(async () => {
+    app = await createE2eApp();
+    ds = app.get(DataSource);
+    const hash = await bcrypt.hash(password, 12);
+    await ds.query(`INSERT INTO tenants (id, name, slug) VALUES ($1, 'Synthetic E2E', $2)`, [platformTenant, `synthetic-e2e-p-${tag}`]);
+    await ds.query(
+      `INSERT INTO users (id, tenant_id, email, password_hash, first_name, last_name, role, is_active)
+       VALUES ($1, $2, $3, $4, 'Synthetic', 'Platform', 'SUPER_ADMIN', true),
+              ($5, $2, $6, $4, 'Synthetic', 'Tenant', 'SUPER_ADMIN', true)`,
+      [platformUser, platformTenant, `platform-${tag}@example.invalid`, hash, tenantUser, `tenant-${tag}@example.invalid`],
+    );
+    await ds.query(`INSERT INTO platform_admins (user_id, role) VALUES ($1, 'PLATFORM_SUPER_ADMIN')`, [platformUser]);
+  });
+
+  afterAll(async () => {
+    if (ds?.isInitialized) {
+      await ds.query(`DELETE FROM platform_audit_log WHERE target_tenant_id = ANY($1::uuid[]) OR actor_user_id = $2`, [[...createdOrgs, platformTenant], platformUser]);
+      await ds.query(`DELETE FROM organization_invitations WHERE tenant_id = ANY($1::uuid[])`, [createdOrgs]);
+      await ds.query(`DELETE FROM platform_admins WHERE user_id = $1`, [platformUser]);
+      await ds.query(`DELETE FROM tenants WHERE id = ANY($1::uuid[])`, [[...createdOrgs, platformTenant]]);
+    }
+    await app.close();
+  });
+
+  async function login(email: string): Promise<string> {
+    const res = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email, password, tenantSlug: `synthetic-e2e-p-${tag}` })
+      .expect(200);
+    return res.body.data.accessToken as string;
+  }
+
+  it('refuses the platform endpoints without a token', () =>
+    request(app.getHttpServer()).get('/api/v1/platform/me').expect(401));
+
+  it('refuses a tenant administrator who holds no platform grant', async () => {
+    // Log in as the tenant user in the same synthetic tenant.
+    const token = await login(`tenant-${tag}@example.invalid`);
+    await request(app.getHttpServer())
+      .get('/api/v1/platform/me')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(403);
+  });
+
+  it('returns the platform role and its permissions to a platform administrator', async () => {
+    const token = await login(`platform-${tag}@example.invalid`);
+    const res = await request(app.getHttpServer())
+      .get('/api/v1/platform/me')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(res.body.data.role).toBe('PLATFORM_SUPER_ADMIN');
+    expect(res.body.data.permissions).toEqual(expect.arrayContaining(['ORGANIZATIONS_VIEW', 'PLATFORM_ADMINS_MANAGE']));
+  });
+
+  it('lists an organisation created through the API and finds it by search', async () => {
+    const token = await login(`platform-${tag}@example.invalid`);
+    const name = `Synthetic Listing ${tag}`;
+    const created = await request(app.getHttpServer())
+      .post('/api/v1/platform/organizations')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        name,
+        slug: `synthetic-e2e-org-${tag}`,
+        operationalProfile: 'MICRO',
+        industryProfile: 'RETAIL',
+        provisioningKey: `e2e-${tag}-${randomUUID().slice(0, 8)}`,
+      })
+      .expect(201);
+    createdOrgs.push(created.body.data.tenantId);
+
+    const listed = await request(app.getHttpServer())
+      .get('/api/v1/platform/organizations')
+      .query({ search: name, pageSize: 10 })
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(listed.body.data.total).toBe(1);
+    expect(listed.body.data.items[0]).toMatchObject({ name, subscriptionStatus: 'PENDING', isActive: true });
+  });
+});

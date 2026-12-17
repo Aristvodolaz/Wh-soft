@@ -7,6 +7,9 @@ import { passwordFitsBcrypt } from './platform-permissions';
  * Organisations are created by platform administrators only; there is no public registration.
  */
 
+/** The operator organisation holding platform administrators. It is not a customer and is hidden from lists. */
+export const PLATFORM_OPERATOR_SLUG = 'inventum-platform';
+
 export const INDUSTRY_PROFILES = [
   'GENERAL',
   'RETAIL',

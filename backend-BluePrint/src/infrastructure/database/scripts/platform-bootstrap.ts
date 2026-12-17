@@ -16,10 +16,13 @@ import { randomUUID } from 'crypto';
 import { resolve } from 'path';
 import * as readline from 'readline';
 import * as bcrypt from 'bcryptjs';
-import { validateInvitationEmail, validatePassword } from '../../../modules/organization/domain/provisioning';
+import {
+  PLATFORM_OPERATOR_SLUG as OPERATOR_SLUG,
+  validateInvitationEmail,
+  validatePassword,
+} from '../../../modules/organization/domain/provisioning';
 import { writePlatformAudit } from '../../../modules/organization/application/platform-audit';
 
-const OPERATOR_SLUG = 'inventum-platform';
 const OPERATOR_KEY = 'inventum-platform-operator';
 const LOCK_KEY = 'inventum:platform-bootstrap';
 

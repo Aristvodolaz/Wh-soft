@@ -1,17 +1,18 @@
-import { Body, Controller, Header, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { Throttle } from '@nestjs/throttler';
 import { CurrentUser, JwtPayload } from '../../../shared/decorators/current-user.decorator';
 import { Public } from '../../../shared/decorators/public.decorator';
 import { PlatformAdminsService } from '../application/platform-admins.service';
 import { ProvisioningService } from '../application/provisioning.service';
-import { PlatformPermission } from '../domain/platform-permissions';
+import { ALL_PLATFORM_PERMISSIONS, hasPlatformPermission, PlatformPermission } from '../domain/platform-permissions';
 import {
   AcceptInvitationDto,
   ActivateOrganizationDto,
   CreateOrganizationDto,
   GrantPlatformRoleDto,
   InviteAdministratorDto,
+  ListOrganizationsQueryDto,
   ReasonDto,
 } from './platform.dto';
 import { PlatformAdminGuard, RequirePlatformPermission } from './platform-admin.guard';
@@ -24,6 +25,21 @@ export class PlatformController {
     private readonly provisioning: ProvisioningService,
     private readonly platformAdmins: PlatformAdminsService,
   ) {}
+
+  /** The caller's platform role and its permissions. Any active platform grant may read it. */
+  @Get('me')
+  me(@Req() req: { platformRole: string }) {
+    return {
+      role: req.platformRole,
+      permissions: ALL_PLATFORM_PERMISSIONS.filter((p) => hasPlatformPermission(req.platformRole, p)),
+    };
+  }
+
+  @Get('organizations')
+  @RequirePlatformPermission(PlatformPermission.ORGANIZATIONS_VIEW)
+  listOrganizations(@Query() query: ListOrganizationsQueryDto) {
+    return this.provisioning.listOrganizations(query);
+  }
 
   @Post('organizations')
   @RequirePlatformPermission(PlatformPermission.ORGANIZATIONS_CREATE)

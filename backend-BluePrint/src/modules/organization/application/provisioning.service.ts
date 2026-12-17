@@ -17,6 +17,7 @@ import {
   INVITATION_TTL_MS,
   newInvitationToken,
   OrganizationDraft,
+  PLATFORM_OPERATOR_SLUG,
   provisioningFingerprint,
   ProvisioningValidationError,
   validateInvitationEmail,
@@ -168,6 +169,32 @@ export class ProvisioningService {
       await m.query(`UPDATE tenants SET is_active = true WHERE id = $1`, [tenantId]);
       await this.audit(m, actorId, tenantId, 'ORGANIZATION_REACTIVATED', { isActive: false }, { isActive: true }, why);
     });
+  }
+
+  /** Customer organisations, newest first. Read-only, so no audit row. */
+  async listOrganizations(q: { page: number; pageSize: number; search?: string }) {
+    const search = q.search?.trim();
+    // Escape LIKE metacharacters so user input matches literally.
+    const pattern = search ? `%${search.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
+    const where = `t.slug <> $1 AND ($2::text IS NULL OR t.name ILIKE $2 OR t.slug ILIKE $2)`;
+    const params = [PLATFORM_OPERATOR_SLUG, pattern];
+    const [{ total }] = await this.dataSource.query(`SELECT count(*)::int AS total FROM tenants t WHERE ${where}`, params);
+    const items = await this.dataSource.query(
+      `SELECT t.id, t.name, t.slug,
+              t.operational_profile AS "operationalProfile",
+              t.industry_profile AS "industryProfile",
+              t.subscription_status AS "subscriptionStatus",
+              t.is_active AS "isActive",
+              t.activated_at AS "activatedAt",
+              t.trial_ends_at AS "trialEndsAt",
+              (SELECT count(*)::int FROM users u WHERE u.tenant_id = t.id AND u.is_active) AS "userCount"
+         FROM tenants t
+        WHERE ${where}
+        ORDER BY t.created_at DESC, t.id
+        LIMIT $3 OFFSET $4`,
+      [...params, q.pageSize, (q.page - 1) * q.pageSize],
+    );
+    return { items, total, page: q.page, pageSize: q.pageSize };
   }
 
   /**

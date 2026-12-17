@@ -43,10 +43,10 @@ const ADMIN_PERMISSIONS: readonly PlatformPermission[] = [
   PlatformPermission.PLATFORM_AUDIT_VIEW,
 ];
 
-const ALL_PERMISSIONS = Object.values(PlatformPermission) as PlatformPermission[];
+export const ALL_PLATFORM_PERMISSIONS = Object.values(PlatformPermission) as PlatformPermission[];
 
 export function hasPlatformPermission(role: string, permission: PlatformPermission): boolean {
-  if (role === 'PLATFORM_SUPER_ADMIN') return ALL_PERMISSIONS.includes(permission);
+  if (role === 'PLATFORM_SUPER_ADMIN') return ALL_PLATFORM_PERMISSIONS.includes(permission);
   if (role === 'PLATFORM_ADMIN') return ADMIN_PERMISSIONS.includes(permission);
   return false;
 }

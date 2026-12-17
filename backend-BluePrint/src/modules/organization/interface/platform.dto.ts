@@ -1,4 +1,5 @@
-import { IsIn, IsOptional, IsString, Length, Matches, IsArray, ArrayMaxSize, IsUUID } from 'class-validator';
+import { Type } from 'class-transformer';
+import { IsIn, IsOptional, IsString, Length, Matches, IsArray, ArrayMaxSize, IsUUID, IsInt, Min, Max } from 'class-validator';
 import { INDUSTRY_PROFILES } from '../domain/provisioning';
 import { PLATFORM_ROLES, PlatformRole } from '../domain/platform-permissions';
 
@@ -24,6 +25,12 @@ export class InviteAdministratorDto {
   @IsString() @Length(3, 255) email!: string;
   @IsString() @Length(1, 100) firstName!: string;
   @IsString() @Length(1, 100) lastName!: string;
+}
+
+export class ListOrganizationsQueryDto {
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) page: number = 1;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) pageSize: number = 25;
+  @IsOptional() @IsString() @Length(1, 100) search?: string;
 }
 
 export class ReasonDto {
