@@ -1,5 +1,11 @@
 # Автономный контур терминала (Transactional Outbox + идемпотентный sync)
 
+> **Статус Android (21.12.2026).** Реализовано на платформенной SQLite (`SqliteLocalStore`), а не на Room:
+> KSP и kapt для Kotlin 2.2.10 нет в локальном кэше Gradle. Код: `offline/LocalStore.kt`, `offline/SyncEngine.kt`,
+> `offline/SqliteLocalStore.kt`, `offline/TerminalOffline.kt`, `data/OfflineTaskController.kt`, `api/SyncContract.kt`.
+> Тесты: `app/src/test/.../offline/` (JVM, 24 теста), `app/src/androidTest/.../SqliteLocalStoreInstrumentedTest.kt`
+> (нужно запустить на устройстве). Правила ниже выполняются, кроме пункта про Room-пример.
+
 Эталонная реализация клиента — `web-BluePrint/src/shared/lib/offline/` (тесты: `__tests__/offline.test.ts`).
 Android-клиент (Room + WorkManager) должен повторять тот же контракт.
 

@@ -62,3 +62,25 @@ describe('task access policy', () => {
     }
   });
 });
+
+describe('warehouse allowlist on task actions', () => {
+  const WH_A = '11111111-1111-4111-8111-111111111111';
+  const WH_B = '22222222-2222-4222-8222-222222222222';
+  const worker = (readWarehouseIds: string[] | null): TaskActor => ({
+    id: 'w1',
+    tenantId: 't1',
+    role: Role.WORKER,
+    readWarehouseIds,
+  });
+  const task = { tenantId: 't1', warehouseId: WH_B, assignedTo: 'w1', status: TaskStatus.IN_PROGRESS };
+
+  it('denies a task in a warehouse outside the allowlist, even when assigned to the worker', () => {
+    expect(decideTaskAccess(worker([WH_A]), 'complete', task)).toBe('deny');
+    expect(decideTaskAccess(worker([WH_A]), 'read', task)).toBe('deny');
+  });
+
+  it('allows a task in an allowed warehouse, and no restriction when the list is null', () => {
+    expect(decideTaskAccess(worker([WH_B]), 'complete', task)).toBe('allow');
+    expect(decideTaskAccess(worker(null), 'complete', task)).toBe('allow');
+  });
+});

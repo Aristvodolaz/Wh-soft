@@ -228,6 +228,7 @@ export class InventoryService {
       const items = await this.inventoryItemRepository.findByCell(cell.id, tenantId);
       return {
         matchType: 'CELL',
+        cellId: cell.id,
         cellCode: cell.code,
         zoneCode: cell.zone?.code,
         inventoryItems: items.map(this.toItemResponse),

@@ -71,6 +71,9 @@ export class ScanResultDto {
   @ApiPropertyOptional({ type: [InventoryItemResponseDto] })
   inventoryItems?: InventoryItemResponseDto[];
 
+  @ApiPropertyOptional({ description: 'Cell id when matchType is CELL (needed to complete receive/put-away tasks).' })
+  cellId?: string;
+
   @ApiPropertyOptional({ description: 'Cell code when matchType is CELL.' })
   cellCode?: string;
 

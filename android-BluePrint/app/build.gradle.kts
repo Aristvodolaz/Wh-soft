@@ -14,6 +14,7 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Release has no built-in server: the user enters an https base URL at sign-in.
         buildConfigField("String", "DEFAULT_API_BASE_URL", "\"\"")
     }
@@ -58,7 +59,11 @@ dependencies {
     // 4.12 is the last OkHttp that compiles against the installed API 36 platform.
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
+    // Background outbox sync when the network returns; cached in the local Gradle store.
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
 
     testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }

@@ -81,6 +81,8 @@ data class ServerScanResult(
     val cellCode: String?,
     val zoneCode: String?,
     val inventoryItems: List<ScannedStockItem>,
+    /** Cell id for CELL matches; receive and put-away completions need it. */
+    val cellId: String? = null,
 )
 
 class ApiException(
@@ -251,6 +253,7 @@ fun mapScanResult(body: String): ServerScanResult {
         cellCode = data.optionalString("cellCode"),
         zoneCode = data.optionalString("zoneCode"),
         inventoryItems = inventoryItems,
+        cellId = data.optionalString("cellId"),
     )
 }
 
@@ -262,7 +265,7 @@ fun mapTask(body: String): WorkerTask {
     return parseWorkerTask(row)
 }
 
-private fun parseWorkerTask(row: JsonObject): WorkerTask {
+internal fun parseWorkerTask(row: JsonObject): WorkerTask {
     val rawMetadata = row["metadata"] as? JsonObject
     val metadata = buildMap {
         rawMetadata?.forEach { (key, value) ->
@@ -344,15 +347,15 @@ fun apiUrl(baseUrl: String, path: String): String {
     return normalizeBaseUrl(baseUrl) + "/" + path.trimStart('/')
 }
 
-private fun JsonObject.string(key: String): String = optionalString(key).orEmpty()
+internal fun JsonObject.string(key: String): String = optionalString(key).orEmpty()
 
-private fun JsonObject.optionalString(key: String): String? {
+internal fun JsonObject.optionalString(key: String): String? {
     val value = this[key] ?: return null
     if (value is JsonNull) return null
     return value.jsonPrimitive.contentOrNull
 }
 
-private fun JsonObject.optionalDouble(key: String): Double? {
+internal fun JsonObject.optionalDouble(key: String): Double? {
     val value = this[key] ?: return null
     if (value !is JsonPrimitive || value is JsonNull) return null
     return value.doubleOrNull

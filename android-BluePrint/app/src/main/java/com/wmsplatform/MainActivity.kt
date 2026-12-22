@@ -23,7 +23,12 @@ import com.wmsplatform.data.SessionExpiredException
 import com.wmsplatform.data.SessionManager
 import com.wmsplatform.data.SessionStore
 import com.wmsplatform.data.TaskScanOutcome
-import com.wmsplatform.data.TaskWorkflowController
+import com.wmsplatform.data.TaskScanStatus
+import com.wmsplatform.data.CompletionEvidence
+import com.wmsplatform.data.OfflineTaskController
+import com.wmsplatform.data.syncNoticeText
+import com.wmsplatform.offline.OutboxCounts
+import com.wmsplatform.offline.TerminalOffline
 import com.wmsplatform.data.applyTaskUpdate
 import com.wmsplatform.scanner.HardwareScanEvent
 import com.wmsplatform.scanner.HardwareScannerBridge
@@ -49,7 +54,7 @@ class MainActivity : ComponentActivity() {
         val store = SessionStore(applicationContext)
         val client = WmsClient()
         val sessionManager = SessionManager(client, store)
-        val taskController = TaskWorkflowController(client, sessionManager)
+        val offline = TerminalOffline.create(applicationContext, client, sessionManager)
         val scanController = ScanController(client, sessionManager)
         setContent {
             var darkHighContrast by remember { mutableStateOf(store.isDarkHighContrast()) }
@@ -58,7 +63,7 @@ class MainActivity : ComponentActivity() {
                     WmsApp(
                         store = store,
                         sessionManager = sessionManager,
-                        taskController = taskController,
+                        taskController = offline.tasks,
                         scanController = scanController,
                         hardwareScanEvents = hardwareScannerBridge.events,
                         detectedVendorLabel = vendorDisplayName(hardwareScannerBridge.activeVendor),
@@ -96,7 +101,7 @@ class MainActivity : ComponentActivity() {
 private fun WmsApp(
     store: SessionStore,
     sessionManager: SessionManager,
-    taskController: TaskWorkflowController,
+    taskController: OfflineTaskController,
     scanController: ScanController,
     hardwareScanEvents: SharedFlow<HardwareScanEvent>,
     detectedVendorLabel: String,
@@ -110,6 +115,8 @@ private fun WmsApp(
     var actionLoading by remember { mutableStateOf(false) }
     var scanLoading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var outboxCounts by remember { mutableStateOf(OutboxCounts(pending = 0, rejected = 0)) }
+    var completionEvidence by remember { mutableStateOf(CompletionEvidence()) }
     var taskError by remember { mutableStateOf<String?>(null) }
     var quickScanError by remember { mutableStateOf<String?>(null) }
     var tasks by remember { mutableStateOf<List<WorkerTask>>(emptyList()) }
@@ -171,6 +178,11 @@ private fun WmsApp(
                 }
                 session = store.loadSession()
                 lastTaskScan = outcome
+                // A mismatched scan proves nothing for this task, and a scan that finishes after the
+                // worker moved to another task must not leak into it.
+                if (outcome.status != TaskScanStatus.MISMATCH && selectedTask?.id == task.id) {
+                    completionEvidence = completionEvidence.withScan(outcome.serverResult)
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (expired: SessionExpiredException) {
@@ -257,6 +269,7 @@ private fun WmsApp(
             session = store.loadSession()
             tasks = page.items
             nextCursor = page.nextCursor
+            outboxCounts = taskController.counts()
             page.items.firstOrNull { it.warehouseId.isNotBlank() }?.let {
                 lastWarehouseId = it.warehouseId
             }
@@ -286,6 +299,11 @@ private fun WmsApp(
         }
     }
 
+    // Evidence belongs to one task: a new selection starts from nothing.
+    LaunchedEffect(selectedTask?.id) {
+        completionEvidence = CompletionEvidence()
+    }
+
     fun runTaskTransition(action: suspend () -> WorkerTask) {
         if (actionLoading) return
         scope.launch {
@@ -304,6 +322,7 @@ private fun WmsApp(
                 taskError = failure.message ?: "Операция с заданием не выполнена"
             } finally {
                 actionLoading = false
+                outboxCounts = taskController.counts()
             }
         }
     }
@@ -350,7 +369,11 @@ private fun WmsApp(
             onClaim = { runTaskTransition { taskController.claimTask(currentTask.id) } },
             onStart = { runTaskTransition { taskController.startTask(currentTask.id) } },
             onScanCode = { raw, format -> submitTaskScan(currentTask, raw, format) },
-            onComplete = { notes -> runTaskTransition { taskController.completeTask(currentTask.id, notes) } },
+            onComplete = { notes, quantity ->
+                runTaskTransition {
+                    taskController.completeTask(currentTask.id, notes, completionEvidence.copy(quantity = quantity))
+                }
+            },
             onFail = { reason -> runTaskTransition { taskController.failTask(currentTask.id, reason) } },
         )
         return
@@ -359,6 +382,7 @@ private fun WmsApp(
     TasksScreen(
         role = activeSession.role,
         tasks = tasks,
+        syncNotice = syncNoticeText(outboxCounts),
         darkHighContrast = darkHighContrast,
         loading = loading,
         loadingMore = loadingMore,

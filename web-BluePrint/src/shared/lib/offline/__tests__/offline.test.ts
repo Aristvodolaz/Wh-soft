@@ -131,6 +131,15 @@ describe('Transactional outbox', () => {
     expect(await store.transaction(['outbox'], (tx) => tx.getAll('outbox'))).toHaveLength(0)
   })
 
+  it('refuses to complete a stock-posting task locally: only the handheld can scan it', async () => {
+    const { store, terminal } = setup()
+    await seed(store, { ...task('t1', 'IN_PROGRESS'), type: 'RECEIVE' })
+    await expect(terminal.completeTask('t1')).rejects.toThrow(/ТСД/)
+    expect(await store.transaction(['outbox'], (tx) => tx.getAll('outbox'))).toHaveLength(0)
+    const [local] = await terminal.myTasks()
+    expect(local.status).toBe('IN_PROGRESS')
+  })
+
   it('keeps operation order with a monotonic sequence', async () => {
     const { store, terminal } = setup()
     await seed(store, task('t1'))

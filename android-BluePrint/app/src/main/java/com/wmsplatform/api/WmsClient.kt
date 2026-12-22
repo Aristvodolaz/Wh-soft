@@ -32,7 +32,7 @@ class WmsClient(
     private val http: OkHttpClient = OkHttpClient.Builder()
         .callTimeout(20, TimeUnit.SECONDS)
         .build(),
-) : WmsApi {
+) : WmsApi, SyncApi {
     /** POST /auth/login with tenant slug, email and password. Returns the token pair. */
     override fun login(baseUrl: String, email: String, password: String, tenantSlug: String): TokenPayload {
         val payload = loginRequestJson(email, password, tenantSlug)
@@ -167,6 +167,37 @@ class WmsClient(
             .get()
             .build()
         return mapScanResult(execute(request, "Штрихкод не найден"))
+    }
+
+    /** POST /sync/push — applies queued operations in order; the server dedupes by opId. */
+    override fun push(
+        baseUrl: String,
+        accessToken: String,
+        deviceId: String,
+        operations: List<SyncOperationPayload>,
+    ): List<SyncOpResult> {
+        val request = Request.Builder()
+            .url(apiUrl(baseUrl, "sync/push"))
+            .header("Authorization", "Bearer $accessToken")
+            .post(syncPushRequestJson(deviceId, operations).toRequestBody(JSON))
+            .build()
+        return parseSyncPush(execute(request, "Синхронизация не выполнена"))
+    }
+
+    /** GET /sync/pull — one page of the worker's tasks; follow [SyncPullPage.nextCursor]. */
+    override fun pull(
+        baseUrl: String,
+        accessToken: String,
+        since: String?,
+        until: String?,
+        nextCursor: String?,
+    ): SyncPullPage {
+        val request = Request.Builder()
+            .url(apiUrl(baseUrl, syncPullPath(since, until, nextCursor)))
+            .header("Authorization", "Bearer $accessToken")
+            .get()
+            .build()
+        return parseSyncPull(execute(request, "Не удалось загрузить задачи"))
     }
 
     private fun execute(request: Request, fallback: String): String {

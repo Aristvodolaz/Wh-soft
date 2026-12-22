@@ -32,10 +32,18 @@ export interface TaskActor {
   id: string;
   tenantId: string;
   role: string;
+  /** Warehouses the user may read; null means no warehouse restriction. */
+  readWarehouseIds?: string[] | null;
+}
+
+/** True when the actor has no warehouse restriction or the warehouse is in their allowlist. */
+export function isWarehouseAllowed(actor: TaskActor, warehouseId: string): boolean {
+  return !Array.isArray(actor.readWarehouseIds) || actor.readWarehouseIds.includes(warehouseId);
 }
 
 export interface TaskSubject {
   tenantId: string;
+  warehouseId?: string;
   assignedTo?: string | null;
   status?: string;
 }
@@ -63,6 +71,7 @@ export function decideTaskAccess(
 ): 'allow' | 'deny' {
   if (!actor.id || !actor.tenantId || !KNOWN.has(actor.role)) return 'deny';
   if (subject && subject.tenantId !== actor.tenantId) return 'deny';
+  if (subject?.warehouseId && !isWarehouseAllowed(actor, subject.warehouseId)) return 'deny';
 
   if (action === 'list' || action === 'readOverdue') {
     if (action === 'readOverdue' && actor.role === Role.ANALYST) return 'deny';

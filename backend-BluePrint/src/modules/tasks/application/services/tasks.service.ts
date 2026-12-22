@@ -14,7 +14,8 @@ import { AssignTaskDto } from '../dto/assign-task.dto';
 import { CompleteTaskDto } from '../dto/complete-task.dto';
 import { CreateTaskDto } from '../dto/create-task.dto';
 import { TaskResponseDto } from '../dto/task-response.dto';
-import { assertTaskAccess, systemActor, TaskActor } from '../policies/task-access.policy';
+import { assertTaskAccess, isWarehouseAllowed, systemActor, TaskActor } from '../policies/task-access.policy';
+import { SCAN_POSTED_TYPES } from './task-posting';
 import { CommandScopeService } from '../../../../shared/tenant/command-scope.service';
 import {
   includesTerm,
@@ -51,7 +52,7 @@ export class TasksService {
     assertTaskAccess(actor, 'list', { tenantId: actor.tenantId });
     const tasks = await this.taskRepository.findAllByTenant(actor.tenantId, filters);
     return this.pageTasks(
-      tasks.map((task) => this.toResponse(task)),
+      tasks.filter((task) => isWarehouseAllowed(actor, task.warehouseId)).map((task) => this.toResponse(task)),
       filters,
     );
   }
@@ -74,7 +75,7 @@ export class TasksService {
     assertTaskAccess(actor, 'readOwn', { tenantId: actor.tenantId });
     const tasks = await this.taskRepository.findMyTasks(actor.id, actor.tenantId);
     return this.pageTasks(
-      tasks.map((task) => this.toResponse(task)),
+      tasks.filter((task) => isWarehouseAllowed(actor, task.warehouseId)).map((task) => this.toResponse(task)),
       query,
     );
   }
@@ -87,7 +88,7 @@ export class TasksService {
     assertTaskAccess(actor, 'readOverdue', { tenantId: actor.tenantId });
     const tasks = await this.taskRepository.findOverdue(actor.tenantId, warehouseId);
     return this.pageTasks(
-      tasks.map((task) => this.toResponse(task)),
+      tasks.filter((task) => isWarehouseAllowed(actor, task.warehouseId)).map((task) => this.toResponse(task)),
       query,
     );
   }
@@ -355,13 +356,21 @@ export class TasksService {
     const postsStock =
       task.type === TaskType.TRANSFER ||
       task.type === TaskType.REPLENISH ||
-      (task.type === TaskType.PICK && !!task.orderId && !!task.fromCellId);
+      (task.type === TaskType.PICK && !!task.orderId && !!task.fromCellId) ||
+      (SCAN_POSTED_TYPES as readonly string[]).includes(task.type);
     if (postsStock) {
       const posted = {
         commandId: taskId,
         tenantId,
         taskId,
         performedBy: userId,
+        scan: {
+          productId: dto.productId,
+          inventoryItemId: dto.inventoryItemId,
+          cellId: dto.cellId,
+          quantity: dto.quantity,
+          expectedQuantity: dto.expectedQuantity,
+        },
       };
       if (manager) {
         await completeTaskSql(sqlOf(manager), posted);

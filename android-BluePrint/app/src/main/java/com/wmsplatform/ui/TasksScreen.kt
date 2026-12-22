@@ -56,6 +56,8 @@ fun TasksScreen(
     loadingMore: Boolean,
     hasMore: Boolean,
     error: String?,
+    /** Offline state for the worker: unsent or refused actions. Null when everything is sent. */
+    syncNotice: String? = null,
     onToggleTheme: () -> Unit,
     onRefresh: () -> Unit,
     onOpenScanner: () -> Unit,
@@ -207,6 +209,25 @@ fun TasksScreen(
                                 Text(
                                     text = error,
                                     color = palette.onDangerContainer,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(14.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    if (!syncNotice.isNullOrBlank()) {
+                        item {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                color = palette.surface,
+                                border = BorderStroke(WmsDimens.BorderWidth, palette.primary),
+                                shape = MaterialTheme.shapes.medium,
+                            ) {
+                                Text(
+                                    text = syncNotice,
+                                    color = palette.onSurface,
                                     style = MaterialTheme.typography.bodyLarge,
                                     fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.padding(14.dp),

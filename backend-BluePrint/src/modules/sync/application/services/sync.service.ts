@@ -7,6 +7,7 @@ import { JwtPayload } from '../../../../shared/decorators/current-user.decorator
 import {
   assertTaskAccess,
   TaskActor,
+  isWarehouseAllowed,
 } from '../../../tasks/application/policies/task-access.policy';
 import { MoveInventoryDto } from '../../../inventory/application/dto/move-inventory.dto';
 import { InventoryService } from '../../../inventory/application/services/inventory.service';
@@ -110,6 +111,7 @@ export class SyncService {
     switch (op.type) {
       case SyncOperationType.INVENTORY_MOVE: {
         const dto = await this.parse(MoveInventoryDto, op.payload);
+        assertWarehouseScope(actorOf(user), dto.warehouseId);
         return this.inventory.move(user.tenantId, user.sub, dto, manager);
       }
       case SyncOperationType.TASK_START: {
@@ -223,6 +225,7 @@ export class SyncService {
       WHERE tenant_id = $1 AND assigned_to = $2
         AND updated_at <= $3::timestamptz
         AND ($4::boolean = false OR status IN ('ASSIGNED','IN_PROGRESS'))
+        AND ($9::uuid[] IS NULL OR warehouse_id = ANY($9::uuid[]))
         AND (
           ($5::timestamptz IS NULL AND ($6::timestamptz IS NULL OR updated_at > $6::timestamptz))
           OR (
@@ -235,7 +238,17 @@ export class SyncService {
       ORDER BY updated_at, id
       LIMIT $8
       `,
-      [user.tenantId, user.sub, snapshotAt, snapshot, afterUpdatedAt, since, afterId, limit + 1],
+      [
+        user.tenantId,
+        user.sub,
+        snapshotAt,
+        snapshot,
+        afterUpdatedAt,
+        since,
+        afterId,
+        limit + 1,
+        Array.isArray(user.read_warehouses) ? user.read_warehouses : null,
+      ],
     );
     const tasks = fetched.slice(0, limit);
     const last = tasks[tasks.length - 1] as { updatedAt?: string | Date; id?: string } | undefined;
@@ -253,6 +266,7 @@ export class SyncService {
           [user.tenantId, since],
         );
 
+    if (q.warehouseId) assertWarehouseScope(actorOf(user), q.warehouseId);
     const cells =
       afterUpdatedAt || !q.warehouseId
         ? []
@@ -274,6 +288,18 @@ export class SyncService {
   }
 }
 
+/** Sync payloads carry their own warehouse, which the HTTP guard cannot see: check it here. */
+function assertWarehouseScope(actor: TaskActor, warehouseId: string): void {
+  if (!isWarehouseAllowed(actor, warehouseId)) {
+    throw AppException.forbidden('Нет доступа к указанному складу');
+  }
+}
+
 function actorOf(user: JwtPayload): TaskActor {
-  return { id: user.sub, tenantId: user.tenantId, role: user.role };
+  return {
+    id: user.sub,
+    tenantId: user.tenantId,
+    role: user.role,
+    readWarehouseIds: user.read_warehouses ?? null,
+  };
 }

@@ -1,0 +1,91 @@
+package com.wmsplatform.offline
+
+import com.wmsplatform.api.WorkerTask
+import java.util.UUID
+import kotlin.math.min
+
+/** Lifecycle of one outbox row. REJECTED rows stay until a supervisor or a pull clears them. */
+enum class OpStatus { PENDING, SENDING, REJECTED }
+
+/** A queued operation. [seq] is the monotonic order; [opId] is the idempotency key, fixed at enqueue time. */
+data class OutboxOp(
+    val opId: String,
+    val seq: Long,
+    val type: String,
+    val taskId: String?,
+    val payloadJson: String,
+    val occurredAt: String,
+    val status: OpStatus,
+    val attempts: Int,
+    val nextAttemptAt: Long,
+    val errorCode: String?,
+    val errorMessage: String?,
+)
+
+data class NewOp(
+    val type: String,
+    val taskId: String?,
+    val payloadJson: String,
+    val occurredAt: String,
+    val opId: String = UUID.randomUUID().toString(),
+)
+
+data class OutboxCounts(val pending: Int, val rejected: Int)
+
+/**
+ * Persistent storage for the terminal: task cache, outbox and sync metadata.
+ * Every call that changes state runs in its own transaction; [transaction] groups several.
+ */
+interface LocalStore {
+    fun <T> transaction(block: () -> T): T
+
+    fun enqueue(op: NewOp, nowMs: Long): OutboxOp
+
+    /** PENDING rows in seq order, at most [limit]. */
+    fun pending(limit: Int): List<OutboxOp>
+
+    fun markSending(opIds: List<String>)
+
+    /** After a crash or kill: rows stuck in SENDING go back to PENDING. Returns how many. */
+    fun recoverInterrupted(): Int
+
+    /** Server applied or deduped the op: the row is removed. */
+    fun complete(opId: String)
+
+    fun reject(opId: String, code: String, message: String)
+
+    /** Transient failure: back to PENDING, attempts + 1, not sent before [nextAttemptAt]. */
+    fun scheduleRetry(opId: String, nextAttemptAt: Long, code: String, message: String)
+
+    /** Back to PENDING without counting an attempt (the batch stopped before this op). */
+    fun requeue(opIds: List<String>)
+
+    fun rejected(): List<OutboxOp>
+
+    fun counts(): OutboxCounts
+
+    /** Task ids that still have PENDING or SENDING operations; a pull must not overwrite them. */
+    fun taskIdsWithOpenOps(): Set<String>
+
+    fun tasks(): List<WorkerTask>
+
+    fun upsertTask(task: WorkerTask)
+
+    fun deleteTasks(ids: Collection<String>)
+
+    fun cursor(): String?
+
+    fun setCursor(cursor: String?)
+
+    fun deviceId(): String
+}
+
+/** Exponential backoff with jitter: d = min(5 min, 2 s * 2^attempts), delay in [d/2, d]. */
+fun backoffMs(attempts: Int, random: (Long) -> Long): Long {
+    val exp = min(attempts, 20)
+    val d = min(MAX_BACKOFF_MS, BASE_BACKOFF_MS shl exp)
+    return d / 2 + random(d / 2 + 1)
+}
+
+const val BASE_BACKOFF_MS = 2_000L
+const val MAX_BACKOFF_MS = 5 * 60_000L

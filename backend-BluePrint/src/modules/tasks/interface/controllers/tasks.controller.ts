@@ -255,7 +255,12 @@ export class TasksController {
 }
 
 function actorOf(user: JwtPayload): TaskActor {
-  return { id: user.sub, tenantId: user.tenantId, role: user.role };
+  return {
+    id: user.sub,
+    tenantId: user.tenantId,
+    role: user.role,
+    readWarehouseIds: user.read_warehouses ?? null,
+  };
 }
 
 function wholeLimit(limit?: string): number | undefined {

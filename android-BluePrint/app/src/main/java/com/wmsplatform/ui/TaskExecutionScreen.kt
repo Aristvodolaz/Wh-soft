@@ -1,5 +1,6 @@
 package com.wmsplatform.ui
 
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -69,7 +70,8 @@ fun TaskExecutionScreen(
     onClaim: () -> Unit,
     onStart: () -> Unit,
     onScanCode: (raw: String, format: ScanCodeFormat) -> Unit,
-    onComplete: (notes: String?) -> Unit,
+    /** quantity: counted value for COUNT, otherwise the planned task quantity. */
+    onComplete: (notes: String?, quantity: Int?) -> Unit,
     onFail: (reason: String) -> Unit,
 ) {
     val palette = LocalWmsColors.current
@@ -80,6 +82,10 @@ fun TaskExecutionScreen(
 
     var checkedIds by rememberSaveable(task.id) { mutableStateOf(emptyList<String>()) }
     var completionNotes by rememberSaveable(task.id) { mutableStateOf("") }
+    // Receipt and put-away start from the planned quantity; the worker corrects it to what was actually done.
+    var quantityText by rememberSaveable(task.id) {
+        mutableStateOf(if (task.type == "COUNT") "" else task.quantity?.toInt()?.toString().orEmpty())
+    }
     var manualScanInput by rememberSaveable(task.id) { mutableStateOf("") }
     var showFailurePanel by rememberSaveable(task.id) { mutableStateOf(false) }
     var selectedFailureReason by rememberSaveable(task.id) { mutableStateOf(COMMON_FAILURE_REASONS.first()) }
@@ -278,6 +284,20 @@ fun TaskExecutionScreen(
                         )
                     }
 
+                    if (task.type in QUANTITY_TASK_TYPES) {
+                        OutlinedTextField(
+                            value = quantityText,
+                            onValueChange = {
+                                quantityText = it.filter(Char::isDigit)
+                                localError = null
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text(quantityLabel(task.type)) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            enabled = !actionLoading,
+                        )
+                    }
+
                     OutlinedTextField(
                         value = completionNotes,
                         onValueChange = {
@@ -309,7 +329,21 @@ fun TaskExecutionScreen(
                     Button(
                         onClick = {
                             localError = null
-                            onComplete(completionNotes.trim().ifBlank { null })
+                            val quantity = quantityText.toIntOrNull()
+                            val planned = task.quantity?.toInt()
+                            val error = when {
+                                task.type !in QUANTITY_TASK_TYPES -> null
+                                quantity == null -> quantityLabel(task.type) + ": укажите число"
+                                task.type != "COUNT" && quantity < 1 -> "Количество должно быть не меньше 1"
+                                task.type != "COUNT" && planned != null && quantity > planned ->
+                                    "Не больше планового количества: $planned"
+                                else -> null
+                            }
+                            if (error != null) {
+                                localError = error
+                            } else {
+                                onComplete(completionNotes.trim().ifBlank { null }, quantity.takeIf { task.type in QUANTITY_TASK_TYPES })
+                            }
                         },
                         enabled = !actionLoading && remainingSteps == 0,
                         colors = ButtonDefaults.buttonColors(
@@ -833,8 +867,16 @@ private fun TaskExecutionScreenDarkPreview() {
             onClaim = {},
             onStart = {},
             onScanCode = { _, _ -> },
-            onComplete = {},
+            onComplete = { _, _ -> },
             onFail = {},
         )
     }
+}
+
+private val QUANTITY_TASK_TYPES = setOf("RECEIVE", "PUT_AWAY", "COUNT")
+
+private fun quantityLabel(type: String): String = when (type) {
+    "RECEIVE" -> "Принято, шт."
+    "PUT_AWAY" -> "Размещено, шт."
+    else -> "Пересчитано, шт."
 }

@@ -24,6 +24,9 @@ export type ScanResult =
  * local transaction — change the local state and append to the outbox (Transactional Outbox).
  * There is therefore no window in which an action is visible locally but never sent, or vice versa.
  */
+/** Task types whose completion moves stock and needs scan evidence (see task-posting on the server). */
+const STOCK_POSTING_TASK_TYPES = new Set(['RECEIVE', 'PUT_AWAY', 'COUNT'])
+
 export class OfflineTerminal {
   private readonly store: OfflineStore
   private readonly newId: () => string
@@ -108,6 +111,10 @@ export class OfflineTerminal {
       const task = await tx.get<LocalTask>('tasks', taskId)
       if (!task) throw new Error(`Task ${taskId} is not on this terminal`)
       if (task.status !== from) throw new Error(`Task must be ${from} (is ${task.status})`)
+      // Receipt, put-away and count post stock from the scanned item and cell; only the handheld can scan them.
+      if (type === 'TASK_COMPLETE' && STOCK_POSTING_TASK_TYPES.has(task.type)) {
+        throw new Error('Задание с проводкой остатков завершается на ТСД: нужны сканы товара и ячейки')
+      }
       await tx.put('tasks', taskId, { ...task, status: to })
       return this.enqueue(tx, type, { taskId, ...extra })
     })
