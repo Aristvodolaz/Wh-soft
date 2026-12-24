@@ -26,6 +26,7 @@ import { Roles } from '../../../../shared/decorators/roles.decorator';
 import { RolesGuard } from '../../../../shared/guards/roles.guard';
 import { Role } from '../../../../shared/types/role.enum';
 import { WarehouseService } from '../../application/services/warehouse.service';
+import { CellMapItem, CellMapService } from '../../application/services/cell-map.service';
 import { BulkCreateCellsDto } from '../../application/dto/bulk-create-cells.dto';
 import { CreateWarehouseDto } from '../../application/dto/create-warehouse.dto';
 import { CreateZoneDto } from '../../application/dto/create-zone.dto';
@@ -43,7 +44,10 @@ import { ListPageDto } from '../../../../shared/dto/list-page.dto';
 @UseGuards(AuthGuard('jwt'), RolesGuard)
 @Controller('warehouses')
 export class WarehouseController {
-  constructor(private readonly warehouseService: WarehouseService) {}
+  constructor(
+    private readonly warehouseService: WarehouseService,
+    private readonly cellMap: CellMapService,
+  ) {}
 
   // ── Warehouses ──────────────────────────────────────────────────────────────
 
@@ -166,5 +170,16 @@ export class WarehouseController {
     @Param('zoneId', ParseUUIDPipe) zoneId: string,
   ): Promise<CellResponseDto[]> {
     return this.warehouseService.listCellsByZone(user.tenantId, warehouseId, zoneId);
+  }
+
+  @Get(':warehouseId/cell-map')
+  @Roles(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER, Role.ANALYST, Role.WORKER)
+  @ApiOperation({ summary: 'Загрузка ячеек склада по текущим остаткам (только чтение)' })
+  @ApiParam({ name: 'warehouseId', type: String, format: 'uuid' })
+  cellMapOfWarehouse(
+    @CurrentUser() user: JwtPayload,
+    @Param('warehouseId', ParseUUIDPipe) warehouseId: string,
+  ): Promise<CellMapItem[]> {
+    return this.cellMap.cellMap(user.tenantId, warehouseId);
   }
 }

@@ -77,6 +77,14 @@ interface LocalStore {
 
     fun setCursor(cursor: String?)
 
+    /** The account these offline rows belong to (see ownerKey), or null before the first sign-in. */
+    fun owner(): String?
+
+    fun setOwner(owner: String)
+
+    /** Drops cached tasks and the pull cursor. Queued operations are kept. */
+    fun clearCache()
+
     fun deviceId(): String
 }
 

@@ -25,10 +25,14 @@ import com.wmsplatform.data.SessionStore
 import com.wmsplatform.data.TaskScanOutcome
 import com.wmsplatform.data.TaskScanStatus
 import com.wmsplatform.data.CompletionEvidence
+import com.wmsplatform.data.AuthSession
 import com.wmsplatform.data.OfflineTaskController
 import com.wmsplatform.data.syncNoticeText
+import com.wmsplatform.offline.OfflineAccountConflict
+import com.wmsplatform.offline.OfflineOwnership
 import com.wmsplatform.offline.OutboxCounts
 import com.wmsplatform.offline.TerminalOffline
+import com.wmsplatform.offline.ownerKey
 import com.wmsplatform.data.applyTaskUpdate
 import com.wmsplatform.scanner.HardwareScanEvent
 import com.wmsplatform.scanner.HardwareScannerBridge
@@ -55,6 +59,10 @@ class MainActivity : ComponentActivity() {
         val client = WmsClient()
         val sessionManager = SessionManager(client, store)
         val offline = TerminalOffline.create(applicationContext, client, sessionManager)
+        // A session restored from before account binding must claim the device data as well.
+        store.loadSession()?.let { restored ->
+            signInBound(store, { OfflineOwnership.claim(offline.store, ownerKey(it)) }) { restored }
+        }
         val scanController = ScanController(client, sessionManager)
         setContent {
             var darkHighContrast by remember { mutableStateOf(store.isDarkHighContrast()) }
@@ -64,6 +72,7 @@ class MainActivity : ComponentActivity() {
                         store = store,
                         sessionManager = sessionManager,
                         taskController = offline.tasks,
+                        bindAccount = { OfflineOwnership.claim(offline.store, ownerKey(it)) },
                         scanController = scanController,
                         hardwareScanEvents = hardwareScannerBridge.events,
                         detectedVendorLabel = vendorDisplayName(hardwareScannerBridge.activeVendor),
@@ -102,6 +111,7 @@ private fun WmsApp(
     store: SessionStore,
     sessionManager: SessionManager,
     taskController: OfflineTaskController,
+    bindAccount: (AuthSession) -> Unit,
     scanController: ScanController,
     hardwareScanEvents: SharedFlow<HardwareScanEvent>,
     detectedVendorLabel: String,
@@ -212,7 +222,7 @@ private fun WmsApp(
                     error = null
                     try {
                         val signedIn = withContext(Dispatchers.IO) {
-                            sessionManager.loginWithPin(baseUrl, tenantSlug, email, pin)
+                            signInBound(store, bindAccount) { sessionManager.loginWithPin(baseUrl, tenantSlug, email, pin) }
                         }
                         session = signedIn
                         tasks = emptyList()
@@ -237,7 +247,7 @@ private fun WmsApp(
                     error = null
                     try {
                         val signedIn = withContext(Dispatchers.IO) {
-                            sessionManager.loginWithPassword(baseUrl, tenantSlug, email, password)
+                            signInBound(store, bindAccount) { sessionManager.loginWithPassword(baseUrl, tenantSlug, email, password) }
                         }
                         session = signedIn
                         tasks = emptyList()
@@ -444,4 +454,19 @@ private fun WmsApp(
             }
         },
     )
+}
+
+/**
+ * Signs in, then binds the device's offline data to that account. If another account still has
+ * unsent work, the new session is dropped again and the reason is shown on the login screen.
+ */
+private fun signInBound(store: SessionStore, bindAccount: (AuthSession) -> Unit, login: () -> AuthSession): AuthSession {
+    val signedIn = login()
+    try {
+        bindAccount(signedIn)
+    } catch (conflict: OfflineAccountConflict) {
+        store.clearSession()
+        throw conflict
+    }
+    return signedIn
 }

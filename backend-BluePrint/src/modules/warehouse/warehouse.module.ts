@@ -10,12 +10,13 @@ import { WarehouseRepository } from './infrastructure/repositories/warehouse.rep
 import { ZoneRepository } from './infrastructure/repositories/zone.repository';
 
 import { WarehouseService } from './application/services/warehouse.service';
+import { CellMapService } from './application/services/cell-map.service';
 import { WarehouseController } from './interface/controllers/warehouse.controller';
 
 @Module({
   imports: [TypeOrmModule.forFeature([Warehouse, Zone, Cell])],
   controllers: [WarehouseController],
-  providers: [WarehouseService, WarehouseRepository, ZoneRepository, CellRepository],
+  providers: [WarehouseService, CellMapService, WarehouseRepository, ZoneRepository, CellRepository],
   exports: [WarehouseService, WarehouseRepository, ZoneRepository, CellRepository],
 })
 export class WarehouseModule {}

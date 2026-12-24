@@ -84,6 +84,19 @@ class InMemoryLocalStore(private val device: String = "device-test") : LocalStor
         cursorValue = cursor
     }
 
+    private var ownerValue: String? = null
+
+    override fun owner(): String? = ownerValue
+
+    override fun setOwner(owner: String) {
+        ownerValue = owner
+    }
+
+    override fun clearCache() {
+        taskRows.clear()
+        cursorValue = null
+    }
+
     override fun deviceId(): String = device
 
     /** Snapshot of the outbox in seq order, for assertions. */

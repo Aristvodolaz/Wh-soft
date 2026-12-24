@@ -162,6 +162,15 @@ class SqliteLocalStore(context: Context, fileName: String = FILE_NAME) : LocalSt
         }
     }
 
+    override fun owner(): String? = readMeta(KEY_OWNER)
+
+    override fun setOwner(owner: String) = writeMeta(KEY_OWNER, owner)
+
+    override fun clearCache() {
+        db.delete("tasks", null, null)
+        setCursor(null)
+    }
+
     override fun deviceId(): String =
         readMeta(KEY_DEVICE_ID) ?: UUID.randomUUID().toString().also { writeMeta(KEY_DEVICE_ID, it) }
 
@@ -211,6 +220,7 @@ class SqliteLocalStore(context: Context, fileName: String = FILE_NAME) : LocalSt
         const val FILE_NAME = "wms_terminal.db"
         const val SCHEMA_VERSION = 1
         const val KEY_CURSOR = "tasks_cursor"
+        const val KEY_OWNER = "owner"
         const val KEY_DEVICE_ID = "device_id"
     }
 }
