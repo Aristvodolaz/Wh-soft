@@ -16,6 +16,7 @@ export const warehouseKeys = {
   all: ['warehouses'] as const,
   detail: (id: string) => ['warehouses', id] as const,
   zones: (warehouseId: string) => ['warehouses', warehouseId, 'zones'] as const,
+  cellMap: (warehouseId: string) => ['warehouses', warehouseId, 'cell-map'] as const,
   cells: (warehouseId: string, zoneId: string) =>
     ['warehouses', warehouseId, 'zones', zoneId, 'cells'] as const,
 }
@@ -65,6 +66,14 @@ export function useZones(warehouseId: string) {
   return useQuery({
     queryKey: warehouseKeys.zones(warehouseId),
     queryFn: () => warehouseApi.listZones(warehouseId),
+    enabled: !!warehouseId,
+  })
+}
+
+export function useCellMap(warehouseId: string) {
+  return useQuery({
+    queryKey: warehouseKeys.cellMap(warehouseId),
+    queryFn: () => warehouseApi.listCellMap(warehouseId),
     enabled: !!warehouseId,
   })
 }

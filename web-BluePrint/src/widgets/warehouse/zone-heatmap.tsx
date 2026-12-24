@@ -4,22 +4,12 @@ import type { Zone } from '@/entities/warehouse/types'
 import { ZoneType } from '@/entities/warehouse/types'
 import { cn } from '@/shared/lib/cn'
 import { Card, CardHeader, CardContent } from '@/shared/ui/card'
+import type { ZoneOccupancy } from './zone-occupancy'
 
 interface ZoneHeatmapProps {
   zones: Zone[]
-}
-
-// Mock utilization per zone type (in a real app this would come from the utilization API per zone)
-function mockUtilization(type: ZoneType): number {
-  const seed: Record<ZoneType, number> = {
-    [ZoneType.STORAGE]: 78,
-    [ZoneType.RECEIVING]: 45,
-    [ZoneType.SHIPPING]: 62,
-    [ZoneType.QUARANTINE]: 20,
-    [ZoneType.PICKING]: 89,
-    [ZoneType.PACKING]: 55,
-  }
-  return seed[type] ?? 50
+  /** Live occupancy per zone id; a zone missing here has no data yet. */
+  occupancy: Map<string, ZoneOccupancy>
 }
 
 function utilizationColor(pct: number): string {
@@ -45,7 +35,7 @@ const ZONE_TYPE_LABELS: Record<ZoneType, string> = {
   [ZoneType.PACKING]: 'Упаковка',
 }
 
-export function ZoneHeatmap({ zones }: ZoneHeatmapProps) {
+export function ZoneHeatmap({ zones, occupancy }: ZoneHeatmapProps) {
   if (zones.length === 0) return null
 
   return (
@@ -64,22 +54,32 @@ export function ZoneHeatmap({ zones }: ZoneHeatmapProps) {
       <CardContent>
         <div className="grid gap-3" style={{ gridTemplateColumns: `repeat(${Math.min(zones.length, 4)}, 1fr)` }}>
           {zones.map((zone) => {
-            const pct = mockUtilization(zone.type)
+            const load = occupancy.get(zone.id)
+            const pct = load?.pct ?? 0
             return (
               <div
                 key={zone.id}
                 className={cn(
                   'rounded-lg border-2 p-4 transition-all hover:scale-105 cursor-default',
-                  utilizationColor(pct)
+                  load ? utilizationColor(pct) : 'bg-neutral-50 border-neutral-200 dark:bg-neutral-800 dark:border-neutral-700'
                 )}
               >
                 <div className="font-semibold text-sm text-neutral-900 truncate">{zone.name}</div>
                 <div className="font-mono-sku text-xs text-neutral-600 mb-2">{zone.code}</div>
                 <div className="text-xs text-neutral-600 mb-2">{ZONE_TYPE_LABELS[zone.type]}</div>
-                <div className={cn('text-2xl font-bold', utilizationTextColor(pct))}>{pct}%</div>
-                <div className="mt-1 h-1.5 bg-white/40 rounded-full overflow-hidden">
-                  <div className="h-full bg-white/70 rounded-full" style={{ width: pct + '%' }} />
-                </div>
+                {load ? (
+                  <>
+                    <div className={cn('text-2xl font-bold', utilizationTextColor(pct))}>{pct}%</div>
+                    <div className="text-xs text-neutral-600 mt-1">
+                      Занято {load.occupied} из {load.active} ячеек
+                    </div>
+                    <div className="mt-1 h-1.5 bg-white/40 rounded-full overflow-hidden">
+                      <div className="h-full bg-white/70 rounded-full" style={{ width: pct + '%' }} />
+                    </div>
+                  </>
+                ) : (
+                  <div className="text-sm text-neutral-500">Нет данных о ячейках</div>
+                )}
               </div>
             )
           })}

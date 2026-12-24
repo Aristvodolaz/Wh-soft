@@ -8,6 +8,7 @@ import type {
   Cell,
   BulkCreateCellsDto,
   BulkCreateCellsResponse,
+  CellMapItem,
 } from '@/entities/warehouse/types'
 
 export const warehouseApi = {
@@ -43,6 +44,11 @@ export const warehouseApi = {
   },
 
   // Zones
+  listCellMap: async (warehouseId: string): Promise<CellMapItem[]> => {
+    const { data } = await apiClient.get<CellMapItem[]>(`/warehouses/${warehouseId}/cell-map`)
+    return data
+  },
+
   listZones: async (warehouseId: string): Promise<Zone[]> => {
     const { data } = await apiClient.get<Zone[]>(`/warehouses/${warehouseId}/zones`)
     return data

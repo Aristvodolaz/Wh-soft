@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react'
 import {
-  useWarehouse, useZones, useCreateZone, useBulkCreateCells, useCells,
+  useWarehouse, useZones, useCellMap, useCreateZone, useBulkCreateCells, useCells,
 } from '@/features/warehouses/api/use-warehouses'
 import { Badge } from '@/shared/ui/badge'
 import { Button } from '@/shared/ui/button'
@@ -23,6 +23,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import QRCode from 'qrcode'
 import { ZoneHeatmap } from '@/widgets/warehouse/zone-heatmap'
+import { zoneOccupancy } from '@/widgets/warehouse/zone-occupancy'
 
 const ZONE_TYPE_LABELS: Record<ZoneType, string> = {
   [ZoneType.STORAGE]: 'Хранение',
@@ -334,6 +335,7 @@ export default function WarehousePage({ params }: { params: { id: string } }) {
   const { id } = params
   const { data: warehouse, isLoading: wLoading } = useWarehouse(id)
   const { data: zones, isLoading: zLoading } = useZones(id)
+  const { data: cellMap } = useCellMap(id)
   const createZone = useCreateZone()
   const bulkCreateCells = useBulkCreateCells()
 
@@ -489,7 +491,9 @@ export default function WarehousePage({ params }: { params: { id: string } }) {
       </div>
 
       {/* Zone Heatmap */}
-      {zones && zones.length > 0 && <ZoneHeatmap zones={zones} />}
+      {zones && zones.length > 0 && (
+        <ZoneHeatmap zones={zones} occupancy={zoneOccupancy(cellMap ?? [])} />
+      )}
 
       {/* Create Zone Modal */}
       <Modal open={zoneOpen} onClose={() => setZoneOpen(false)} title="Новая зона">

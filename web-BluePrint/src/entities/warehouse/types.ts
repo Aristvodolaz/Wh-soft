@@ -101,3 +101,18 @@ export interface BulkCreateCellsResponse {
   created: number
   cells: Cell[]
 }
+
+export type CellOccupancyStatus = 'EMPTY' | 'OCCUPIED' | 'INACTIVE'
+
+/** One cell's live occupancy from GET /warehouses/:id/cell-map. */
+export interface CellMapItem {
+  cellId: string
+  cellCode: string
+  zoneId: string
+  zoneCode: string
+  status: CellOccupancyStatus
+  statusLabel: string
+  itemCount: number
+  productCount: number
+  totalQuantity: number
+}
