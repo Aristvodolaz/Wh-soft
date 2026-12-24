@@ -10,6 +10,10 @@ export interface JwtPayload {
   typ?: 'access' | 'refresh';
   /** Unique id of this refresh token. Two tokens with the same iat still differ. */
   jti?: string;
+  /** Optional explicit per-user write permission (live DB value overrides token claim). */
+  can_write?: boolean | null;
+  /** Optional explicit allowed warehouse UUID list; empty array denies all, null/undefined = tenant-wide. */
+  read_warehouses?: string[] | null;
   iat?: number;
   exp?: number;
 }

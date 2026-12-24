@@ -11,6 +11,11 @@ export enum SubscriptionStatus {
   READ_ONLY = 'READ_ONLY',
   SUSPENDED = 'SUSPENDED',
   CANCELLED = 'CANCELLED',
+  /**
+   * Archived organisation. Data is kept, never auto-deleted. Reserved in the model: no transition
+   * reaches it yet and the tenants CHECK constraint does not accept it until a migration adds it.
+   */
+  ARCHIVED = 'ARCHIVED',
 }
 
 export const SUBSCRIPTION_TRANSITIONS: Readonly<
@@ -43,6 +48,7 @@ export const SUBSCRIPTION_TRANSITIONS: Readonly<
     SubscriptionStatus.CANCELLED,
   ],
   [SubscriptionStatus.CANCELLED]: [],
+  [SubscriptionStatus.ARCHIVED]: [],
 };
 
 const MUTABLE: ReadonlySet<SubscriptionStatus> = new Set([
@@ -91,4 +97,55 @@ export function resolveTrialExpiry(
     return transitionSubscription(status, SubscriptionStatus.READ_ONLY);
   }
   return status;
+}
+
+export function isSubscriptionStatus(value: unknown): value is SubscriptionStatus {
+  return typeof value === 'string' && (Object.values(SubscriptionStatus) as string[]).includes(value);
+}
+
+/** The organisation fields the effective status depends on. Column names follow `tenants`. */
+export interface SubscriptionSnapshot {
+  subscriptionStatus: string;
+  trialEndsAt: Date | null;
+  /** `tenants.is_active = false` is the administrative block, so it reads as SUSPENDED. */
+  isActive: boolean;
+  /** Part of the shared contract; activation is already reflected in status and trialEndsAt. */
+  activatedAt: Date | null;
+}
+
+/**
+ * The one status every consumer uses: API guard, platform admin list and card, client UI,
+ * permissions and capabilities. Computed at the moment of the request, never from token claims.
+ * - inactive tenant -> SUSPENDED;
+ * - unknown stored value -> SUSPENDED (fail closed: no access rather than guessed access);
+ * - TRIAL at or after trialEndsAt -> EXPIRED (end instant is exclusive).
+ */
+export function effectiveSubscriptionStatus(
+  org: SubscriptionSnapshot,
+  now: Date = new Date(),
+): SubscriptionStatus {
+  if (!org.isActive) return SubscriptionStatus.SUSPENDED;
+  if (!isSubscriptionStatus(org.subscriptionStatus)) return SubscriptionStatus.SUSPENDED;
+  const status = org.subscriptionStatus;
+  if (
+    status === SubscriptionStatus.TRIAL &&
+    org.trialEndsAt &&
+    now.getTime() >= new Date(org.trialEndsAt).getTime()
+  ) {
+    return SubscriptionStatus.EXPIRED;
+  }
+  return status;
+}
+
+/**
+ * What a client user of the organisation may do. WRITE: everything. READ: safe reads and
+ * explicitly marked read/export endpoints. NONE: nothing (including reads, export and sync).
+ * CANCELLED and ARCHIVED are NONE until the product decides otherwise (fail closed).
+ */
+export type ClientAccess = 'WRITE' | 'READ' | 'NONE';
+
+export function clientAccess(status: SubscriptionStatus): ClientAccess {
+  if (canMutate(status)) return 'WRITE';
+  if (status === SubscriptionStatus.READ_ONLY || status === SubscriptionStatus.EXPIRED) return 'READ';
+  return 'NONE';
 }
