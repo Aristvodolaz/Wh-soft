@@ -138,6 +138,18 @@ jobs:
         if: always()
         run: docker rm -f ci-postgres || true
 
+  docker-install:
+    name: Docker installation
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash backend-BluePrint/test/docker-install.sh
+      - name: Container logs
+        if: failure()
+        working-directory: backend-BluePrint
+        run: docker compose ps -a && docker compose logs --tail 80
+
   design-system:
     name: Design system
     runs-on: ubuntu-latest

@@ -90,3 +90,7 @@ artifacts/
 
 # Project-owned local infrastructure: database data and Redis state (contains secrets)
 .local-infra/
+
+# On-premise installation: database copies and TLS keys
+backend-BluePrint/backups/
+backend-BluePrint/certs/
