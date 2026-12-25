@@ -22,6 +22,9 @@ jobs:
       - run: npx tsc --noEmit --incremental false
       - run: npx eslint "{src,apps,libs,test}/**/*.ts"
       - run: npm test -- --runInBand
+        env:
+          # Some unit tests load AppModule, which validates the environment; no database is used.
+          ENV_FILE: .env.test.example
       - run: npm run build
 
   web:
