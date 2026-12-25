@@ -46,6 +46,43 @@ export class WarehouseUtilizationDto {
   @ApiProperty({ description: 'Percentage of cells occupied (0–100)' }) utilizationPct: number;
 }
 
+// ── Performance: warehouse KPIs and the three optimization modules (30 days) ──
+
+export class ModuleTasksDto {
+  @ApiProperty({ description: 'Unfinished tasks now' }) open: number;
+  @ApiProperty({ description: 'Completed in the last 30 days' }) completed: number;
+  @ApiProperty({ description: 'Average start-to-finish time, minutes', nullable: true })
+  avgMinutes: number | null;
+}
+
+export class SlottingResultDto extends ModuleTasksDto {
+  @ApiProperty({ description: 'Travel the plan promised for the completed moves, metres' })
+  savedTravelM: number;
+}
+
+export class LoadingResultDto extends ModuleTasksDto {
+  @ApiProperty({ description: 'Average body volume used, %', nullable: true })
+  avgVolumePct: number | null;
+}
+
+export class PerformanceDto {
+  @ApiProperty() warehouseId: string;
+  @ApiProperty({
+    description: 'Completed / (completed + failed) pick tasks, %; null without pick tasks',
+    nullable: true,
+  })
+  pickAccuracyPct: number | null;
+  @ApiProperty() picksCompleted: number;
+  @ApiProperty() picksFailed: number;
+  @ApiProperty({ description: 'Outbound orders shipped in the last 24 hours' }) shippedDay: number;
+  @ApiProperty({ description: 'Outbound orders shipped in the last 30 days' }) shippedMonth: number;
+  @ApiProperty({ description: 'Median hours from confirmation to shipment', nullable: true })
+  medianOrderHours: number | null;
+  @ApiProperty({ type: ModuleTasksDto }) replenishment: ModuleTasksDto;
+  @ApiProperty({ type: SlottingResultDto }) slotting: SlottingResultDto;
+  @ApiProperty({ type: LoadingResultDto }) loading: LoadingResultDto;
+}
+
 // ── Dashboard (composite) ─────────────────────────────────────────────────────
 
 export class DashboardResponseDto {
@@ -68,6 +105,7 @@ export class TaskTypeBreakdownDto {
   @ApiPropertyOptional() COUNT?: number;
   @ApiPropertyOptional() INSPECT?: number;
   @ApiPropertyOptional() REPLENISH?: number;
+  @ApiPropertyOptional() LOAD?: number;
 }
 
 export class EmployeeKpiDto {

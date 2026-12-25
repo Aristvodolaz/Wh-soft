@@ -29,6 +29,8 @@ export interface SlotSku extends SkuDemand {
   stockVolumeM3: number | null;
   /** Weight of one unit — drives ergonomics (lifting) rules. */
   unitWeightKg: number | null;
+  /** Why the goods must stay where they are now (reserved, already moving); they still count in ABC. */
+  fixed?: string;
 }
 
 export interface LayoutParams {
@@ -120,7 +122,8 @@ export interface SlottingInput {
   elapsedMs?: number;
 }
 
-export const DEFAULT_RUN_LIMITS = { maxItems: 500, maxSteps: 2_000_000, maxMs: 2_000 };
+/** The business plan promises 5 000 SKUs; the solver blocks the process, so there is a limit. */
+export const DEFAULT_RUN_LIMITS = { maxItems: 5_000, maxSteps: 50_000_000, maxMs: 2_000 };
 
 /** Stops before the next item once size, time, or CPU steps are used up. */
 export function runBounded(input: {
@@ -197,7 +200,7 @@ export function validatePlacement(
   ) {
     hard.push({
       code: 'OVER_WEIGHT',
-      message: `Stock weight ${sku.stockWeightKg} kg exceeds cell capacity ${cell.maxWeightKg} kg`,
+      message: `Вес запаса ${sku.stockWeightKg} кг больше допустимого для ячейки: ${cell.maxWeightKg} кг`,
     });
   }
   if (
@@ -207,22 +210,31 @@ export function validatePlacement(
   ) {
     hard.push({
       code: 'OVER_VOLUME',
-      message: `Stock volume ${sku.stockVolumeM3} m³ exceeds cell volume ${cell.maxVolumeM3} m³`,
+      message: `Объём запаса ${sku.stockVolumeM3} м³ больше объёма ячейки: ${cell.maxVolumeM3} м³`,
     });
   }
 
   // Level 2 — soft (ergonomic) constraints
+  if (
+    (cell.maxWeightKg != null && sku.stockWeightKg == null) ||
+    (cell.maxVolumeM3 != null && sku.stockVolumeM3 == null)
+  ) {
+    soft.push({
+      code: 'SIZE_UNKNOWN',
+      message: 'У товара не указан вес или объём, а ячейка их ограничивает: проверьте вручную',
+    });
+  }
   const level = cellLevel(cell);
   if (sku.unitWeightKg != null && sku.unitWeightKg > rules.heavyKg && level > rules.maxHeavyLevel) {
     soft.push({
       code: 'HEAVY_ABOVE_WAIST',
-      message: `Unit weight ${sku.unitWeightKg} kg stored on level ${level} (limit ${rules.maxHeavyLevel})`,
+      message: `Единица весит ${sku.unitWeightKg} кг, а ярус ${level} выше допустимого для тяжёлых: ${rules.maxHeavyLevel}`,
     });
   }
   if (abc === 'A' && maxLevel >= 3 && (level < rules.goldenFrom || level > rules.goldenTo)) {
     soft.push({
       code: 'FAST_MOVER_OUTSIDE_GOLDEN_ZONE',
-      message: `A-class SKU on level ${level}; golden zone is levels ${rules.goldenFrom}–${rules.goldenTo}`,
+      message: `Ходовой товар на ярусе ${level}, удобные ярусы: ${rules.goldenFrom}–${rules.goldenTo}`,
     });
   }
   return { hard, soft };
@@ -241,12 +253,13 @@ export function planSlotting(input: SlottingInput): SlottingPlan {
   const skipped: SlottingPlan['skippedSkus'] = [];
   const skus: SlotSku[] = [];
   for (const s of input.skus) {
-    if (cellById.has(s.currentCellId)) skus.push(s);
-    else
+    const planned = cellById.has(s.currentCellId);
+    if (planned) skus.push(s);
+    if (!planned || s.fixed)
       skipped.push({
         productId: s.productId,
         sku: s.sku,
-        reason: 'Current cell is not an eligible storage cell',
+        reason: s.fixed ?? 'Товар лежит вне зоны хранения',
       });
   }
 
@@ -303,7 +316,7 @@ export function planSlotting(input: SlottingInput): SlottingPlan {
     const cost: number[][] = classified.map((c, i) =>
       cells.map((cell, j) => {
         if (j === currentIdx[i]) return travel(c.item.picks, cell.cellId); // reality is always allowed
-        if (check(i, j).hard.length) return FORBIDDEN;
+        if (c.item.fixed || check(i, j).hard.length) return FORBIDDEN;
         // Relocation has a price (labour + risk); volatile SKUs pay more. A move therefore
         // happens only if its travel saving beats that price — ties never cause churn.
         const price = Math.max(minSavings, 1e-3) * XYZ_HYSTERESIS[c.xyz];
@@ -324,7 +337,7 @@ export function planSlotting(input: SlottingInput): SlottingPlan {
     const order = classified.map((_, i) => i); // already sorted by picks desc
     for (const i of order) {
       let pick = currentIdx[i];
-      for (const j of byDistance) {
+      for (const j of classified[i].item.fixed ? [] : byDistance) {
         if (taken.has(j)) continue;
         const owner = reserved.get(j);
         if (owner !== undefined && owner !== i) continue;
@@ -369,6 +382,10 @@ export function planSlotting(input: SlottingInput): SlottingPlan {
   let baseline = 0;
   let proposed = 0;
   const blocked: BlockedCandidate[] = [];
+  let ideal = -1;
+  for (let j = 0; j < cells.length; j++) {
+    if (ideal === -1 || dist.get(cells[j].cellId)! < dist.get(cells[ideal].cellId)!) ideal = j;
+  }
   classified.forEach((c, i) => {
     const from = cells[currentIdx[i]];
     const to = cells[assignment[i]];
@@ -392,10 +409,6 @@ export function planSlotting(input: SlottingInput): SlottingPlan {
 
     // Which SKUs were stopped by a hard constraint from taking their ideal cell?
     if (c.item.picks > 0) {
-      let ideal = -1;
-      for (let j = 0; j < cells.length; j++) {
-        if (ideal === -1 || dist.get(cells[j].cellId)! < dist.get(cells[ideal].cellId)!) ideal = j;
-      }
       if (ideal !== -1 && dist.get(cells[ideal].cellId)! < dist.get(to.cellId)!) {
         const v = check(i, ideal);
         if (v.hard.length) {

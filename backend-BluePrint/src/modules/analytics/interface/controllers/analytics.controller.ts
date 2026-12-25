@@ -1,4 +1,4 @@
-import { Controller, Get, Param, ParseUUIDPipe, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Param, ParseEnumPipe, ParseUUIDPipe, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import {
   ApiBearerAuth,
@@ -10,14 +10,22 @@ import {
 } from '@nestjs/swagger';
 import { CurrentUser, JwtPayload } from '../../../../shared/decorators/current-user.decorator';
 import { Roles } from '../../../../shared/decorators/roles.decorator';
+import { WarehouseSelfScoped } from '../../../../shared/decorators/warehouse-self-scoped.decorator';
 import { RolesGuard } from '../../../../shared/guards/roles.guard';
 import { Role } from '../../../../shared/types/role.enum';
 import { AnalyticsService } from '../../application/services/analytics.service';
+import {
+  REPORT_KINDS,
+  ReportDto,
+  ReportKind,
+  ReportsService,
+} from '../../application/services/reports.service';
 import {
   DashboardResponseDto,
   EmployeeKpiDto,
   InventorySummaryDto,
   OrdersSummaryDto,
+  PerformanceDto,
   TasksSummaryDto,
   WarehouseUtilizationDto,
 } from '../../application/dto/analytics-response.dto';
@@ -27,7 +35,10 @@ import {
 @UseGuards(AuthGuard('jwt'), RolesGuard)
 @Controller('analytics')
 export class AnalyticsController {
-  constructor(private readonly analyticsService: AnalyticsService) {}
+  constructor(
+    private readonly analyticsService: AnalyticsService,
+    private readonly reports: ReportsService,
+  ) {}
 
   // ── Composite dashboard ───────────────────────────────────────────────────────
 
@@ -101,9 +112,42 @@ export class AnalyticsController {
     return this.analyticsService.getWarehouseUtilization(user.tenantId, warehouseId);
   }
 
+  @Get('performance')
+  @Roles(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER, Role.ANALYST)
+  @ApiOperation({
+    summary: 'Точность сборки, скорость обработки заказов и итоги трёх модулей оптимизации за 30 дней',
+  })
+  @ApiQuery({ name: 'warehouseId', type: String, required: true })
+  @ApiOkResponse({ type: PerformanceDto })
+  getPerformance(
+    @CurrentUser() user: JwtPayload,
+    @Query('warehouseId', ParseUUIDPipe) warehouseId: string,
+  ): Promise<PerformanceDto> {
+    return this.analyticsService.getPerformance(user.tenantId, warehouseId);
+  }
+
+  @Get('reports/:kind')
+  @Roles(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER, Role.ANALYST)
+  @ApiOperation({ summary: 'Строки отчёта для выгрузки: остатки, операции, заказы, работа сотрудников' })
+  @ApiParam({ name: 'kind', enum: REPORT_KINDS })
+  @ApiQuery({ name: 'warehouseId', type: String, required: true })
+  @ApiQuery({ name: 'from', required: false, example: '2026-12-01', description: 'Первый день; для остатков не нужен' })
+  @ApiQuery({ name: 'to', required: false, example: '2026-12-24', description: 'Последний день включительно' })
+  @ApiOkResponse({ type: ReportDto })
+  getReport(
+    @CurrentUser() user: JwtPayload,
+    @Param('kind', new ParseEnumPipe(REPORT_KINDS)) kind: ReportKind,
+    @Query('warehouseId', ParseUUIDPipe) warehouseId: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ): Promise<ReportDto> {
+    return this.reports.build(user.tenantId, warehouseId, kind, from, to);
+  }
+
   // ── Employee KPI ──────────────────────────────────────────────────────────────
 
   @Get('employees/:userId/kpi')
+  @WarehouseSelfScoped()
   @Roles(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER, Role.ANALYST)
   @ApiOperation({
     summary: 'KPI эффективности сотрудника за период',
@@ -133,6 +177,6 @@ export class AnalyticsController {
     @Query('from') from: string,
     @Query('to') to?: string,
   ): Promise<EmployeeKpiDto> {
-    return this.analyticsService.getEmployeeKpi(user.tenantId, userId, from, to);
+    return this.analyticsService.getEmployeeKpi(user.tenantId, userId, from, to, user.read_warehouses);
   }
 }

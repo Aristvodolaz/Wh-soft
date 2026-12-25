@@ -5,6 +5,7 @@ import {
   EmployeeKpiDto,
   InventorySummaryDto,
   OrdersSummaryDto,
+  PerformanceDto,
   TasksSummaryDto,
   TaskTypeBreakdownDto,
   WarehouseUtilizationDto,
@@ -180,6 +181,70 @@ export class AnalyticsService {
     };
   }
 
+  // ── Performance ───────────────────────────────────────────────────────────────
+
+  /** Warehouse KPIs and what the three optimization modules delivered in the last 30 days. */
+  async getPerformance(tenantId: string, warehouseId: string): Promise<PerformanceDto> {
+    const [[orders], groups] = await Promise.all([
+      this.dataSource.query(
+        `
+        SELECT COUNT(*) FILTER (WHERE shipped_at >= NOW() - INTERVAL '24 hours') AS day,
+               COUNT(*) AS month,
+               PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM shipped_at - confirmed_at) / 3600)
+                 AS hours
+        FROM orders
+        WHERE tenant_id = $1 AND warehouse_id = $2 AND type = 'OUTBOUND'
+          AND shipped_at >= NOW() - INTERVAL '30 days'
+        `,
+        [tenantId, warehouseId],
+      ),
+      // A failed task has no completed_at: its last change is the failure.
+      this.dataSource.query(
+        `
+        SELECT type,
+               COUNT(*) FILTER (WHERE status IN ('PENDING','ASSIGNED','IN_PROGRESS')) AS open,
+               COUNT(*) FILTER (WHERE status = 'COMPLETED') AS completed,
+               COUNT(*) FILTER (WHERE status = 'FAILED') AS failed,
+               AVG(EXTRACT(EPOCH FROM completed_at - started_at) / 60) FILTER (WHERE status = 'COMPLETED') AS minutes,
+               SUM((metadata->>'savedTravelM')::numeric) FILTER (WHERE status = 'COMPLETED') AS saved,
+               AVG((metadata->'loadingPlan'->>'volumePct')::numeric) FILTER (WHERE status = 'COMPLETED') AS volume
+        FROM tasks
+        WHERE tenant_id = $1 AND warehouse_id = $2
+          AND (type IN ('PICK','REPLENISH','LOAD')
+               OR (type = 'TRANSFER' AND metadata->>'source' = 'dynamic-slotting'))
+          AND (status IN ('PENDING','ASSIGNED','IN_PROGRESS')
+               OR COALESCE(completed_at, updated_at) >= NOW() - INTERVAL '30 days')
+        GROUP BY type
+        `,
+        [tenantId, warehouseId],
+      ),
+    ]);
+    const round = (value: unknown): number | null =>
+      value == null ? null : Math.round(Number(value) * 10) / 10;
+    const row = (type: string): Record<string, unknown> =>
+      groups.find((g: { type: string }) => g.type === type) ?? {};
+    const moduleTasks = (type: string) => ({
+      open: Number(row(type).open ?? 0),
+      completed: Number(row(type).completed ?? 0),
+      avgMinutes: round(row(type).minutes),
+    });
+    const picksCompleted = Number(row('PICK').completed ?? 0);
+    const picksFailed = Number(row('PICK').failed ?? 0);
+    const picks = picksCompleted + picksFailed;
+    return {
+      warehouseId,
+      pickAccuracyPct: picks > 0 ? round((picksCompleted / picks) * 100) : null,
+      picksCompleted,
+      picksFailed,
+      shippedDay: Number(orders.day),
+      shippedMonth: Number(orders.month),
+      medianOrderHours: round(orders.hours),
+      replenishment: moduleTasks('REPLENISH'),
+      slotting: { ...moduleTasks('TRANSFER'), savedTravelM: Math.round(Number(row('TRANSFER').saved ?? 0)) },
+      loading: { ...moduleTasks('LOAD'), avgVolumePct: round(row('LOAD').volume) },
+    };
+  }
+
   // ── Employee KPI ──────────────────────────────────────────────────────────────
 
   /**
@@ -189,12 +254,14 @@ export class AnalyticsService {
    * @param userId    User to analyse
    * @param from      ISO date string (inclusive start)
    * @param to        ISO date string (exclusive end — defaults to now)
+   * @param allowed   Warehouses the caller may read; null = all
    */
   async getEmployeeKpi(
     tenantId: string,
     userId: string,
     from: string,
     to?: string,
+    allowed: string[] | null = null,
   ): Promise<EmployeeKpiDto> {
     const toDate = to ?? new Date().toISOString();
 
@@ -217,14 +284,16 @@ export class AnalyticsService {
         COUNT(*) FILTER (WHERE type = 'TRANSFER'  AND status = 'COMPLETED') AS transfer_count,
         COUNT(*) FILTER (WHERE type = 'COUNT'     AND status = 'COMPLETED') AS count_count,
         COUNT(*) FILTER (WHERE type = 'INSPECT'   AND status = 'COMPLETED') AS inspect_count,
-        COUNT(*) FILTER (WHERE type = 'REPLENISH' AND status = 'COMPLETED') AS replenish_count
+        COUNT(*) FILTER (WHERE type = 'REPLENISH' AND status = 'COMPLETED') AS replenish_count,
+        COUNT(*) FILTER (WHERE type = 'LOAD'      AND status = 'COMPLETED') AS load_count
       FROM tasks
       WHERE tenant_id    = $1
         AND assigned_to  = $2
         AND created_at  >= $3::timestamptz
         AND created_at   < $4::timestamptz
+        AND ($5::uuid[] IS NULL OR warehouse_id = ANY($5::uuid[]))
       `,
-      [tenantId, userId, from, toDate],
+      [tenantId, userId, from, toDate, allowed],
     );
 
     const r = rows[0];
@@ -241,6 +310,7 @@ export class AnalyticsService {
       COUNT: Number(r.count_count) || undefined,
       INSPECT: Number(r.inspect_count) || undefined,
       REPLENISH: Number(r.replenish_count) || undefined,
+      LOAD: Number(r.load_count) || undefined,
     };
 
     // Strip undefined entries

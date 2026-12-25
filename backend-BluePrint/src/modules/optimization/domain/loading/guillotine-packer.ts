@@ -2,7 +2,7 @@
  * 3D vehicle loading — guillotine free-space heuristic.
  *
  * Coordinates (cm): x = along the vehicle, 0 at the FRONT wall, L at the REAR DOOR;
- * y = across; z = up. Loading proceeds from the front wall towards the door.
+ * y = across, 0 at the LEFT side seen from the doors; z = up. Loading proceeds from the front wall towards the door.
  *
  * Rules enforced while packing (hard):
  *  - 6 orientations per box (2 if “this side up”)
@@ -314,10 +314,10 @@ function evaluate(v: Vehicle, placed: Placed[]): Pick<PackResult, 'metrics' | 'v
   const offX = cx - targetX;
   const offY = cy - v.width / 2;
   if (W > 0 && Math.abs(offX) > tolX + EPS) {
-    violations.push({ code: 'COG_X_OUT_OF_TOLERANCE', message: `COG is ${Math.round(offX)} cm off target along the vehicle (±${Math.round(tolX)})` });
+    violations.push({ code: 'COG_X_OUT_OF_TOLERANCE', message: `Центр тяжести смещён на ${Math.abs(Math.round(offX))} см к ${offX < 0 ? 'передней стенке' : 'дверям'} (допуск ${Math.round(tolX)} см)` });
   }
   if (W > 0 && Math.abs(offY) > tolY + EPS) {
-    violations.push({ code: 'COG_Y_OUT_OF_TOLERANCE', message: `COG is ${Math.round(offY)} cm off the centre line (±${Math.round(tolY)})` });
+    violations.push({ code: 'COG_Y_OUT_OF_TOLERANCE', message: `Центр тяжести смещён на ${Math.abs(Math.round(offY))} см к ${offY < 0 ? 'левому' : 'правому'} борту (допуск ${Math.round(tolY)} см)` });
   }
 
   let front: number | null = null;
@@ -329,13 +329,13 @@ function evaluate(v: Vehicle, placed: Placed[]): Pick<PackResult, 'metrics' | 'v
     rear = (W * (cx - v.frontAxleX!) + tare * (tareX - v.frontAxleX!)) / span;
     front = W + tare - rear;
     if (v.maxFrontAxleKg != null && front > v.maxFrontAxleKg + EPS) {
-      violations.push({ code: 'FRONT_AXLE_OVERLOAD', message: `Front axle ${Math.round(front)} kg > ${v.maxFrontAxleKg} kg` });
+      violations.push({ code: 'FRONT_AXLE_OVERLOAD', message: `Передняя ось перегружена: ${Math.round(front)} кг при допустимых ${v.maxFrontAxleKg} кг` });
     }
     if (v.maxRearAxleKg != null && rear > v.maxRearAxleKg + EPS) {
-      violations.push({ code: 'REAR_AXLE_OVERLOAD', message: `Rear axle ${Math.round(rear)} kg > ${v.maxRearAxleKg} kg` });
+      violations.push({ code: 'REAR_AXLE_OVERLOAD', message: `Задняя ось перегружена: ${Math.round(rear)} кг при допустимых ${v.maxRearAxleKg} кг` });
     }
     if (front < 0) {
-      violations.push({ code: 'FRONT_AXLE_UNLOADED', message: 'Front axle would be lifted by the cargo' });
+      violations.push({ code: 'FRONT_AXLE_UNLOADED', message: 'Груз приподнимет переднюю ось' });
     }
   }
 

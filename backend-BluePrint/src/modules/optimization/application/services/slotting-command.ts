@@ -16,25 +16,67 @@ export function planFingerprint(moves: PlannedMove[]): string {
   return createHash('sha256').update(body).digest('hex');
 }
 
-export function hasMoveCycle(moves: Array<{ fromCellId: string; toCellId: string }>): boolean {
-  const next = new Map<string, string[]>();
-  for (const move of moves) {
-    const list = next.get(move.fromCellId) ?? [];
-    list.push(move.toCellId);
-    next.set(move.fromCellId, list);
-  }
-  const color = new Map<string, number>();
-  const visit = (node: string): boolean => {
-    const state = color.get(node) ?? 0;
-    if (state === 1) return true;
-    if (state === 2) return false;
-    color.set(node, 1);
-    for (const target of next.get(node) ?? []) if (visit(target)) return true;
-    color.set(node, 2);
-    return false;
+/** Steps run one after another. A step into a cell that another product leaves only later is unsafe. */
+export function hasMoveCycle(steps: PlannedMove[]): boolean {
+  return steps.some((step, i) =>
+    steps
+      .slice(i + 1)
+      .some((later) => later.fromCellId === step.toCellId && later.productId !== step.productId),
+  );
+}
+
+export interface ChainPlan<T> {
+  /** Order of work: every step enters a cell that is free by then. */
+  steps: T[];
+  /** Products of this chain that wait in a buffer cell, with that cell. */
+  buffers: Map<string, string>;
+  /** No buffer cell for a closed circle of swaps: nothing may be moved. */
+  blocked: boolean;
+}
+
+/**
+ * Splits a plan (each cell is left and entered at most once) into chains. A path starts at its free end.
+ * A circle needs one product to wait in a buffer: the first one for which `takeBuffer` finds a cell.
+ */
+export function buildChains<T extends PlannedMove & { savedTravelM: number }>(
+  moves: T[],
+  takeBuffer: (move: T) => string | null,
+): ChainPlan<T>[] {
+  const bySource = new Map(moves.map((m) => [m.fromCellId, m]));
+  const byTarget = new Map(moves.map((m) => [m.toCellId, m]));
+  const used = new Set<T>();
+  const follow = (first: T): T[] => {
+    const steps: T[] = [];
+    for (let m: T | undefined = first; m && !used.has(m); m = byTarget.get(m.fromCellId)) {
+      used.add(m);
+      steps.push(m);
+    }
+    return steps;
   };
-  for (const node of next.keys()) if (visit(node)) return true;
-  return false;
+  const paths = moves
+    .filter((m) => !bySource.has(m.toCellId))
+    .map((m) => ({ steps: follow(m), buffers: new Map<string, string>(), blocked: false }));
+  const circles = moves
+    .filter((m) => !used.has(m))
+    .flatMap((start) => {
+      const circle = follow(start);
+      if (circle.length === 0) return [];
+      // The lightest work first: this product is carried twice.
+      for (const waiting of [...circle].sort((a, b) => a.quantity - b.quantity)) {
+        const buffer = takeBuffer(waiting);
+        if (!buffer) continue;
+        const at = circle.indexOf(waiting);
+        const others = [...circle.slice(at + 1), ...circle.slice(0, at)];
+        const steps = [
+          { ...waiting, toCellId: buffer, savedTravelM: 0 },
+          ...others,
+          { ...waiting, fromCellId: buffer },
+        ] as T[];
+        return [{ steps, buffers: new Map([[waiting.productId, buffer]]), blocked: false }];
+      }
+      return [{ steps: circle, buffers: new Map<string, string>(), blocked: true }];
+    });
+  return [...paths, ...circles];
 }
 
 export type ApplyDecision =

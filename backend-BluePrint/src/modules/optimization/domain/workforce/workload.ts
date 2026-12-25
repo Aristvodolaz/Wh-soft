@@ -34,6 +34,7 @@ export const DEFAULT_NORMS: Record<string, Norm> = {
   COUNT: { base: 3.0, perUnit: 0.2 },
   INSPECT: { base: 4.0, perUnit: 0.3 },
   REPLENISH: { base: 3.0, perUnit: 0.2 },
+  LOAD: { base: 5.0, perUnit: 0.5 },
 };
 const FALLBACK_NORM: Norm = { base: 3, perUnit: 0.3 };
 
@@ -42,7 +43,7 @@ export interface TaskObservation {
   type: string;
   quantity: number | null;
   durationMin: number;
-  /** Shift identifier — the working day, e.g. '2026-03-17'. */
+  /** Shift identifier: the day the shift began, so a night shift is one shift, e.g. '2026-03-17'. */
   shiftKey: string;
 }
 
@@ -182,7 +183,9 @@ export function personalCoefficients(
 ): Map<string, PersonalCoefficient> {
   const { shifts = 30, priorTasks = 10, min = 0.5, max = 2 } = opts;
   const byUser = new Map<string, TaskObservation[]>();
-  for (const o of filterOutliers(observations)) {
+  // Per type: next to many short picks every loading would look like an outlier and be thrown away.
+  const types = [...new Set(observations.map((o) => o.type))];
+  for (const o of types.flatMap((t) => filterOutliers(observations.filter((x) => x.type === t)))) {
     const list = byUser.get(o.userId) ?? [];
     list.push(o);
     byUser.set(o.userId, list);
@@ -278,7 +281,8 @@ const r1 = (v: number): number => Math.round(v * 10) / 10;
 
 export function forecastWorkload(args: {
   tasks: OpenTask[];
-  employees: Employee[];
+  /** Who works on that day. */
+  employeesOn: (day: string) => Employee[];
   norms: Record<string, Norm>;
   coefficients: Map<string, PersonalCoefficient>;
   today: string;
@@ -287,11 +291,6 @@ export function forecastWorkload(args: {
   const p = { ...DEFAULT_WORKLOAD_PARAMS, ...args.params };
   const perPersonCapacity = (p.shiftMinutes - p.breakMinutes) * p.utilization;
   const coefOf = (id: string): number => args.coefficients.get(id)?.coefficient ?? 1;
-
-  // Unassigned work is expected to be spread over the team → use its average coefficient.
-  const avgCoef = args.employees.length
-    ? args.employees.reduce((s, e) => s + coefOf(e.userId), 0) / args.employees.length
-    : 1;
 
   const days = new Map<string, OpenTask[]>();
   for (const t of args.tasks) {
@@ -305,6 +304,9 @@ export function forecastWorkload(args: {
   const out: DayForecast[] = [];
   for (const day of [...days.keys()].sort()) {
     const tasks = days.get(day)!;
+    const team = args.employeesOn(day);
+    // Unassigned work is expected to be spread over the team → use its average coefficient.
+    const avgCoef = team.length ? team.reduce((s, e) => s + coefOf(e.userId), 0) / team.length : 1;
     let normTotal = 0;
     let projTotal = 0;
     const byType: DayForecast['byType'] = {};
@@ -327,11 +329,11 @@ export function forecastWorkload(args: {
       }
     }
 
-    const capacity = args.employees.length * perPersonCapacity;
+    const capacity = team.length * perPersonCapacity;
     const loadPct = capacity > 0 ? (projTotal / capacity) * 100 : projTotal > 0 ? Infinity : 0;
     const fteNeeded = perPersonCapacity > 0 ? projTotal / perPersonCapacity : 0;
 
-    const employees: EmployeeLoad[] = args.employees.map((e) => {
+    const employees: EmployeeLoad[] = team.map((e) => {
       const agg = perEmp.get(e.userId) ?? { n: 0, min: 0 };
       const pct = perPersonCapacity > 0 ? (agg.min / perPersonCapacity) * 100 : 0;
       return {
@@ -354,8 +356,8 @@ export function forecastWorkload(args: {
       capacityMinutes: r1(capacity),
       loadPct: Number.isFinite(loadPct) ? r1(loadPct) : 999,
       fteNeeded: Math.round(fteNeeded * 100) / 100,
-      fteAvailable: args.employees.length,
-      fteShortage: Math.max(0, Math.ceil(fteNeeded - args.employees.length - 1e-9)),
+      fteAvailable: team.length,
+      fteShortage: Math.max(0, Math.ceil(fteNeeded - team.length - 1e-9)),
       status: statusOf(loadPct, p.highLoadPct),
       byType,
       employees,

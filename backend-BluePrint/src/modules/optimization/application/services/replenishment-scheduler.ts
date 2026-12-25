@@ -1,6 +1,8 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { DataSource, QueryRunner } from 'typeorm';
+import { runAsSystem, runAsTenant } from '../../../../shared/database/tenant-context';
 import { ReplenishmentService } from './replenishment.service';
+import { allowedModules, PlanModule } from '../../../organization/domain/plan';
 import { clientAccess, effectiveSubscriptionStatus } from '../../../organization/domain/subscription-state';
 
 export interface ReplenishmentAutoConfig {
@@ -22,7 +24,7 @@ export const REPLENISHMENT_AUTO_LOCK = 'inventum.replenishment_auto';
 
 /**
  * Periodically runs predictive replenishment for every active warehouse.
- * generateTasks is idempotent per SKU (skips open REPLENISH tasks), so a missed or repeated tick is safe.
+ * generateTasks is idempotent per SKU (skips open REPLENISH tasks under a warehouse lock), so a missed or repeated tick is safe.
  * A session advisory lock stops two replicas from running the same tick; a failing warehouse is logged and skipped.
  */
 @Injectable()
@@ -53,7 +55,12 @@ export class ReplenishmentScheduler implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Runs one pass. Returns the number of tasks created, or null when another replica holds the lock. */
-  async tick(): Promise<number | null> {
+  tick(): Promise<number | null> {
+    // Row-level security shows no warehouses without a context; each warehouse then runs as its organisation.
+    return runAsSystem(() => this.runLocked());
+  }
+
+  private async runLocked(): Promise<number | null> {
     const runner = this.dataSource.createQueryRunner();
     await runner.connect();
     try {
@@ -78,24 +85,24 @@ export class ReplenishmentScheduler implements OnModuleInit, OnModuleDestroy {
       trial_ends_at: Date | null;
       is_active: boolean;
       activated_at: Date | null;
+      plan_modules: string[] | null;
     }[] = await runner.query(
-      `SELECT w.tenant_id, w.id, t.subscription_status, t.trial_ends_at, t.is_active, t.activated_at
+      `SELECT w.tenant_id, w.id, t.subscription_status, t.trial_ends_at, t.is_active, t.activated_at, t.plan_modules
        FROM warehouses w JOIN tenants t ON t.id = w.tenant_id
        WHERE w.is_active = true`,
     );
     let created = 0;
     for (const row of rows) {
-      const access = clientAccess(
-        effectiveSubscriptionStatus({
-          subscriptionStatus: row.subscription_status,
-          trialEndsAt: row.trial_ends_at,
-          isActive: row.is_active,
-          activatedAt: row.activated_at,
-        }),
-      );
-      if (access !== 'WRITE') continue;
+      const status = effectiveSubscriptionStatus({
+        subscriptionStatus: row.subscription_status,
+        trialEndsAt: row.trial_ends_at,
+        isActive: row.is_active,
+        activatedAt: row.activated_at,
+      });
+      if (clientAccess(status) !== 'WRITE') continue;
+      if (!allowedModules(row.plan_modules, status).includes(PlanModule.REPLENISHMENT)) continue;
       try {
-        const result = await this.replenishment.generateTasks(row.tenant_id, row.id);
+        const result = await runAsTenant(row.tenant_id, () => this.replenishment.generateTasks(row.tenant_id, row.id));
         created += result.created;
       } catch (err) {
         this.logger.warn(`replenishment failed for warehouse ${row.id}: ${(err as Error).message}`);

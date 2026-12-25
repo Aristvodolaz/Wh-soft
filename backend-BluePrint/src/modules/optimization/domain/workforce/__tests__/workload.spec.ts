@@ -1,5 +1,6 @@
 import {
   DEFAULT_NORMS,
+  OpenTask,
   TaskObservation,
   calibrateNorms,
   forecastWorkload,
@@ -124,7 +125,7 @@ describe('forecastWorkload', () => {
       { id: '2', type: 'PICK', quantity: 4, assignedTo: 'b', dueDay: '2026-03-17' }, // 4 min × 1.5
       { id: '3', type: 'PACK', quantity: null, assignedTo: null, dueDay: null }, // 1 × avg 1.15
     ];
-    const [d] = forecastWorkload({ tasks, employees, norms, coefficients: coefs, today: '2026-03-17' });
+    const [d] = forecastWorkload({ tasks, employeesOn: () => employees, norms, coefficients: coefs, today: '2026-03-17' });
     expect(d.normMinutes).toBe(9);
     expect(Math.abs(d.projectedMinutes - (4 * 0.8 + 4 * 1.5 + 1.15))).toBeLessThan(0.06);
     expect(d.employees.find((e) => e.userId === 'b')!.projectedMinutes).toBe(6);
@@ -134,7 +135,7 @@ describe('forecastWorkload', () => {
     const tasks = Array.from({ length: 200 }, (_, i) => ({
       id: String(i), type: 'PICK', quantity: 10, assignedTo: null, dueDay: '2026-03-17',
     }));
-    const [d] = forecastWorkload({ tasks, employees, norms, coefficients: coefs, today: '2026-03-17' });
+    const [d] = forecastWorkload({ tasks, employeesOn: () => employees, norms, coefficients: coefs, today: '2026-03-17' });
     expect(d.status).toBe('OVERLOAD');
     expect(d.fteNeeded).toBeGreaterThan(2);
     expect(d.fteShortage).toBeGreaterThan(0);
@@ -145,7 +146,29 @@ describe('forecastWorkload', () => {
       { id: '1', type: 'PACK', quantity: null, assignedTo: null, dueDay: '2026-03-10' },
       { id: '2', type: 'PACK', quantity: null, assignedTo: null, dueDay: '2026-03-19' },
     ];
-    const days = forecastWorkload({ tasks, employees, norms, coefficients: coefs, today: '2026-03-17' });
+    const days = forecastWorkload({ tasks, employeesOn: () => employees, norms, coefficients: coefs, today: '2026-03-17' });
     expect(days.map((d) => d.day)).toEqual(['2026-03-17', '2026-03-19']);
+  });
+
+  it('counts only the people of that day', () => {
+    const tasks: OpenTask[] = ['2026-03-17', '2026-03-18'].map((dueDay, i) => ({ id: `t${i}`, type: 'PICK', quantity: 10, assignedTo: null, dueDay }));
+    const days = forecastWorkload({
+      tasks,
+      employeesOn: (day) => (day === '2026-03-18' ? [{ userId: 'x', name: 'X' }] : []),
+      norms: DEFAULT_NORMS,
+      coefficients: new Map(),
+      today: '2026-03-17',
+    });
+    expect(days.map((d) => [d.fteAvailable, d.fteShortage])).toEqual([[0, 1], [1, 0]]);
+  });
+});
+
+describe('personalCoefficients over task types', () => {
+  it('does not drop long loadings because most tasks are short picks', () => {
+    const obs = (type: string, durationMin: number, n: number, userId: string): TaskObservation[] =>
+      Array.from({ length: n }, () => ({ userId, type, quantity: 10, durationMin, shiftKey: '2026-03-17' }));
+    // LOAD norm 10 minutes, fact 20.
+    const map = personalCoefficients([...obs('PICK', 5.5, 40, 'picker'), ...obs('LOAD', 20, 10, 'loader')], DEFAULT_NORMS);
+    expect(map.get('loader')).toMatchObject({ tasksUsed: 10, coefficient: 1.5 });
   });
 });

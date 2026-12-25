@@ -117,6 +117,52 @@ function run(
   return { mse: cnt ? sse / cnt : Infinity, level: l, seasonal: s, errors };
 }
 
+/**
+ * Error of one candidate, as in run(), without keeping anything. This is the hot loop: hundreds of candidates
+ * per product. The sum only grows, so a candidate already worse than the best one is dropped at once.
+ */
+function score(
+  y: number[],
+  alpha: number,
+  gamma: number | null,
+  init: Init,
+  warm: number,
+  best: number,
+  s: Float64Array,
+): number {
+  const cnt = y.length - warm;
+  if (cnt <= 0) return Infinity;
+  const limit = best * cnt;
+  const keep = 1 - alpha;
+  let l = init.level;
+  let sse = 0;
+  if (gamma === null) {
+    for (let t = 0; t < y.length; t++) {
+      const e = y[t] - l;
+      if (t >= warm) sse += e * e;
+      l = Math.max(alpha * y[t] + keep * l, 0);
+    }
+    return sse / cnt;
+  }
+  const m = s.length;
+  for (let i = 0; i < m; i++) s[i] = init.seasonal[i];
+  const keepSeason = 1 - gamma;
+  for (let t = 0, idx = 0; t < y.length; t++) {
+    const st = s[idx];
+    const e = y[t] - l * st;
+    if (t >= warm) {
+      sse += e * e;
+      if (sse > limit) return Infinity;
+    }
+    l = alpha * (y[t] / (st > EPS ? st : EPS)) + keep * l;
+    const next = gamma * (y[t] / (l > EPS ? l : EPS)) + keepSeason * st;
+    s[idx] = next < SEASON_MIN ? SEASON_MIN : next > SEASON_MAX ? SEASON_MAX : next;
+    if (l < 0) l = 0;
+    if (++idx === m) idx = 0;
+  }
+  return sse / cnt;
+}
+
 function frange(lo: number, hi: number, step: number): number[] {
   const out: number[] = [];
   for (let v = lo; v <= hi + 1e-9; v += step) out.push(Math.round(v * 1e4) / 1e4);
@@ -131,6 +177,7 @@ function tune(
 ): { alpha: number; gamma: number | null; res: RunResult; init: Init } {
   const init = initState(y, m, seasonal);
   const coarse = frange(0.05, 0.95, 0.05);
+  const scratch = new Float64Array(m);
   let best = { alpha: 0.3, gamma: seasonal ? 0.2 : null, mse: Infinity } as {
     alpha: number;
     gamma: number | null;
@@ -138,8 +185,8 @@ function tune(
   };
 
   const consider = (alpha: number, gamma: number | null): void => {
-    const r = run(y, m, alpha, gamma, init, warm);
-    if (r.mse < best.mse - 1e-12) best = { alpha, gamma, mse: r.mse };
+    const mse = score(y, alpha, gamma, init, warm, best.mse, scratch);
+    if (mse < best.mse - 1e-12) best = { alpha, gamma, mse };
   };
 
   for (const a of coarse) {
@@ -249,19 +296,42 @@ export function timeToDepletion(
   return null;
 }
 
+/**
+ * Whole days on which the warehouse recorded demand, so that a day without data is not taken for a day
+ * without sales. Before the first record there is no data. After the last one, a silent day is a real zero
+ * only when the system itself ships from this warehouse (`live`). Today is not over yet and is left out.
+ * `idle` is the number of days between `end` and today that the forecast has to skip.
+ */
+export function observedPeriod(
+  days: string[],
+  today: string,
+  live: boolean,
+): { end: string; length: number; idle: number } {
+  const DAY = 86_400_000;
+  const now = Date.parse(today);
+  const past = days.map((d) => Date.parse(d)).filter((t) => t < now);
+  if (past.length === 0) return { end: today, length: 1, idle: 0 };
+  const first = past.reduce((a, b) => Math.min(a, b));
+  const end = live ? now - DAY : past.reduce((a, b) => Math.max(a, b));
+  return {
+    end: new Date(end).toISOString().slice(0, 10),
+    length: (end - first) / DAY + 1,
+    idle: (now - DAY - end) / DAY,
+  };
+}
+
 /** Fill a dense daily series from sparse (date → qty) rows; oldest → newest. */
 export function buildDailySeries(
   rows: Array<{ day: string; qty: number }>,
   endDay: string,
   days: number,
 ): number[] {
-  const byDay = new Map<string, number>();
-  for (const r of rows) byDay.set(r.day, (byDay.get(r.day) ?? 0) + Number(r.qty));
-  const end = Date.UTC(+endDay.slice(0, 4), +endDay.slice(5, 7) - 1, +endDay.slice(8, 10));
-  const out: number[] = [];
-  for (let i = days - 1; i >= 0; i--) {
-    const d = new Date(end - i * 86_400_000).toISOString().slice(0, 10);
-    out.push(byDay.get(d) ?? 0);
+  const DAY = 86_400_000;
+  const end = Date.parse(endDay);
+  const out = new Array<number>(days).fill(0);
+  for (const r of rows) {
+    const i = days - 1 - (end - Date.parse(r.day)) / DAY;
+    if (i >= 0 && i < days) out[i] += Number(r.qty);
   }
   return out;
 }

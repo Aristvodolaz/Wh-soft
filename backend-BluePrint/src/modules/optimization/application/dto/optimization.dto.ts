@@ -11,7 +11,9 @@ import {
   IsPositive,
   IsString,
   IsUUID,
+  Matches,
   Max,
+  MaxLength,
   Min,
   ValidateNested,
 } from 'class-validator';
@@ -137,6 +139,16 @@ export class WorkloadQueryDto {
   utilization?: number;
 }
 
+export class LiveQueryDto {
+  @ApiPropertyOptional({ default: 15, description: 'Warn after this many minutes without a task.' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(5)
+  @Max(240)
+  idleMinutes?: number;
+}
+
 // ── Loading ─────────────────────────────────────────────────────────────────────
 
 export class VehicleDto {
@@ -240,4 +252,52 @@ export class LoadingPlanDto {
   @Min(50)
   @Max(5000)
   timeLimitMs?: number;
+}
+
+export class AxlesDto {
+  @ApiProperty({ description: 'From the front wall, cm; may be negative' }) @IsNumber() frontAxleX: number;
+  @ApiProperty({ description: 'From the front wall, cm' }) @IsNumber() rearAxleX: number;
+  @ApiPropertyOptional() @IsOptional() @IsPositive() @IsNumber() maxFrontAxleKg?: number;
+  @ApiPropertyOptional() @IsOptional() @IsPositive() @IsNumber() maxRearAxleKg?: number;
+  @ApiPropertyOptional({ description: 'Empty vehicle, kg' }) @IsOptional() @Min(0) @IsNumber() tareKg?: number;
+  @ApiPropertyOptional({ description: 'cm from the front wall' }) @IsOptional() @IsNumber() tareCogX?: number;
+}
+
+/** Limits keep a typing mistake (metres or millimetres for centimetres) out of the catalogue. */
+export class SaveVehicleDto {
+  @ApiProperty() @IsString() @Matches(/\S/) @MaxLength(100) name: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(20) plate?: string;
+  @ApiProperty({ description: 'cm' }) @IsNumber() @Min(50) @Max(2000) length: number;
+  @ApiProperty({ description: 'cm' }) @IsNumber() @Min(50) @Max(400) width: number;
+  @ApiProperty({ description: 'cm' }) @IsNumber() @Min(50) @Max(400) height: number;
+  @ApiProperty({ description: 'kg' }) @IsNumber() @Min(50) @Max(60000) maxPayloadKg: number;
+  @ApiPropertyOptional({ type: AxlesDto })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => AxlesDto)
+  axles?: AxlesDto;
+}
+
+export class LoadingTaskDto {
+  @ApiProperty({ format: 'uuid' }) @IsUUID() vehicleId: string;
+
+  @ApiProperty({ type: [RouteOrderDto] })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(50)
+  @ValidateNested({ each: true })
+  @Type(() => RouteOrderDto)
+  orders: RouteOrderDto[];
+
+  @ApiPropertyOptional({ format: 'uuid' }) @IsOptional() @IsUUID() assignedTo?: string;
+
+  @ApiPropertyOptional({ description: 'Only calculate, create nothing' })
+  @IsOptional()
+  @IsBoolean()
+  dryRun?: boolean;
+
+  @ApiPropertyOptional({ description: 'Create despite balance or axle warnings' })
+  @IsOptional()
+  @IsBoolean()
+  acceptWarnings?: boolean;
 }

@@ -1,4 +1,4 @@
-import { buildDailySeries, fitHoltWinters, forecast, timeToDepletion } from '../holt-winters';
+import { buildDailySeries, fitHoltWinters, forecast, observedPeriod, timeToDepletion } from '../holt-winters';
 
 /** Deterministic pseudo-random generator (mulberry32). */
 function rng(seed: number): () => number {
@@ -119,5 +119,15 @@ describe('buildDailySeries', () => {
       4,
     );
     expect(s).toEqual([0, 4, 0, 8]);
+  });
+});
+
+describe('observedPeriod', () => {
+  const today = '2026-12-24';
+  it('starts at the first record, leaves out today and tells silence from no data', () => {
+    expect(observedPeriod(['2026-12-10', '2026-12-20', today], today, true)).toEqual({ end: '2026-12-23', length: 14, idle: 0 });
+    expect(observedPeriod(['2026-12-10', '2026-12-20'], today, false)).toEqual({ end: '2026-12-20', length: 11, idle: 3 });
+    expect(observedPeriod([], today, false)).toEqual({ end: today, length: 1, idle: 0 });
+    expect(observedPeriod([today], today, true)).toEqual({ end: today, length: 1, idle: 0 });
   });
 });
