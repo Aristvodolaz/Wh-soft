@@ -130,7 +130,7 @@ jobs:
             -e "s|^JWT_SECRET=.*|JWT_SECRET=${JWT_SECRET}|" \
             -e "s|^JWT_REFRESH_SECRET=.*|JWT_REFRESH_SECRET=${JWT_REFRESH_SECRET}|" .env.test
       - run: npm run migration:run
-      - run: npm run test:e2e
+      - run: E2E_DB_NAME="$DB_NAME" npm run test:e2e:split
       - name: Remove PostgreSQL container
         if: always()
         run: docker rm -f ci-postgres || true
