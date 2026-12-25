@@ -13,7 +13,9 @@ import { InventoryMovementRepository } from './infrastructure/repositories/inven
 import { ProductRepository } from './infrastructure/repositories/product.repository';
 
 import { InventoryService } from './application/services/inventory.service';
+import { StockCountService } from './application/services/stock-count.service';
 import { InventoryController } from './interface/controllers/inventory.controller';
+import { StockCountController } from './interface/controllers/stock-count.controller';
 import { EventBusModule } from '../../infrastructure/event-bus/event-bus.module';
 import { CommandScopeService } from '../../shared/tenant/command-scope.service';
 
@@ -22,9 +24,10 @@ import { CommandScopeService } from '../../shared/tenant/command-scope.service';
     TypeOrmModule.forFeature([Product, InventoryItem, Batch, InventoryMovement, Cell]),
     EventBusModule,
   ],
-  controllers: [InventoryController],
+  controllers: [InventoryController, StockCountController],
   providers: [
     InventoryService,
+    StockCountService,
     CommandScopeService,
     ProductRepository,
     InventoryItemRepository,

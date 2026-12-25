@@ -23,6 +23,7 @@ import {
 } from '@nestjs/swagger';
 import { CurrentUser, JwtPayload } from '../../../../shared/decorators/current-user.decorator';
 import { Roles } from '../../../../shared/decorators/roles.decorator';
+import { WarehouseSelfScoped } from '../../../../shared/decorators/warehouse-self-scoped.decorator';
 import { RolesGuard } from '../../../../shared/guards/roles.guard';
 import { Role } from '../../../../shared/types/role.enum';
 import { WarehouseService } from '../../application/services/warehouse.service';
@@ -52,6 +53,7 @@ export class WarehouseController {
   // ── Warehouses ──────────────────────────────────────────────────────────────
 
   @Get()
+  @WarehouseSelfScoped()
   @Roles(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER, Role.ANALYST)
   @ApiOperation({ summary: 'Список всех складов организации' })
   @ApiQuery({ name: 'search', required: false })
@@ -69,10 +71,12 @@ export class WarehouseController {
       search,
       cursor,
       limit: Number.isInteger(parsed) ? parsed : undefined,
+      allowedWarehouseIds: Array.isArray(user.read_warehouses) ? user.read_warehouses : null,
     });
   }
 
   @Post()
+  @WarehouseSelfScoped()
   @Roles(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN)
   @ApiOperation({ summary: 'Создать новый склад' })
   @ApiCreatedResponse({ type: WarehouseResponseDto })

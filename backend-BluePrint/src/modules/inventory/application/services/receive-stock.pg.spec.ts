@@ -68,7 +68,7 @@ describePg('postgres inbound receipt', () => {
       weight numeric, volume numeric)`);
     await db.query(`CREATE TABLE cells (
       id uuid PRIMARY KEY, tenant_id uuid NOT NULL, warehouse_id uuid NOT NULL,
-      is_active boolean NOT NULL, max_weight numeric, max_volume numeric)`);
+      is_active boolean NOT NULL, is_occupied boolean NOT NULL DEFAULT false, max_weight numeric, max_volume numeric)`);
     await db.query(`CREATE TABLE orders (
       id uuid PRIMARY KEY, tenant_id uuid NOT NULL, warehouse_id uuid NOT NULL,
       type varchar NOT NULL, status varchar NOT NULL)`);
@@ -79,9 +79,13 @@ describePg('postgres inbound receipt', () => {
       id uuid PRIMARY KEY, tenant_id uuid NOT NULL, warehouse_id uuid NOT NULL, product_id uuid NOT NULL,
       cell_id uuid, quantity int NOT NULL, reserved_quantity int NOT NULL DEFAULT 0,
       lot_number varchar, serial_number varchar, expiry_date date)`);
+    await db.query(`CREATE UNIQUE INDEX uq_inventory_stock_identity ON inventory_items (
+      tenant_id, warehouse_id, product_id,
+      COALESCE(cell_id, '00000000-0000-0000-0000-000000000000'::uuid),
+      COALESCE(lot_number, ''), COALESCE(serial_number, ''), COALESCE(expiry_date, DATE '0001-01-01'))`);
     await db.query(`CREATE TABLE inventory_movements (
       id uuid PRIMARY KEY, tenant_id uuid NOT NULL, warehouse_id uuid NOT NULL, product_id uuid NOT NULL,
-      inventory_item_id uuid NOT NULL, to_cell_id uuid, type varchar NOT NULL, status varchar NOT NULL,
+      inventory_item_id uuid NOT NULL, from_cell_id uuid, to_cell_id uuid, reference varchar, type varchar NOT NULL, status varchar NOT NULL,
       quantity int NOT NULL, performed_by uuid, completed_at timestamptz,
       lot_number varchar, serial_number varchar, expiry_date date)`);
     await db.query(`CREATE TABLE inbound_receipts (
@@ -161,6 +165,7 @@ describePg('postgres inbound receipt', () => {
         warehouseId: WAREHOUSE,
         inventoryItemId: itemId,
         cellId: CELL_TIGHT,
+        performedBy: USER,
       }),
     ).rejects.toThrow(/weight capacity/);
     const placed = await applyPlace(sqlOf(client), {
@@ -168,6 +173,7 @@ describePg('postgres inbound receipt', () => {
       warehouseId: WAREHOUSE,
       inventoryItemId: itemId,
       cellId: CELL_OK,
+      performedBy: USER,
     });
     expect(placed).toEqual({ quantity: 8, cellId: CELL_OK });
     const kept = await client.query(`SELECT quantity, cell_id FROM inventory_items WHERE id = $1`, [
@@ -175,5 +181,20 @@ describePg('postgres inbound receipt', () => {
     ]);
     expect(Number(kept.rows[0].quantity)).toBe(8);
     expect(kept.rows[0].cell_id).toBe(CELL_OK);
+
+    // The placement is in the history once: placing the row again into its own cell moves nothing.
+    await applyPlace(sqlOf(client), {
+      tenantId: TENANT,
+      warehouseId: WAREHOUSE,
+      inventoryItemId: itemId,
+      cellId: CELL_OK,
+      performedBy: USER,
+    });
+    const history = await client.query(
+      `SELECT type, quantity, from_cell_id, to_cell_id FROM inventory_movements WHERE type = 'TRANSFER'`,
+    );
+    expect(history.rows).toEqual([
+      { type: 'TRANSFER', quantity: 8, from_cell_id: null, to_cell_id: CELL_OK },
+    ]);
   });
 });

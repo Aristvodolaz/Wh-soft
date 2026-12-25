@@ -3,6 +3,7 @@ import { DataSource } from 'typeorm';
 import { v4 as uuidv4 } from 'uuid';
 import { EventBusService } from '../../../../infrastructure/event-bus/event-bus.service';
 import { AppException } from '../../../../shared/exceptions/app.exception';
+import { rowsOf } from '../../../../shared/database/rows-of';
 import { CommandScopeService } from '../../../../shared/tenant/command-scope.service';
 import { OrderItem, OrderItemStatus } from '../../domain/entities/order-item.entity';
 import {
@@ -31,6 +32,13 @@ import {
 } from '../../../inventory/application/services/receive-stock';
 import { applyPick, applyShip } from './fulfill-stock';
 import { applyCancel, applyConfirm, applyCreateOrder } from './order-commands';
+import {
+  createOrderTasks,
+  createPutAwayTask,
+  lockItemTasks,
+  syncItemTasks,
+  syncOrderTasks,
+} from '../../../tasks/application/services/order-tasks';
 
 @Injectable()
 export class OrdersService {
@@ -69,16 +77,17 @@ export class OrdersService {
 
   // ── Commands ─────────────────────────────────────────────────────────────────
 
+  /** `userId` is null for an order from an external system. */
   async createOrder(
     tenantId: string,
-    userId: string,
+    userId: string | null,
     dto: CreateOrderDto,
   ): Promise<OrderResponseDto> {
     await this.scope.assertCommand({
       tenantId,
       warehouseId: dto.warehouseId,
       productIds: dto.items?.map((item) => item.productId),
-      assigneeId: userId,
+      assigneeId: userId ?? undefined,
     });
     const orderNumber = dto.orderNumber?.toUpperCase() ?? this.generateOrderNumber(dto.type);
 
@@ -109,8 +118,8 @@ export class OrdersService {
       metadata: {},
     });
 
-    const saved = await this.dataSource.transaction(async (manager) =>
-      applyCreateOrder(sqlOf(manager), {
+    const saved = await this.dataSource.transaction(async (manager) => {
+      const created = await applyCreateOrder(sqlOf(manager), {
         id: order.id ?? uuidv4(),
         tenantId,
         warehouseId: dto.warehouseId,
@@ -123,8 +132,25 @@ export class OrdersService {
           requestedQuantity: item.requestedQuantity,
           notes: item.notes ?? null,
         })),
-      }),
-    );
+      });
+      await manager.query(
+        `UPDATE orders SET customer_name = $3, customer_email = $4, customer_phone = $5,
+                shipping_address = $6::jsonb, notes = $7, priority = $8, expected_at = $9
+         WHERE id = $1 AND tenant_id = $2`,
+        [
+          created.id,
+          tenantId,
+          order.customerName,
+          order.customerEmail,
+          order.customerPhone,
+          order.shippingAddress && JSON.stringify(order.shippingAddress),
+          order.notes,
+          order.priority,
+          order.expectedAt,
+        ],
+      );
+      return created;
+    });
 
     this.logger.log(`Order "${saved.orderNumber}" created for tenant ${tenantId}`);
 
@@ -269,6 +295,7 @@ export class OrdersService {
       if (!order.items?.length) throw AppException.unprocessable('Empty order cannot be confirmed');
       await this.dataSource.transaction(async (manager) => {
         await applyConfirm(sqlOf(manager), { tenantId, orderId, policy: 'FEFO' });
+        await createOrderTasks(sqlOf(manager), { tenantId, orderId });
       });
       const saved = await this.requireOrder(tenantId, orderId);
       this.publishStatus(tenantId, saved, targetStatus, userId);
@@ -278,24 +305,24 @@ export class OrdersService {
     if (targetStatus === OrderStatus.CANCELLED) {
       await this.dataSource.transaction(async (manager) => {
         await applyCancel(sqlOf(manager), { tenantId, orderId });
+        await syncOrderTasks(sqlOf(manager), { tenantId, orderId, performedBy: userId ?? null });
       });
       const saved = await this.requireOrder(tenantId, orderId);
       this.publishStatus(tenantId, saved, targetStatus, userId);
       return this.toOrderResponse(saved);
     }
 
-    order.status = targetStatus;
     const now = new Date();
-
-    switch (targetStatus) {
-      case OrderStatus.DELIVERED:
-        order.deliveredAt = now;
-        break;
-      default:
-        break;
-    }
-
-    const saved = await this.orderRepository.save(order);
+    // Only from the status that was checked above: a scan or a cancellation may have come in between.
+    const changed = rowsOf(
+      await this.dataSource.query(
+        `UPDATE orders SET status = $3, delivered_at = COALESCE($5::timestamptz, delivered_at)
+         WHERE id = $1 AND tenant_id = $2 AND status = $4 RETURNING id`,
+        [orderId, tenantId, targetStatus, order.status, targetStatus === OrderStatus.DELIVERED ? now : null],
+      ),
+    );
+    if (!changed.length) throw AppException.conflict('Order changed since it was read');
+    const saved = await this.requireOrder(tenantId, orderId);
 
     this.logger.log(
       `Order "${saved.orderNumber}" transitioned to ${targetStatus} (tenant=${tenantId})`,
@@ -341,9 +368,20 @@ export class OrdersService {
       performedBy: string;
     },
   ): Promise<ReceiptResult> {
-    return this.dataSource.transaction((manager) =>
-      applyReceipt(sqlOf(manager), { ...input, tenantId, orderId, orderItemId }),
-    );
+    return this.dataSource.transaction(async (manager) => {
+      const sql = sqlOf(manager);
+      const receipt = await applyReceipt(sql, { ...input, tenantId, orderId, orderItemId });
+      if (receipt.accepted > 0 && receipt.inventoryItemId) {
+        await createPutAwayTask(sql, {
+          tenantId,
+          orderId,
+          inventoryItemId: receipt.inventoryItemId,
+          quantity: receipt.accepted,
+        });
+        await syncOrderTasks(sql, { tenantId, orderId, performedBy: input.performedBy });
+      }
+      return receipt;
+    });
   }
 
   async placeReceipt(
@@ -351,10 +389,21 @@ export class OrdersService {
     warehouseId: string,
     inventoryItemId: string,
     cellId: string,
+    performedBy: string,
   ): Promise<{ quantity: number; cellId: string }> {
-    return this.dataSource.transaction((manager) =>
-      applyPlace(sqlOf(manager), { tenantId, warehouseId, inventoryItemId, cellId }),
-    );
+    return this.dataSource.transaction(async (manager) => {
+      const sql = sqlOf(manager);
+      await lockItemTasks(sql, tenantId, inventoryItemId);
+      const placed = await applyPlace(sql, {
+        tenantId,
+        warehouseId,
+        inventoryItemId,
+        cellId,
+        performedBy,
+      });
+      await syncItemTasks(sql, { tenantId, inventoryItemId, performedBy });
+      return placed;
+    });
   }
 
   async pickLine(
@@ -368,11 +417,21 @@ export class OrdersService {
       inventoryItemId?: string | null;
       cellId?: string | null;
       lotNumber?: string | null;
+      performedBy: string;
     },
   ) {
-    return this.dataSource.transaction((manager) =>
-      applyPick(sqlOf(manager), { ...input, tenantId, orderId }),
-    );
+    return this.dataSource.transaction(async (manager) => {
+      const pick = await applyPick(sqlOf(manager), { ...input, tenantId, orderId });
+      if (pick.quantity > 0) {
+        await syncOrderTasks(sqlOf(manager), {
+          tenantId,
+          orderId,
+          performedBy: input.performedBy,
+          inventoryItemId: pick.inventoryItemId,
+        });
+      }
+      return pick;
+    });
   }
 
   async shipOrder(
@@ -380,9 +439,18 @@ export class OrdersService {
     orderId: string,
     input: { commandId: string; allowPartial: boolean; performedBy: string; quantity?: number | null },
   ) {
-    return this.dataSource.transaction((manager) =>
-      applyShip(sqlOf(manager), { ...input, tenantId, orderId }),
-    );
+    const shipment = await this.dataSource.transaction(async (manager) => {
+      const result = await applyShip(sqlOf(manager), { ...input, tenantId, orderId });
+      if (result.deducted > 0) {
+        await syncOrderTasks(sqlOf(manager), { tenantId, orderId, performedBy: input.performedBy });
+      }
+      return result;
+    });
+    if (shipment.deducted > 0 && shipment.status === 'SHIPPED') {
+      const saved = await this.orderRepository.findById(orderId, tenantId);
+      if (saved) this.publishStatus(tenantId, saved, OrderStatus.SHIPPED, input.performedBy);
+    }
+    return shipment;
   }
 
   // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -480,8 +548,7 @@ export class OrdersService {
 function sqlOf(manager: { query: (text: string, params?: unknown[]) => Promise<unknown> }): Sql {
   return {
     async query(text, params) {
-      const result = await manager.query(text, params);
-      return Array.isArray(result) ? result : [];
+      return rowsOf(await manager.query(text, params));
     },
   };
 }

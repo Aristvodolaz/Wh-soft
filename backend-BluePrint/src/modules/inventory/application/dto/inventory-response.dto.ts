@@ -97,6 +97,14 @@ export class MovementResponseDto {
   @ApiPropertyOptional() reference: string | null;
   @ApiPropertyOptional() notes: string | null;
   @ApiPropertyOptional() performedBy: string | null;
+  @ApiPropertyOptional({ description: 'Employee name. Only in the movement list.' }) performerName?: string | null;
+  @ApiPropertyOptional() sku?: string | null;
+  @ApiPropertyOptional() productName?: string | null;
+  @ApiPropertyOptional() fromCellCode?: string | null;
+  @ApiPropertyOptional() toCellCode?: string | null;
+  @ApiPropertyOptional() lotNumber?: string | null;
+  @ApiPropertyOptional() serialNumber?: string | null;
+  @ApiPropertyOptional() expiryDate?: Date | string | null;
   @ApiPropertyOptional() completedAt: Date | null;
   @ApiProperty() createdAt: Date;
   @ApiProperty() updatedAt: Date;

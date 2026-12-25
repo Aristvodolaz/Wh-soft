@@ -3,6 +3,7 @@ import { AuthGuard } from '@nestjs/passport';
 import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, JwtPayload } from '../../../../shared/decorators/current-user.decorator';
 import { Roles } from '../../../../shared/decorators/roles.decorator';
+import { WarehouseSelfScoped } from '../../../../shared/decorators/warehouse-self-scoped.decorator';
 import { RolesGuard } from '../../../../shared/guards/roles.guard';
 import { Role } from '../../../../shared/types/role.enum';
 import { PullQueryDto, PushDto, PushResponseDto } from '../../application/dto/sync.dto';
@@ -16,6 +17,7 @@ export class SyncController {
   constructor(private readonly sync: SyncService) {}
 
   @Post('push')
+  @WarehouseSelfScoped()
   @HttpCode(HttpStatus.OK)
   @Roles(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER, Role.WORKER)
   @ApiOperation({
@@ -30,6 +32,7 @@ export class SyncController {
   }
 
   @Get('pull')
+  @WarehouseSelfScoped()
   @Roles(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER, Role.WORKER)
   @ApiOperation({ summary: 'Дельта-загрузка в локальную БД терминала: мои задачи + каталог для сканирования' })
   pull(@CurrentUser() user: JwtPayload, @Query() q: PullQueryDto): Promise<Record<string, unknown>> {

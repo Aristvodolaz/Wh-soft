@@ -9,6 +9,14 @@ const row = (over: Partial<CellMapRow> = {}): CellMapRow => ({
   item_count: 0,
   total_quantity: 0,
   product_count: 0,
+  aisle: null,
+  bay: null,
+  level: null,
+  position: null,
+  max_weight: null,
+  max_volume: null,
+  stock_weight: null,
+  stock_volume: null,
   ...over,
 });
 
@@ -26,6 +34,15 @@ describe('toCellMapItem', () => {
 
   it('keeps an inactive cell inactive even when it still holds stock', () => {
     expect(toCellMapItem(row({ is_active: false, total_quantity: '5' })).status).toBe('INACTIVE');
+  });
+
+  it('fills by the tighter limit and says nothing when a limit or a measurement is missing', () => {
+    const fill = (over: Partial<CellMapRow>) => toCellMapItem(row({ total_quantity: '4', ...over })).fillPct;
+    expect(toCellMapItem(row()).fillPct).toBe(0);
+    expect(fill({ max_weight: '100', stock_weight: '30', max_volume: '2.000', stock_volume: '1.5' })).toBe(75);
+    expect(fill({ max_weight: '100', stock_weight: '30' })).toBe(30);
+    expect(fill({ stock_weight: '30' })).toBeNull();
+    expect(fill({ max_weight: '100', stock_weight: '30', max_volume: '2' })).toBeNull();
   });
 
   it('converts Postgres numeric strings to numbers', () => {

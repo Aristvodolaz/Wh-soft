@@ -1,7 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, IsNull, Repository } from 'typeorm';
+import { ListQuery } from '../../application/services/movement-page';
 import { InventoryItem } from '../../domain/entities/inventory-item.entity';
+import { limitToListPage } from './list-page.sql';
 
 @Injectable()
 export class InventoryItemRepository {
@@ -11,12 +13,22 @@ export class InventoryItemRepository {
     private readonly dataSource: DataSource,
   ) {}
 
-  async findByWarehouse(warehouseId: string, tenantId: string): Promise<InventoryItem[]> {
-    return this.repo.find({
-      where: { warehouseId, tenantId },
-      relations: ['product', 'cell'],
-      order: { createdAt: 'DESC' },
-    });
+  async findPage(warehouseId: string, tenantId: string, query: ListQuery): Promise<InventoryItem[]> {
+    const qb = this.repo
+      .createQueryBuilder('item')
+      .leftJoinAndSelect('item.product', 'product')
+      .leftJoinAndSelect('item.cell', 'cell')
+      .where('item.warehouse_id = :warehouseId AND item.tenant_id = :tenantId', {
+        warehouseId,
+        tenantId,
+      });
+    return limitToListPage(qb, query, [
+      'product.sku',
+      'product.name',
+      'item.lot_number',
+      'item.serial_number',
+      'cell.code',
+    ]).getMany();
   }
 
   async findById(id: string, tenantId: string): Promise<InventoryItem | null> {

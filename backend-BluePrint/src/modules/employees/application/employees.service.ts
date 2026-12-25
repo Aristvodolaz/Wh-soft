@@ -5,18 +5,21 @@ import { JwtPayload } from '../../../shared/decorators/current-user.decorator';
 import { Sql } from '../../inventory/application/services/stock-move';
 import {
   addEmployeeShift,
+  attachEmployee,
+  cancelEmployeeShift,
   changeEmployeeRole,
   createEmployee,
   deactivateEmployee,
+  detachEmployee,
   setEmployeePin,
   updateEmployeeProfile,
 } from './employee-admin';
+import { rowsOf } from '../../../shared/database/rows-of';
 
 function sqlOf(manager: { query: (text: string, params?: unknown[]) => Promise<unknown> }): Sql {
   return {
     async query(text, params) {
-      const result = await manager.query(text, params);
-      return Array.isArray(result) ? result : [];
+      return rowsOf(await manager.query(text, params));
     },
   };
 }
@@ -53,6 +56,7 @@ export class EmployeesService {
         ...input,
         tenantId: actor.tenantId,
         actorId: actor.sub,
+        allowed: actor.read_warehouses,
         userId,
       }),
     );
@@ -63,6 +67,7 @@ export class EmployeesService {
       changeEmployeeRole(sqlOf(manager), {
         tenantId: actor.tenantId,
         actorId: actor.sub,
+        allowed: actor.read_warehouses,
         userId,
         role,
       }),
@@ -71,13 +76,58 @@ export class EmployeesService {
 
   deactivate(actor: JwtPayload, userId: string) {
     return this.dataSource.transaction((manager) =>
-      deactivateEmployee(sqlOf(manager), { tenantId: actor.tenantId, actorId: actor.sub, userId }),
+      deactivateEmployee(sqlOf(manager), {
+        tenantId: actor.tenantId,
+        actorId: actor.sub,
+        allowed: actor.read_warehouses,
+        userId,
+      }),
     );
   }
 
   setPin(actor: JwtPayload, userId: string, pin: string) {
     return this.dataSource.transaction((manager) =>
-      setEmployeePin(sqlOf(manager), { tenantId: actor.tenantId, actorId: actor.sub, userId, pin }),
+      setEmployeePin(sqlOf(manager), {
+        tenantId: actor.tenantId,
+        actorId: actor.sub,
+        allowed: actor.read_warehouses,
+        userId,
+        pin,
+      }),
+    );
+  }
+
+  cancelShift(actor: JwtPayload, userId: string, warehouseId: string, shiftId: string) {
+    return this.dataSource.transaction((manager) =>
+      cancelEmployeeShift(sqlOf(manager), {
+        tenantId: actor.tenantId,
+        actorId: actor.sub,
+        userId,
+        warehouseId,
+        shiftId,
+      }),
+    );
+  }
+
+  attach(actor: JwtPayload, userId: string, warehouseId: string) {
+    return this.dataSource.transaction((manager) =>
+      attachEmployee(sqlOf(manager), {
+        tenantId: actor.tenantId,
+        actorId: actor.sub,
+        userId,
+        warehouseId,
+      }),
+    );
+  }
+
+  detach(actor: JwtPayload, userId: string, warehouseId: string) {
+    return this.dataSource.transaction((manager) =>
+      detachEmployee(sqlOf(manager), {
+        tenantId: actor.tenantId,
+        actorId: actor.sub,
+        userId,
+        warehouseId,
+      }),
     );
   }
 

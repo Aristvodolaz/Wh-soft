@@ -70,6 +70,15 @@ function fakeDb(seed: { requested: number; reserved: number; stockQty: number; s
           && (p[3] == null || s.id === p[3]) && (p[4] == null || s.cell_id === p[4]) && (p[5] == null || s.lot_number === p[5]))
         .map((s) => ({ id: s.id, cell_id: s.cell_id, lot_number: s.lot_number, quantity: s.quantity }));
     }
+    if (/^SELECT i\.quantity - i\.reserved_quantity .* AS free/.test(q)) {
+      const s = db.inventory_items.find((x) => x.id === p[0])!;
+      const held = db.order_reservations.filter((r) => r.order_id === p[1] && r.inventory_item_id === s.id && !r.released);
+      const waiting = db.order_picks.filter((k) => k.order_id === p[1] && k.inventory_item_id === s.id);
+      return [{
+        free: s.quantity - s.reserved_quantity + held.reduce((sum, r) => sum + r.quantity, 0)
+          - waiting.reduce((sum, k) => sum + k.quantity - k.shipped_quantity, 0),
+      }];
+    }
     if (/^INSERT INTO order_picks/.test(q)) {
       if (db.order_picks.some((r) => r.id === p[0])) throw new Error('duplicate key value violates unique constraint "pk_order_picks"');
       db.order_picks.push({ id: p[0], tenant_id: p[1], order_id: p[2], order_item_id: p[3], inventory_item_id: p[4], cell_id: p[5], lot_number: p[6], quantity: p[7], barcode: p[8], shipped_quantity: 0, seq: db.order_picks.length });
@@ -307,8 +316,12 @@ describe('fulfill-stock: cancel releases only remaining reservations', () => {
     // Stock 10, reserved 10, but all 10 belong to another order; this order holds no reservation.
     const { db, sql, stock } = fakeDb({ requested: 5, reserved: 10, stockQty: 10 });
     db.order_reservations[0].order_id = 'other-order';
-    await pick(sql, PICK_1, 5);
+    await expect(pick(sql, PICK_1, 5)).rejects.toThrow(/reserved for another order/);
 
+    // A pick made before that check existed must still not ship the other order's goods.
+    db.order_reservations[0].order_id = ORDER;
+    await pick(sql, PICK_1, 5);
+    db.order_reservations[0].order_id = 'other-order';
     await expect(ship(sql, SHIP_1, false)).rejects.toThrow(/available stock/);
     expect(stock().quantity).toBe(10);
     expect(stock().reserved_quantity).toBe(10);

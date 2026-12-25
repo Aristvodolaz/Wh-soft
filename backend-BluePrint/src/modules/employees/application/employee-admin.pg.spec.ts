@@ -112,6 +112,11 @@ describePg('postgres employees', () => {
       detail jsonb,
       created_at timestamptz NOT NULL DEFAULT now()
     )`);
+    // The policy re-reads the actor inside the transaction, so the actor is a real tenant admin.
+    await admin.query(
+      `INSERT INTO users (id, tenant_id, email, first_name, last_name, role) VALUES ($1, $2, 'actor@example.com', 'A', 'A', 'SUPER_ADMIN')`,
+      [ACTOR, TENANT],
+    );
   });
 
   afterAll(async () => {
@@ -218,5 +223,39 @@ describePg('postgres employees', () => {
     await expect(
       assertAssignable(sql, { tenantId: TENANT, userId: WORKER, warehouseId: OTHER_WH }),
     ).rejects.toThrow(/warehouse/);
+  });
+
+  it('two admins demoting each other concurrently leave one active SUPER_ADMIN', async () => {
+    const RACE = '00000000-0000-4000-8000-000000000170';
+    const A1 = '00000000-0000-4000-8000-000000000171';
+    const A2 = '00000000-0000-4000-8000-000000000172';
+    for (const id of [A1, A2]) {
+      await admin.query(
+        `INSERT INTO users (id, tenant_id, email, first_name, last_name, role) VALUES ($1, $2, $3, 'R', 'R', 'SUPER_ADMIN')`,
+        [id, RACE, `${id}@example.com`],
+      );
+    }
+    const other = new Client({ ...DB, connectionTimeoutMillis: 3000 });
+    await other.connect();
+    try {
+      await other.query('SET search_path TO bp16');
+      await admin.query('BEGIN');
+      await other.query('BEGIN');
+      await changeEmployeeRole(sqlOf(admin), { tenantId: RACE, actorId: A1, userId: A2, role: 'MANAGER' });
+      const second = changeEmployeeRole(sqlOf(other), { tenantId: RACE, actorId: A2, userId: A1, role: 'MANAGER' })
+        .then(() => 'ok', (err: unknown) => err);
+      await new Promise((r) => setTimeout(r, 300)); // second transaction is now waiting on the admin row locks
+      await admin.query('COMMIT');
+      const outcome = await second;
+      await other.query(outcome === 'ok' ? 'COMMIT' : 'ROLLBACK');
+      expect(outcome).toBeInstanceOf(AppException);
+      const left = await admin.query(
+        `SELECT id FROM users WHERE tenant_id = $1 AND role = 'SUPER_ADMIN' AND is_active = true`,
+        [RACE],
+      );
+      expect(left.rows.map((r) => r.id)).toEqual([A1]);
+    } finally {
+      await other.end();
+    }
   });
 });

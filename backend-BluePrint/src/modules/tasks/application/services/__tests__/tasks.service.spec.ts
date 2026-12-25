@@ -97,6 +97,8 @@ describe('TasksService', () => {
               work({
                 query: async (text: string) => {
                   if (text.includes('SKIP LOCKED')) return [{ id: TASK_ID }];
+                  if (text.includes('SELECT status FROM tasks')) return [{ status: 'PENDING' }];
+                  if (text.includes("SET status = 'CANCELLED'")) return [{ id: TASK_ID }];
                   if (text.includes('employee_warehouses')) return [{ ok: 1 }];
                   return [];
                 },
@@ -222,6 +224,18 @@ describe('TasksService', () => {
       const result = await service.startTask(worker, TASK_ID);
       expect(result.status).toBe(TaskStatus.IN_PROGRESS);
       expect(result.startedAt).toBeDefined();
+      expect(eventBus.publish).toHaveBeenCalledWith(
+        expect.objectContaining({ eventName: 'task.started' }),
+      );
+    });
+
+    it('announces a failed task', async () => {
+      taskRepository.findById.mockResolvedValueOnce(makeTask({ status: TaskStatus.IN_PROGRESS }));
+      taskRepository.save.mockResolvedValueOnce(makeTask({ status: TaskStatus.FAILED }));
+      await service.failTask(manager, TASK_ID);
+      expect(eventBus.publish).toHaveBeenCalledWith(
+        expect.objectContaining({ eventName: 'task.failed' }),
+      );
     });
 
     it('throws 422 when task is not ASSIGNED', async () => {
@@ -260,8 +274,6 @@ describe('TasksService', () => {
   describe('cancelTask', () => {
     it('cancels a PENDING task', async () => {
       taskRepository.findById.mockResolvedValueOnce(makeTask());
-      const cancelled = makeTask({ status: TaskStatus.CANCELLED });
-      taskRepository.save.mockResolvedValueOnce(cancelled);
 
       const result = await service.cancelTask(manager, TASK_ID);
       expect(result.status).toBe(TaskStatus.CANCELLED);

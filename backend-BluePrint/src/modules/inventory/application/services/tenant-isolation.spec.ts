@@ -91,6 +91,7 @@ describe('inventory tenant isolation', () => {
       transaction,
       query: manager.query,
       getRepository: () => ({
+        find: jest.fn().mockResolvedValue([]),
         findOne: jest.fn(async (opts: { where: { barcode: string; warehouseId: string; tenantId: string } }) =>
           cells.find(
             (c) =>
@@ -103,7 +104,7 @@ describe('inventory tenant isolation', () => {
     };
 
     const productRepo = {
-      findAllByTenant: jest.fn(async (tenantId: string) => products.filter((p) => p.tenantId === tenantId)),
+      findActivePage: jest.fn(async (tenantId: string) => products.filter((p) => p.tenantId === tenantId)),
       findById: jest.fn(async (id: string, tenantId: string) =>
         products.find((p) => p.id === id && p.tenantId === tenantId) ?? null),
       findBySku: jest.fn(async (sku: string, tenantId: string) =>
@@ -115,7 +116,7 @@ describe('inventory tenant isolation', () => {
       save: productSave,
     };
     const itemRepo = {
-      findByWarehouse: jest.fn(async (warehouseId: string, tenantId: string) =>
+      findPage: jest.fn(async (warehouseId: string, tenantId: string) =>
         items.filter((i) => i.warehouseId === warehouseId && i.tenantId === tenantId)),
       findByProductAndWarehouse: jest.fn(async (productId: string, warehouseId: string, tenantId: string) =>
         items.filter((i) => i.productId === productId && i.warehouseId === warehouseId && i.tenantId === tenantId)),

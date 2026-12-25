@@ -3,6 +3,11 @@ import { IsEnum, IsInt, IsOptional, IsString, IsUUID, Min } from 'class-validato
 import { MovementType } from '../../domain/entities/inventory-movement.entity';
 
 export class MoveInventoryDto {
+  @ApiPropertyOptional({ format: 'uuid', description: 'Repeat of a command with the same id moves nothing.' })
+  @IsOptional()
+  @IsUUID()
+  commandId?: string;
+
   @ApiProperty({ description: 'Inventory item to move (UUID).' })
   @IsUUID()
   inventoryItemId: string;

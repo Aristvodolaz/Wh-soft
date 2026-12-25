@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { EventBusService } from '../../../../infrastructure/event-bus/event-bus.service';
 import { AppException } from '../../../../shared/exceptions/app.exception';
+import { rowsOf } from '../../../../shared/database/rows-of';
 import {
   Task,
   TaskPriority,
@@ -23,7 +24,8 @@ import {
   sliceList,
 } from '../../../inventory/application/services/movement-page';
 import { Sql } from '../../../inventory/application/services/stock-move';
-import { DataSource } from 'typeorm';
+import { DataSource, EntityManager } from 'typeorm';
+import { hasStockPermission, stockPermissionForMovement } from '../../../../shared/authz/stock-permissions';
 import {
   autoAssignTask,
   cancelTask as cancelTaskSql,
@@ -50,16 +52,20 @@ export class TasksService {
     filters: TaskFilters = {},
   ): Promise<{ items: TaskResponseDto[]; nextCursor: string | null }> {
     assertTaskAccess(actor, 'list', { tenantId: actor.tenantId });
-    const tasks = await this.taskRepository.findAllByTenant(actor.tenantId, filters);
+    const tasks = await this.taskRepository.findAllByTenant(actor.tenantId, {
+      ...filters,
+      allowedWarehouseIds: actor.readWarehouseIds,
+    });
     return this.pageTasks(
       tasks.filter((task) => isWarehouseAllowed(actor, task.warehouseId)).map((task) => this.toResponse(task)),
       filters,
     );
   }
 
-  async getTask(actor: TaskActor, taskId: string): Promise<TaskResponseDto> {
+  /** `manager`: read inside the caller's transaction instead of taking another connection. */
+  async getTask(actor: TaskActor, taskId: string, manager?: EntityManager): Promise<TaskResponseDto> {
     assertTaskAccess(actor, 'readOwn', { tenantId: actor.tenantId });
-    const task = await this.requireTask(actor.tenantId, taskId);
+    const task = await this.requireTask(actor.tenantId, taskId, manager);
     assertTaskAccess(actor, 'read', task);
     return this.toResponse(task);
   }
@@ -233,7 +239,13 @@ export class TasksService {
     }
 
     const claimed = await this.dataSource.transaction((manager) =>
-      autoAssignTask(sqlOf(manager), { tenantId, warehouseId, userId, type: type ?? null }),
+      autoAssignTask(sqlOf(manager), {
+        tenantId,
+        warehouseId,
+        userId,
+        type: type ?? null,
+        exceptTypes: canShip(actor) ? [] : [TaskType.SHIP],
+      }),
     );
     const saved = await this.requireTask(tenantId, claimed.id);
     this.logger.log(`Task ${saved.id} auto-assigned to ${userId}`);
@@ -256,6 +268,9 @@ export class TasksService {
     assertTaskAccess(actor, 'readOwn', { tenantId: actor.tenantId });
     const task = await this.requireTask(actor.tenantId, taskId);
     assertTaskAccess(actor, 'claim', task);
+    if (task.type === TaskType.SHIP && !canShip(actor)) {
+      throw AppException.forbidden('Отгрузку проводит руководитель или администратор склада');
+    }
     const tenantId = actor.tenantId;
     const userId = actor.id;
 
@@ -318,7 +333,7 @@ export class TasksService {
          RETURNING id`,
         [taskId, actor.tenantId, now],
       );
-      if (!Array.isArray(updated) || updated.length === 0) {
+      if (rowsOf(updated).length === 0) {
         throw AppException.unprocessable(
           `Task must be ASSIGNED before it can be started (current: ${task.status})`,
         );
@@ -328,7 +343,15 @@ export class TasksService {
     task.status = TaskStatus.IN_PROGRESS;
     task.startedAt = now;
 
-    return this.toResponse(await this.taskRepository.save(task));
+    const saved = await this.taskRepository.save(task);
+    void this.eventBus.publish({
+      eventName: 'task.started',
+      occurredAt: now,
+      aggregateId: saved.id,
+      tenantId: actor.tenantId,
+      payload: { taskId: saved.id, assignedTo: saved.assignedTo, type: saved.type },
+    });
+    return this.toResponse(saved);
   }
 
   /**
@@ -356,7 +379,8 @@ export class TasksService {
     const postsStock =
       task.type === TaskType.TRANSFER ||
       task.type === TaskType.REPLENISH ||
-      (task.type === TaskType.PICK && !!task.orderId && !!task.fromCellId) ||
+      task.type === TaskType.SHIP ||
+      (task.type === TaskType.PICK && !!task.orderId) ||
       (SCAN_POSTED_TYPES as readonly string[]).includes(task.type);
     if (postsStock) {
       const posted = {
@@ -370,13 +394,22 @@ export class TasksService {
           cellId: dto.cellId,
           quantity: dto.quantity,
           expectedQuantity: dto.expectedQuantity,
+          lotNumber: dto.lotNumber,
+          serialNumber: dto.serialNumber,
+          expiryDate: dto.expiryDate,
         },
       };
+      const post = async (tx: { query: (text: string, params?: unknown[]) => Promise<unknown> }) => {
+        await completeTaskSql(sqlOf(tx), posted);
+        if (dto.notes) {
+          await tx.query(`UPDATE tasks SET notes = $3 WHERE id = $1 AND tenant_id = $2`, [taskId, tenantId, dto.notes]);
+        }
+      };
       if (manager) {
-        await completeTaskSql(sqlOf(manager), posted);
+        await post(manager);
         return { ...this.toResponse(task), status: TaskStatus.COMPLETED, completedAt: new Date() };
       }
-      await this.dataSource.transaction((tx) => completeTaskSql(sqlOf(tx), posted));
+      await this.dataSource.transaction(post);
       const saved = await this.requireTask(tenantId, taskId);
       void this.eventBus.publish({
         eventName: 'task.completed',
@@ -403,7 +436,7 @@ export class TasksService {
          RETURNING id`,
         [taskId, tenantId, now, dto.notes ?? null],
       );
-      if (!Array.isArray(updated) || updated.length === 0) {
+      if (rowsOf(updated).length === 0) {
         throw AppException.unprocessable(
           `Task must be IN_PROGRESS to complete (current: ${task.status})`,
         );
@@ -448,6 +481,7 @@ export class TasksService {
     actor: TaskActor,
     taskId: string,
     dto: CompleteTaskDto = {},
+    manager?: { query: (text: string, params?: unknown[]) => Promise<unknown> },
   ): Promise<TaskResponseDto> {
     assertTaskAccess(actor, 'readOwn', { tenantId: actor.tenantId });
     const task = await this.requireTask(actor.tenantId, taskId);
@@ -460,11 +494,27 @@ export class TasksService {
       );
     }
 
+    if (manager) {
+      const updated = await manager.query(
+        `UPDATE tasks SET status = 'FAILED', notes = COALESCE($3, notes)
+         WHERE id = $1 AND tenant_id = $2 AND status = 'IN_PROGRESS' RETURNING id`,
+        [taskId, actor.tenantId, dto.notes ?? null],
+      );
+      if (rowsOf(updated).length === 0) throw AppException.conflict('Task changed since it was read');
+      return { ...this.toResponse(task), status: TaskStatus.FAILED, notes: dto.notes ?? task.notes };
+    }
     task.status = TaskStatus.FAILED;
     if (dto.notes) task.notes = dto.notes;
 
     const saved = await this.taskRepository.save(task);
     this.logger.warn(`Task ${taskId} marked as FAILED by ${userId}`);
+    void this.eventBus.publish({
+      eventName: 'task.failed',
+      occurredAt: new Date(),
+      aggregateId: saved.id,
+      tenantId: actor.tenantId,
+      payload: { taskId: saved.id, assignedTo: saved.assignedTo, type: saved.type },
+    });
     return this.toResponse(saved);
   }
 
@@ -485,14 +535,17 @@ export class TasksService {
       );
     }
 
-    task.status = TaskStatus.CANCELLED;
-    return this.toResponse(await this.taskRepository.save(task));
+    // Re-checked under the row lock: a completion that has just posted stock must not be overwritten.
+    await this.dataSource.transaction((manager) =>
+      cancelTaskSql(sqlOf(manager), { tenantId: actor.tenantId, taskId }),
+    );
+    return { ...this.toResponse(task), status: TaskStatus.CANCELLED };
   }
 
   // ── Helpers ───────────────────────────────────────────────────────────────────
 
-  private async requireTask(tenantId: string, taskId: string): Promise<Task> {
-    const task = await this.taskRepository.findById(taskId, tenantId);
+  private async requireTask(tenantId: string, taskId: string, manager?: EntityManager): Promise<Task> {
+    const task = await this.taskRepository.findById(taskId, tenantId, manager);
     if (!task) throw AppException.notFound('Task', taskId);
     return task;
   }
@@ -534,11 +587,15 @@ export class TasksService {
   }
 }
 
+/** The same right as POST /orders/:id/ship. */
+function canShip(actor: TaskActor): boolean {
+  return hasStockPermission(actor.role, stockPermissionForMovement('OUTBOUND'));
+}
+
 function sqlOf(manager: { query: (text: string, params?: unknown[]) => Promise<unknown> }): Sql {
   return {
     async query(text, params) {
-      const result = await manager.query(text, params);
-      return Array.isArray(result) ? result : [];
+      return rowsOf(await manager.query(text, params));
     },
   };
 }

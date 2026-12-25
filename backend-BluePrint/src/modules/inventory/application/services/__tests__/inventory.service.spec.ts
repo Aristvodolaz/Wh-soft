@@ -98,7 +98,7 @@ describe('InventoryService', () => {
         {
           provide: ProductRepository,
           useValue: {
-            findAllByTenant: jest.fn(),
+            findActivePage: jest.fn(),
             findById: jest.fn(),
             findByBarcode: jest.fn(),
             findBySku: jest.fn(),
@@ -109,7 +109,7 @@ describe('InventoryService', () => {
         {
           provide: InventoryItemRepository,
           useValue: {
-            findByWarehouse: jest.fn(),
+            findPage: jest.fn(),
             findByProductAndWarehouse: jest.fn(),
             findByCell: jest.fn(),
           },
@@ -190,7 +190,7 @@ describe('InventoryService', () => {
 
   describe('listInventory', () => {
     it('returns mapped inventory items', async () => {
-      inventoryItemRepository.findByWarehouse.mockResolvedValueOnce([makeItem()]);
+      inventoryItemRepository.findPage.mockResolvedValueOnce([makeItem()]);
       const result = await service.listInventory(TENANT, WH_ID);
       expect(result.items).toHaveLength(1);
       expect(result.items[0].availableQuantity).toBe(90); // 100 - 10
@@ -200,7 +200,7 @@ describe('InventoryService', () => {
       const item = makeItem();
       item.product = makeProduct();
       item.cell = { id: CELL_A, code: 'A-01' } as InventoryItem['cell'];
-      inventoryItemRepository.findByWarehouse.mockResolvedValueOnce([item]);
+      inventoryItemRepository.findPage.mockResolvedValueOnce([item]);
       const result = await service.listInventory(TENANT, WH_ID);
       expect(result.items[0].product).toEqual({
         id: PRODUCT_ID,
@@ -260,6 +260,7 @@ describe('InventoryService', () => {
     it('throws 404 when no product or cell matches', async () => {
       productRepository.findByBarcode.mockResolvedValueOnce(null);
       (dataSource.getRepository as jest.Mock).mockReturnValue({
+        find: jest.fn().mockResolvedValue([]),
         findOne: jest.fn().mockResolvedValueOnce(null),
       });
       await expect(service.scan(TENANT, 'UNKNOWN', WH_ID)).rejects.toThrow(AppException);

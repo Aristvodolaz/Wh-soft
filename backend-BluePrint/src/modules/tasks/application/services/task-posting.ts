@@ -8,6 +8,10 @@ export interface CompletionScan {
   quantity?: number;
   /** COUNT: the stock the worker saw when scanning. A different current stock refuses the count. */
   expectedQuantity?: number;
+  /** RECEIVE: what is written on the goods. */
+  lotNumber?: string;
+  serialNumber?: string;
+  expiryDate?: string;
 }
 
 export interface PostingTask {
@@ -16,6 +20,8 @@ export interface PostingTask {
   fromCellId: string | null;
   toCellId: string | null;
   quantity: number | null;
+  /** The stock row the task was created for, when it names one. */
+  inventoryItemId?: string | null;
 }
 
 /**
@@ -24,12 +30,20 @@ export interface PostingTask {
  *  - RECEIVE  → INBOUND of the scanned quantity into the scanned receiving cell.
  *  - PUT_AWAY → TRANSFER of the scanned item from its cell into the scanned destination cell.
  *  - COUNT    → ADJUSTMENT of the scanned item to the counted quantity.
- *  - PACK, INSPECT → no stock change (packing and checks do not move stock).
- *  - TRANSFER, REPLENISH, PICK → handled by the existing posting paths, not here.
+ *  - PACK, INSPECT, LOAD → no stock change (shipping the order posts it).
+ *  - TRANSFER, REPLENISH, PICK, SHIP → handled by the order and stock commands, not here.
  */
 export type PostingPlan =
   | { kind: 'NONE' }
-  | { kind: 'INBOUND'; productId: string; cellId: string; quantity: number }
+  | {
+      kind: 'INBOUND';
+      productId: string;
+      cellId: string;
+      quantity: number;
+      lotNumber?: string;
+      serialNumber?: string;
+      expiryDate?: string;
+    }
   | { kind: 'TRANSFER'; inventoryItemId: string; toCellId: string; quantity: number }
   | { kind: 'COUNT'; inventoryItemId: string; countedQuantity: number; expectedQuantity: number };
 
@@ -49,10 +63,23 @@ export function planPosting(task: PostingTask, scan: CompletionScan): PostingPla
       }
       const quantity = requirePositive(scan.quantity, 'Укажите принятое количество');
       assertNotAbove(quantity, task.quantity, 'Принято больше, чем в задании');
-      return { kind: 'INBOUND', productId, cellId, quantity };
+      if (scan.serialNumber && quantity !== 1) {
+        throw AppException.unprocessable('Серийный товар принимается по одной штуке');
+      }
+      const { lotNumber, serialNumber, expiryDate } = scan;
+      return { kind: 'INBOUND', productId, cellId, quantity, lotNumber, serialNumber, expiryDate };
     }
     case 'PUT_AWAY': {
-      const inventoryItemId = requireUuid(scan.inventoryItemId, 'Отсканируйте товар для размещения');
+      const inventoryItemId = requireUuid(
+        scan.inventoryItemId ?? task.inventoryItemId ?? undefined,
+        'Отсканируйте товар для размещения',
+      );
+      if (task.inventoryItemId && inventoryItemId !== task.inventoryItemId) {
+        throw AppException.unprocessable('Отсканированный товар не совпадает с заданием');
+      }
+      if (task.productId && scan.productId && scan.productId !== task.productId) {
+        throw AppException.unprocessable('Отсканированный товар не совпадает с заданием');
+      }
       const toCellId = requireUuid(scan.cellId, 'Отсканируйте ячейку размещения');
       if (task.toCellId && toCellId !== task.toCellId) {
         throw AppException.unprocessable('Ячейка размещения не совпадает с заданием');

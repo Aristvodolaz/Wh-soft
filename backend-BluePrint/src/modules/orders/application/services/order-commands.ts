@@ -238,10 +238,27 @@ export async function applyCancel(
       `Cannot transition order from "${order.status}" to "CANCELLED"`,
     );
   }
+  await releaseReservations(sql, input);
+  const cancelled = rows<{ id: string }>(
+    await sql.query(
+      `UPDATE orders SET status = 'CANCELLED', cancelled_at = now()
+       WHERE id = $1 AND tenant_id = $2 AND status = $3 RETURNING id`,
+      [input.orderId, input.tenantId, order.status],
+    ),
+  );
+  if (!cancelled.length) throw AppException.conflict('Order changed since it was read');
+}
+
+/** Gives back everything the order still holds. Caller holds the order row lock. */
+export async function releaseReservations(
+  sql: Sql,
+  input: { tenantId: string; orderId: string },
+): Promise<void> {
   const reservations = rows<{ id: string; inventory_item_id: string; quantity: number | string }>(
     await sql.query(
       `SELECT id, inventory_item_id, quantity FROM order_reservations
-       WHERE order_id = $1 AND tenant_id = $2 AND released = false ORDER BY id FOR UPDATE`,
+       WHERE order_id = $1 AND tenant_id = $2 AND released = false
+       ORDER BY inventory_item_id, id FOR UPDATE`,
       [input.orderId, input.tenantId],
     ),
   );
@@ -259,12 +276,4 @@ export async function applyCancel(
       [reservation.id],
     );
   }
-  const cancelled = rows<{ id: string }>(
-    await sql.query(
-      `UPDATE orders SET status = 'CANCELLED', cancelled_at = now()
-       WHERE id = $1 AND tenant_id = $2 AND status = $3 RETURNING id`,
-      [input.orderId, input.tenantId, order.status],
-    ),
-  );
-  if (!cancelled.length) throw AppException.conflict('Order changed since it was read');
 }

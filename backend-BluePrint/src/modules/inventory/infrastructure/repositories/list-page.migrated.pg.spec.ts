@@ -1,0 +1,130 @@
+import { randomUUID } from 'crypto';
+import { join } from 'path';
+import { DataSource } from 'typeorm';
+import { Order } from '../../../orders/domain/entities/order.entity';
+import { OrderRepository } from '../../../orders/infrastructure/repositories/order.repository';
+import { Task } from '../../../tasks/domain/entities/task.entity';
+import { TaskRepository } from '../../../tasks/infrastructure/repositories/task.repository';
+import { ListQuery, sliceList } from '../../application/services/movement-page';
+import { InventoryItem } from '../../domain/entities/inventory-item.entity';
+import { InventoryMovement } from '../../domain/entities/inventory-movement.entity';
+import { Product } from '../../domain/entities/product.entity';
+import { InventoryItemRepository } from './inventory-item.repository';
+import { InventoryMovementRepository } from './inventory-movement.repository';
+import { ProductRepository } from './product.repository';
+
+/** List pages on the MIGRATED schema. Gate: RUN_STOCK_PG=1 and ORDERS_PG_* settings, a *_test database. */
+const describePg = process.env.RUN_STOCK_PG === '1' ? describe : describe.skip;
+
+describePg('list pages (PostgreSQL, migrated schema)', () => {
+  let ds: DataSource;
+  const [tenantId, warehouseId, otherWarehouseId] = [randomUUID(), randomUUID(), randomUUID()];
+
+  /** Follows the cursor to the end, as the web does, and returns every id it was given. */
+  const walk = async (load: (query: ListQuery) => Promise<Array<{ id: string; createdAt: Date }>>, search?: string) => {
+    const ids: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const query = { limit: 3, cursor, search };
+      const page = sliceList(await load(query), query);
+      ids.push(...page.items.map((row) => row.id));
+      cursor = page.nextCursor ?? undefined;
+    } while (cursor && ids.length < 50);
+    return ids;
+  };
+
+  beforeAll(async () => {
+    if (!process.env.ORDERS_PG_DATABASE?.endsWith('_test')) {
+      throw new Error('ORDERS_PG_DATABASE must end with _test');
+    }
+    ds = new DataSource({
+      type: 'postgres',
+      host: process.env.ORDERS_PG_HOST,
+      port: Number(process.env.ORDERS_PG_PORT),
+      database: process.env.ORDERS_PG_DATABASE,
+      username: process.env.ORDERS_PG_USER,
+      password: process.env.ORDERS_PG_PASSWORD,
+      entities: [join(__dirname, '../../../**/*.entity.ts')],
+    });
+    await ds.initialize();
+    await ds.query(`INSERT INTO tenants (id, name, slug) VALUES ($1::uuid,'L',$2)`, [tenantId, `list-${tenantId}`]);
+    await ds.query(
+      `INSERT INTO warehouses (id, tenant_id, name, code) VALUES ($1,$3,'W','W'), ($2,$3,'V','V')`,
+      [warehouseId, otherWarehouseId, tenantId],
+    );
+    // One statement per table: rows of one transaction differ by microseconds only, or not at all.
+    const at = `'2026-03-10T09:00:00.000100Z'::timestamptz + (n % 4) * interval '200 microseconds'`;
+    await ds.query(`INSERT INTO products (tenant_id, sku, name, created_at) SELECT $1, 'S-' || n, 'Кофе ' || n, ${at} FROM generate_series(1,8) n`, [tenantId]);
+    await ds.query(
+      `INSERT INTO inventory_items (tenant_id, warehouse_id, product_id, quantity, created_at)
+       SELECT p.tenant_id, $2, p.id, 5, ${at} FROM (SELECT *, row_number() OVER () n FROM products WHERE tenant_id = $1) p`,
+      [tenantId, warehouseId],
+    );
+    await ds.query(
+      `INSERT INTO inventory_movements (tenant_id, warehouse_id, product_id, inventory_item_id, type, status, quantity, completed_at, created_at)
+       SELECT i.tenant_id, i.warehouse_id, i.product_id, i.id, 'INBOUND', 'COMPLETED', 1, now(), i.created_at FROM inventory_items i WHERE i.tenant_id = $1`,
+      [tenantId],
+    );
+    await ds.query(
+      `INSERT INTO orders (tenant_id, warehouse_id, order_number, type, status, customer_name, created_at)
+       SELECT $1, $2, 'N-' || n, 'OUTBOUND', 'DRAFT', 'ООО Ромашка ' || n, ${at} FROM generate_series(1,8) n`,
+      [tenantId, warehouseId],
+    );
+    await ds.query(
+      `INSERT INTO tasks (tenant_id, warehouse_id, type, status, title, created_at)
+       SELECT $1, CASE WHEN n <= 8 THEN $2::uuid ELSE $3::uuid END, 'PICK', 'PENDING', 'Сборка ' || n, ${at} FROM generate_series(1,12) n`,
+      [tenantId, warehouseId, otherWarehouseId],
+    );
+  }, 30000);
+
+  afterAll(async () => {
+    if (!ds?.isInitialized) return;
+    for (const table of ['tasks', 'orders', 'inventory_movements', 'inventory_items', 'products', 'warehouses'])
+      await ds.query(`DELETE FROM ${table} WHERE tenant_id = $1`, [tenantId]);
+    await ds.query(`DELETE FROM tenants WHERE id = $1`, [tenantId]);
+    await ds.destroy();
+  });
+
+  it('gives every row exactly once when rows share a millisecond, and finds Cyrillic text in any case', async () => {
+    const products = new ProductRepository(ds.getRepository(Product));
+    const items = new InventoryItemRepository(ds.getRepository(InventoryItem), ds);
+    const orders = new OrderRepository(ds.getRepository(Order));
+    const tasks = new TaskRepository(ds.getRepository(Task));
+    const lists = {
+      products: [(q: ListQuery) => products.findActivePage(tenantId, q), 'кОФЕ 7'],
+      items: [(q: ListQuery) => items.findPage(warehouseId, tenantId, q), 'кОФЕ 7'],
+      orders: [(q: ListQuery) => orders.findAllByTenant(tenantId, q), 'рОМАШКА 7'],
+      tasks: [(q: ListQuery) => tasks.findAllByTenant(tenantId, { ...q, warehouseId }), 'сБОРКА 7'],
+    } as const;
+    for (const [name, [load, term]] of Object.entries(lists)) {
+      const ids = await walk(load);
+      expect([name, ids.length, new Set(ids).size]).toEqual([name, 8, 8]);
+      expect([name, (await walk(load, term)).length]).toEqual([name, 1]);
+      expect([name, (await walk(load, '%')).length]).toEqual([name, 0]);
+    }
+  });
+
+  it('gives every movement exactly once', async () => {
+    const movements = new InventoryMovementRepository(ds.getRepository(InventoryMovement));
+    const ids = await walk((query) => {
+      const [createdAt, id] = query.cursor?.split('|') ?? [];
+      return movements.findPage({ tenantId, warehouseId, limit: 4, cursor: id ? { createdAt, id } : undefined });
+    });
+    expect([ids.length, new Set(ids).size]).toEqual([8, 8]);
+  });
+
+  it('limits tasks to the allowed warehouses before it cuts the page', async () => {
+    const tasks = new TaskRepository(ds.getRepository(Task));
+    const allowed = (allowedWarehouseIds: string[] | null) => walk((q) => tasks.findAllByTenant(tenantId, { ...q, allowedWarehouseIds }));
+    expect((await allowed([otherWarehouseId])).length).toBe(4);
+    expect((await allowed([])).length).toBe(0);
+    expect((await allowed(null)).length).toBe(12);
+  });
+
+  it('leaves a malformed cursor to sliceList', async () => {
+    const orders = new OrderRepository(ds.getRepository(Order));
+    const query = { cursor: 'broken' };
+    const rows = await orders.findAllByTenant(tenantId, query);
+    expect(() => sliceList(rows, query)).toThrow();
+  });
+});

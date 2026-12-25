@@ -17,6 +17,10 @@ export interface StockMoveInput {
   performedBy: string;
   reference?: string | null;
   notes?: string | null;
+  /** Id of the movement. A repeat with the same id returns the first movement and moves nothing. */
+  commandId?: string | null;
+  /** Put-away of part of a receipt that has no cell yet. */
+  fromUnplaced?: boolean;
 }
 
 interface ItemRow {
@@ -62,13 +66,34 @@ export interface SavedMovement {
   expiryDate: Date | string | null;
 }
 
+const MOVEMENT_COLUMNS = `id, tenant_id, warehouse_id, product_id, inventory_item_id, from_cell_id, to_cell_id,
+  type, status, quantity, reference, notes, performed_by, completed_at, created_at, updated_at,
+  lot_number, serial_number, expiry_date`;
+
 /** Move stock inside an open transaction. Locks cells by id, then the source and matching destination by id. */
 export async function applyStockMove(sql: Sql, input: StockMoveInput): Promise<SavedMovement> {
   const source = await lockSource(sql, input.tenantId, input.inventoryItemId);
+  if (input.commandId) {
+    const done = await one<Record<string, unknown>>(
+      sql,
+      `SELECT ${MOVEMENT_COLUMNS} FROM inventory_movements WHERE id = $1 AND tenant_id = $2`,
+      [input.commandId, input.tenantId],
+    );
+    if (
+      done &&
+      (done.inventory_item_id !== input.inventoryItemId ||
+        Number(done.quantity) !== input.quantity ||
+        (input.toCellId && done.to_cell_id !== input.toCellId))
+    ) {
+      throw AppException.conflict('Command id was already used for another movement');
+    }
+    if (done) return toMovement(done);
+  }
   const fromCell = input.fromCellId ?? source.cell_id;
   const toCell = input.toCellId ?? null;
+  const unplaced = input.fromUnplaced && !source.cell_id;
   assertMoveShape({
-    type: input.type,
+    type: unplaced ? 'INBOUND' : input.type,
     quantity: input.quantity,
     fromCellId: input.type === 'TRANSFER' ? fromCell : input.fromCellId,
     toCellId: toCell,
@@ -277,11 +302,9 @@ async function insertMovement(
        type, status, quantity, reference, notes, performed_by, completed_at,
        lot_number, serial_number, expiry_date
      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::movement_type_enum,'COMPLETED',$9,$10,$11,$12,now(),$13,$14,$15)
-     RETURNING id, tenant_id, warehouse_id, product_id, inventory_item_id, from_cell_id, to_cell_id,
-               type, status, quantity, reference, notes, performed_by, completed_at, created_at, updated_at,
-               lot_number, serial_number, expiry_date`,
+     RETURNING ${MOVEMENT_COLUMNS}`,
     [
-      randomUUID(),
+      input.commandId ?? randomUUID(),
       input.tenantId,
       input.warehouseId,
       source.product_id,
@@ -299,6 +322,10 @@ async function insertMovement(
     ],
   );
   if (!row) throw AppException.unprocessable('Movement was not recorded');
+  return toMovement(row);
+}
+
+function toMovement(row: Record<string, unknown>): SavedMovement {
   const now = new Date();
   return {
     id: String(row.id),

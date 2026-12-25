@@ -1,6 +1,8 @@
 import { randomUUID } from 'crypto';
 import { AppException } from '../../../../shared/exceptions/app.exception';
+import { barcodeForms } from '../../../inventory/application/services/barcode';
 import { Sql } from '../../../inventory/application/services/stock-move';
+import { releaseReservations } from './order-commands';
 
 function list<T>(value: unknown): T[] {
   return Array.isArray(value) ? (value as T[]) : [];
@@ -103,7 +105,7 @@ export async function applyPick(
       [input.orderId, input.tenantId, input.orderItemId ?? null],
     ),
   );
-  const line = lines.find((item) => item.sku === code || item.barcode === code);
+  const line = lines.find((item) => item.sku === code || (item.barcode && barcodeForms(code).includes(item.barcode)));
   if (!line) throw AppException.unprocessable('Scan does not match an order line');
   const picked = Number(line.picked_quantity);
   const requested = Number(line.requested_quantity);
@@ -114,6 +116,7 @@ export async function applyPick(
   if (picked + input.quantity > Number(line.allocated_quantity)) {
     throw AppException.unprocessable('Pick quantity exceeds the allocated quantity');
   }
+  // Without an explicit lot take the one reserved for this line (FIFO/FEFO chose it), not just any row.
   const stocks = list<{
     id: string;
     cell_id: string | null;
@@ -121,13 +124,17 @@ export async function applyPick(
     quantity: number | string;
   }>(
     await sql.query(
-      `SELECT id, cell_id, lot_number, quantity FROM inventory_items
+      `SELECT id, cell_id, lot_number, quantity FROM inventory_items i
        WHERE tenant_id = $1 AND warehouse_id = $2 AND product_id = $3
          AND ($4::uuid IS NULL OR id = $4::uuid)
          AND ($5::uuid IS NULL OR cell_id = $5::uuid)
          AND ($6::varchar IS NULL OR lot_number = $6::varchar)
          AND quantity > 0
-       ORDER BY id
+       ORDER BY LEAST($8::int,
+         COALESCE((SELECT SUM(r.quantity) FROM order_reservations r
+                   WHERE r.order_item_id = $7 AND r.inventory_item_id = i.id AND r.released = false), 0)
+         - COALESCE((SELECT SUM(k.quantity - k.shipped_quantity) FROM order_picks k
+                     WHERE k.order_item_id = $7 AND k.inventory_item_id = i.id), 0)) DESC, id
        FOR UPDATE`,
       [
         input.tenantId,
@@ -136,6 +143,8 @@ export async function applyPick(
         input.inventoryItemId ?? null,
         input.cellId ?? null,
         input.lotNumber ?? null,
+        line.id,
+        input.quantity,
       ],
     ),
   );
@@ -143,6 +152,21 @@ export async function applyPick(
   if (!stock) throw AppException.unprocessable('No stock matches the lot and cell');
   if (Number(stock.quantity) < input.quantity) {
     throw AppException.unprocessable('Pick quantity exceeds the stock');
+  }
+  // Goods reserved for other orders stay theirs: shipping them would be refused later, with no way to undo the pick.
+  const [mine] = list<{ free: number | string }>(
+    await sql.query(
+      `SELECT i.quantity - i.reserved_quantity
+              + COALESCE((SELECT SUM(r.quantity) FROM order_reservations r
+                          WHERE r.order_id = $2 AND r.inventory_item_id = i.id AND r.released = false), 0)
+              - COALESCE((SELECT SUM(k.quantity - k.shipped_quantity) FROM order_picks k
+                          WHERE k.order_id = $2 AND k.inventory_item_id = i.id), 0) AS free
+       FROM inventory_items i WHERE i.id = $1 AND i.tenant_id = $3`,
+      [stock.id, input.orderId, input.tenantId],
+    ),
+  );
+  if (Number(mine?.free ?? 0) < input.quantity) {
+    throw AppException.unprocessable('This lot is reserved for another order');
   }
   await sql.query(
     `INSERT INTO order_picks (
@@ -202,7 +226,8 @@ export async function applyPick(
  * Units are allocated to picks in pick order (created_at, id), so the shipped total is always a prefix of the picks.
  * Stock is reduced per lot. Only this order's reservations on the lot are consumed; shipping may
  * not take a reservation held by another order.
- * The order becomes SHIPPED only when shipped units reach the requested quantity.
+ * The order becomes SHIPPED only when shipped units reach the requested quantity. Whatever it still holds
+ * then (another lot was picked instead of the reserved one) is released, or that stock would stay locked.
  * Lock order: orders, then inventory_items (ascending id), then order_reservations per lot.
  */
 export async function applyShip(
@@ -382,5 +407,6 @@ export async function applyShip(
     ),
   );
   if (!updated.length) throw AppException.conflict('Order changed since it was read');
+  await releaseReservations(sql, input);
   return { deducted: amount, status: 'SHIPPED' };
 }

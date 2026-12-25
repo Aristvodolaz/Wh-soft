@@ -55,6 +55,19 @@ describe('planPosting', () => {
     rejects(() => planPosting(task, { inventoryItemId: ITEM, cellId: OTHER_CELL, quantity: 1 }), 'не совпадает');
   });
 
+  it('PUT_AWAY takes the item the task names and refuses another one', () => {
+    const task = { ...base, type: 'PUT_AWAY', toCellId: null, inventoryItemId: ITEM };
+    expect(planPosting(task, { cellId: CELL, quantity: 3 })).toMatchObject({ kind: 'TRANSFER', inventoryItemId: ITEM });
+    rejects(() => planPosting(task, { inventoryItemId: OTHER_CELL, cellId: CELL, quantity: 3 }), 'не совпадает');
+    rejects(() => planPosting(task, { productId: OTHER_CELL, cellId: CELL, quantity: 3 }), 'не совпадает');
+  });
+
+  it('RECEIVE carries lot, serial and expiry; a serial is one unit', () => {
+    const goods = { lotNumber: 'L', serialNumber: 'S', expiryDate: '2027-01-31' };
+    expect(planPosting(base, { cellId: CELL, quantity: 1, ...goods })).toMatchObject(goods);
+    rejects(() => planPosting(base, { cellId: CELL, quantity: 2, serialNumber: 'S' }), 'по одной штуке');
+  });
+
   it('COUNT posts ADJUSTMENT to the counted quantity; zero is a valid count', () => {
     const task = { ...base, type: 'COUNT', toCellId: null };
     expect(planPosting(task, { inventoryItemId: ITEM, quantity: 0, expectedQuantity: 7 })).toEqual({

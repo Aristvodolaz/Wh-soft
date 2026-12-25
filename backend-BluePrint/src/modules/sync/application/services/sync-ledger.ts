@@ -122,6 +122,8 @@ async function runEffect(
   input: { tenantId: string; opId: string },
   effect: () => Promise<unknown>,
 ): Promise<LedgerResult> {
+  // A refused effect may have written something before it threw: undo that, keep the ledger row.
+  await sql.query('SAVEPOINT sync_effect');
   try {
     const result = await effect();
     await sql.query(
@@ -131,6 +133,7 @@ async function runEffect(
     return { opId: input.opId, outcome: 'APPLIED', result };
   } catch (error) {
     if (!(error instanceof HttpException)) throw error;
+    await sql.query('ROLLBACK TO SAVEPOINT sync_effect');
     const body = error.getResponse() as { code?: string; message?: string | string[] };
     const stored = {
       error: {
@@ -148,23 +151,36 @@ async function runEffect(
   }
 }
 
-/** Rows a dead owner left in PROCESSING. The next claim takes them over and finishes the effect. */
+/**
+ * Cross-tenant by design (maintenance job). Count of rows a dead owner left in PROCESSING.
+ * Read-only on purpose: the next claim of the same (tenant, op id) takes the row over and finishes
+ * the effect inside that tenant's own transaction. Returns a number only, never row data.
+ */
 export async function recoverExpiredLeases(sql: Sql): Promise<number> {
   const rows = (await sql.query(
-    `SELECT op_id FROM sync_operations
+    `SELECT count(*)::int AS n FROM sync_operations
      WHERE status = 'PROCESSING' AND (lease_until IS NULL OR lease_until < now())`,
-  )) as unknown[];
-  return rows.length;
+  )) as Array<{ n: number | string }>;
+  return Number(rows[0]?.n ?? 0);
 }
 
-/** Drop only finished rows older than the offline retention window. */
-export async function purgeExpiredLedger(sql: Sql, now = new Date()): Promise<number> {
+/**
+ * Cross-tenant by design (maintenance job). Drops only finished rows older than the offline
+ * retention window, at most `limit` per call. PROCESSING rows and young rows of any tenant stay.
+ * The CTE keeps the result a plain SELECT row whatever the driver does with DELETE.
+ */
+export async function purgeExpiredLedger(sql: Sql, now = new Date(), limit = 1000): Promise<number> {
   const cutoff = new Date(now.getTime() - LEDGER_RETENTION_MS).toISOString();
   const rows = (await sql.query(
-    `DELETE FROM sync_operations
-     WHERE status IN ('APPLIED', 'REJECTED') AND created_at < $1
-     RETURNING op_id`,
-    [cutoff],
-  )) as unknown[];
-  return rows.length;
+    `WITH gone AS (
+       DELETE FROM sync_operations WHERE id IN (
+         SELECT id FROM sync_operations
+         WHERE status IN ('APPLIED', 'REJECTED') AND created_at < $1
+         ORDER BY created_at LIMIT $2
+         FOR UPDATE SKIP LOCKED)
+       RETURNING 1)
+     SELECT count(*)::int AS n FROM gone`,
+    [cutoff, limit],
+  )) as Array<{ n: number | string }>;
+  return Number(rows[0]?.n ?? 0);
 }

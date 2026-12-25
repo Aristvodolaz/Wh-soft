@@ -1,7 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ILike, Repository } from 'typeorm';
+import { barcodeForms } from '../../application/services/barcode';
+import { ListQuery } from '../../application/services/movement-page';
 import { Product } from '../../domain/entities/product.entity';
+import { limitToListPage } from './list-page.sql';
 
 @Injectable()
 export class ProductRepository {
@@ -10,9 +13,11 @@ export class ProductRepository {
     private readonly repo: Repository<Product>,
   ) {}
 
-  async findAllByTenant(tenantId: string, includeInactive = false): Promise<Product[]> {
-    const where = includeInactive ? { tenantId } : { tenantId, isActive: true };
-    return this.repo.find({ where, order: { name: 'ASC' } });
+  async findActivePage(tenantId: string, query: ListQuery): Promise<Product[]> {
+    const qb = this.repo
+      .createQueryBuilder('p')
+      .where('p.tenant_id = :tenantId AND p.is_active', { tenantId });
+    return limitToListPage(qb, query, ['p.sku', 'p.name', 'p.barcode']).getMany();
   }
 
   async findById(id: string, tenantId: string): Promise<Product | null> {
@@ -24,7 +29,11 @@ export class ProductRepository {
   }
 
   async findByBarcode(barcode: string, tenantId: string): Promise<Product | null> {
-    return this.repo.findOne({ where: { barcode, tenantId, isActive: true } });
+    for (const form of barcodeForms(barcode)) {
+      const product = await this.repo.findOne({ where: { barcode: form, tenantId, isActive: true } });
+      if (product) return product;
+    }
+    return null;
   }
 
   async search(tenantId: string, term: string): Promise<Product[]> {

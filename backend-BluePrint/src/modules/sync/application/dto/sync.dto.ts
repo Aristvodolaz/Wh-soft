@@ -126,6 +126,14 @@ export class PullQueryDto {
   afterId?: string;
 
   @ApiPropertyOptional({
+    description: 'taskData.hash of the saved copy. While it is current, taskData comes as null.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  taskDataHash?: string;
+
+  @ApiPropertyOptional({
     description: 'Page size. The server reads one extra row to decide whether another page exists.',
   })
   @IsOptional()

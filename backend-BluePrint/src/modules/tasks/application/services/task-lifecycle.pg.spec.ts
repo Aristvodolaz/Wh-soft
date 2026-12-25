@@ -71,7 +71,9 @@ describePg('postgres task claim and complete', () => {
     );
     await db.query(`CREATE TABLE products (
       id uuid PRIMARY KEY, tenant_id uuid NOT NULL, is_active boolean NOT NULL DEFAULT true, weight numeric, volume numeric)`);
+    await db.query(`CREATE TABLE zones (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, type varchar NOT NULL)`);
     await db.query(`CREATE TABLE cells (
+      code varchar, zone_id uuid,
       id uuid PRIMARY KEY, tenant_id uuid NOT NULL, warehouse_id uuid NOT NULL,
       is_active boolean NOT NULL DEFAULT true, is_occupied boolean NOT NULL DEFAULT false,
       max_weight numeric, max_volume numeric)`);

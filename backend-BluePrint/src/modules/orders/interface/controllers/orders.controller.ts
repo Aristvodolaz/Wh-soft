@@ -25,6 +25,7 @@ import {
 } from '@nestjs/swagger';
 import { CurrentUser, JwtPayload } from '../../../../shared/decorators/current-user.decorator';
 import { Roles } from '../../../../shared/decorators/roles.decorator';
+import { WarehouseSelfScoped } from '../../../../shared/decorators/warehouse-self-scoped.decorator';
 import { RolesGuard } from '../../../../shared/guards/roles.guard';
 import { Role } from '../../../../shared/types/role.enum';
 import { OrderStatus, OrderType } from '../../domain/entities/order.entity';
@@ -47,30 +48,41 @@ export class OrdersController {
   // ── List / Get ───────────────────────────────────────────────────────────────
 
   @Get()
+  @WarehouseSelfScoped()
   @Roles(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER, Role.ANALYST)
   @ApiOperation({ summary: 'Получить список всех заказов организации' })
   @ApiQuery({ name: 'warehouseId', type: String, required: false })
   @ApiQuery({ name: 'type', enum: OrderType, required: false })
   @ApiQuery({ name: 'status', enum: OrderStatus, required: false })
   @ApiQuery({ name: 'search', required: false })
+  @ApiQuery({ name: 'start', required: false })
+  @ApiQuery({ name: 'end_exclusive', required: false })
+  @ApiQuery({ name: 'timezone', required: false })
   @ApiQuery({ name: 'cursor', required: false })
   @ApiQuery({ name: 'limit', required: false })
   @ApiOkResponse({ type: ListPageDto })
   listOrders(
     @CurrentUser() user: JwtPayload,
-    @Query('warehouseId') warehouseId?: string,
+    @Query('warehouseId', new ParseUUIDPipe({ optional: true })) warehouseId?: string,
     @Query('type') type?: OrderType,
     @Query('status') status?: OrderStatus,
     @Query('search') search?: string,
+    @Query('start') start?: string,
+    @Query('end_exclusive') endExclusive?: string,
+    @Query('timezone') timezone?: string,
     @Query('cursor') cursor?: string,
     @Query('limit') limit?: string,
   ): Promise<{ items: OrderResponseDto[]; nextCursor: string | null }> {
     const parsed = limit === undefined ? undefined : Number(limit);
     return this.ordersService.listOrders(user.tenantId, {
       warehouseId,
+      allowedWarehouseIds: Array.isArray(user.read_warehouses) ? user.read_warehouses : null,
       type,
       status,
       search,
+      start,
+      endExclusive,
+      timezone,
       cursor,
       limit: Number.isInteger(parsed) ? parsed : undefined,
     });
@@ -194,6 +206,7 @@ export class OrdersController {
       body.warehouseId,
       body.inventoryItemId,
       body.cellId,
+      user.sub,
     );
   }
 
@@ -224,7 +237,7 @@ export class OrdersController {
     @Param('orderId', ParseUUIDPipe) orderId: string,
     @Body() body: PickLineDto,
   ) {
-    return this.ordersService.pickLine(user.tenantId, orderId, body);
+    return this.ordersService.pickLine(user.tenantId, orderId, { ...body, performedBy: user.sub });
   }
 
   @Post(':orderId/mark-picked')

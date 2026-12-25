@@ -10,6 +10,15 @@ export interface CellMapRow {
   item_count: number | string;
   total_quantity: number | string;
   product_count: number | string;
+  aisle: string | null;
+  bay: string | null;
+  level: string | null;
+  position: string | null;
+  max_weight: string | null;
+  max_volume: string | null;
+  /** Totals are null when any product in the cell has no such measurement. */
+  stock_weight: string | null;
+  stock_volume: string | null;
 }
 
 export type CellMapStatus = 'EMPTY' | 'OCCUPIED' | 'INACTIVE';
@@ -25,6 +34,12 @@ export interface CellMapItem {
   itemCount: number;
   productCount: number;
   totalQuantity: number;
+  aisle: string | null;
+  bay: string | null;
+  level: string | null;
+  position: string | null;
+  /** Share of the tighter limit (weight or volume), %. Null: no limit set or a product is not measured. */
+  fillPct: number | null;
 }
 
 const STATUS_LABEL: Record<CellMapStatus, string> = {
@@ -32,6 +47,16 @@ const STATUS_LABEL: Record<CellMapStatus, string> = {
   OCCUPIED: 'Занята',
   INACTIVE: 'Неактивна',
 };
+
+function fillPct(row: CellMapRow, totalQuantity: number): number | null {
+  if (totalQuantity === 0) return 0;
+  const limits = [
+    [row.stock_weight, row.max_weight],
+    [row.stock_volume, row.max_volume],
+  ].filter(([, max]) => Number(max) > 0);
+  if (limits.length === 0 || limits.some(([used]) => used == null)) return null;
+  return Math.round(Math.max(...limits.map(([used, max]) => Number(used) / Number(max))) * 100);
+}
 
 /** Pure mapping of one aggregated row. An inactive cell stays inactive even when it still holds stock. */
 export function toCellMapItem(row: CellMapRow): CellMapItem {
@@ -47,6 +72,11 @@ export function toCellMapItem(row: CellMapRow): CellMapItem {
     itemCount: Number(row.item_count),
     productCount: Number(row.product_count),
     totalQuantity,
+    aisle: row.aisle,
+    bay: row.bay,
+    level: row.level,
+    position: row.position,
+    fillPct: fillPct(row, totalQuantity),
   };
 }
 
@@ -60,11 +90,15 @@ export class CellMapService {
       `SELECT c.id AS cell_id, c.code AS cell_code, z.id AS zone_id, z.code AS zone_code, c.is_active,
               COUNT(i.id) AS item_count,
               COALESCE(SUM(i.quantity), 0) AS total_quantity,
-              COUNT(DISTINCT i.product_id) AS product_count
+              COUNT(DISTINCT i.product_id) AS product_count,
+              c.aisle, c.bay, c.level, c.position, c.max_weight, c.max_volume,
+              CASE WHEN COUNT(i.id) = COUNT(p.weight) THEN SUM(i.quantity * p.weight) END AS stock_weight,
+              CASE WHEN COUNT(i.id) = COUNT(p.volume) THEN SUM(i.quantity * p.volume) END AS stock_volume
        FROM cells c
        JOIN zones z ON z.id = c.zone_id AND z.tenant_id = c.tenant_id
        LEFT JOIN inventory_items i
          ON i.cell_id = c.id AND i.tenant_id = c.tenant_id AND i.quantity > 0
+       LEFT JOIN products p ON p.id = i.product_id AND p.tenant_id = i.tenant_id
        WHERE c.tenant_id = $1 AND c.warehouse_id = $2
        GROUP BY c.id, z.id
        ORDER BY z.code, c.code`,

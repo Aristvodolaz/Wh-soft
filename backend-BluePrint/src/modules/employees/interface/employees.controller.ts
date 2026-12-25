@@ -1,9 +1,29 @@
-import { Body, Controller, Param, ParseUUIDPipe, Patch, Post, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Put,
+  UseGuards,
+} from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { IsEnum, IsOptional, IsString, IsUUID, Matches, MinLength } from 'class-validator';
+import {
+  IsEnum,
+  IsISO8601,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Matches,
+  MinLength,
+} from 'class-validator';
 import { CurrentUser, JwtPayload } from '../../../shared/decorators/current-user.decorator';
 import { Roles } from '../../../shared/decorators/roles.decorator';
+import { WarehouseSelfScoped } from '../../../shared/decorators/warehouse-self-scoped.decorator';
 import { RolesGuard } from '../../../shared/guards/roles.guard';
 import { Role } from '../../../shared/types/role.enum';
 import { EmployeesService } from '../application/employees.service';
@@ -33,8 +53,8 @@ class PinDto {
 
 class ShiftDto {
   @IsUUID() warehouseId: string;
-  @IsString() startsAt: string;
-  @IsString() endsAt: string;
+  @IsISO8601() startsAt: string;
+  @IsISO8601() endsAt: string;
 }
 
 @ApiTags('employees')
@@ -51,6 +71,7 @@ export class EmployeesController {
   }
 
   @Patch(':id/profile')
+  @WarehouseSelfScoped()
   profile(
     @CurrentUser() actor: JwtPayload,
     @Param('id', ParseUUIDPipe) id: string,
@@ -60,6 +81,7 @@ export class EmployeesController {
   }
 
   @Patch(':id/role')
+  @WarehouseSelfScoped()
   role(
     @CurrentUser() actor: JwtPayload,
     @Param('id', ParseUUIDPipe) id: string,
@@ -69,11 +91,13 @@ export class EmployeesController {
   }
 
   @Post(':id/deactivate')
+  @WarehouseSelfScoped()
   deactivate(@CurrentUser() actor: JwtPayload, @Param('id', ParseUUIDPipe) id: string) {
     return this.employees.deactivate(actor, id);
   }
 
   @Post(':id/pin')
+  @WarehouseSelfScoped()
   pin(
     @CurrentUser() actor: JwtPayload,
     @Param('id', ParseUUIDPipe) id: string,
@@ -89,5 +113,37 @@ export class EmployeesController {
     @Body() dto: ShiftDto,
   ) {
     return this.employees.addShift(actor, id, dto);
+  }
+
+  // The warehouse stays in the path so that per-warehouse access checks see it.
+  @Delete(':id/warehouses/:warehouseId/shifts/:shiftId')
+  @HttpCode(204)
+  cancelShift(
+    @CurrentUser() actor: JwtPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('warehouseId', ParseUUIDPipe) warehouseId: string,
+    @Param('shiftId', ParseUUIDPipe) shiftId: string,
+  ) {
+    return this.employees.cancelShift(actor, id, warehouseId, shiftId);
+  }
+
+  @Put(':id/warehouses/:warehouseId')
+  @HttpCode(204)
+  attach(
+    @CurrentUser() actor: JwtPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('warehouseId', ParseUUIDPipe) warehouseId: string,
+  ) {
+    return this.employees.attach(actor, id, warehouseId);
+  }
+
+  @Delete(':id/warehouses/:warehouseId')
+  @HttpCode(204)
+  detach(
+    @CurrentUser() actor: JwtPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('warehouseId', ParseUUIDPipe) warehouseId: string,
+  ) {
+    return this.employees.detach(actor, id, warehouseId);
   }
 }

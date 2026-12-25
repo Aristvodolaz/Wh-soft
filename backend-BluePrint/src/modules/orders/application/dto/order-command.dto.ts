@@ -1,6 +1,6 @@
 import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, Min } from 'class-validator';
+import { IsDateString, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, MaxLength, Min } from 'class-validator';
 
 export class PickLineDto {
   @Type(() => Object)
@@ -60,16 +60,18 @@ export class ReceiveLineDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
+  @MaxLength(100)
   lotNumber?: string;
 
   @ApiPropertyOptional({ description: 'ISO date (YYYY-MM-DD).' })
   @IsOptional()
-  @IsString()
+  @IsDateString()
   expiryDate?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
+  @MaxLength(100)
   serialNumber?: string;
 }
 

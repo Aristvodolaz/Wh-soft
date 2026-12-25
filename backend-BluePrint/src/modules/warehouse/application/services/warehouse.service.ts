@@ -36,10 +36,16 @@ export class WarehouseService {
 
   async listWarehouses(
     tenantId: string,
-    query: ListQuery = {},
+    query: ListQuery & { allowedWarehouseIds?: string[] | null } = {},
   ): Promise<{ items: WarehouseResponseDto[]; nextCursor: string | null }> {
     const warehouses = await this.warehouseRepository.findAllByTenant(tenantId, true);
-    const mapped = warehouses.map((warehouse) => this.toWarehouseResponse(warehouse));
+    const allowedSet = Array.isArray(query.allowedWarehouseIds)
+      ? new Set(query.allowedWarehouseIds.map((id) => String(id)))
+      : null;
+    const filtered = allowedSet
+      ? warehouses.filter((w) => allowedSet.has(String(w.id)))
+      : warehouses;
+    const mapped = filtered.map((warehouse) => this.toWarehouseResponse(warehouse));
     try {
       return sliceList(mapped, query, (warehouse) =>
         includesTerm(query.search, [warehouse.name, warehouse.code, warehouse.city]),

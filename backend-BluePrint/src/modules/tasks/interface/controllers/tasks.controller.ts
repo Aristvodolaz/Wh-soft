@@ -23,6 +23,7 @@ import {
 } from '@nestjs/swagger';
 import { CurrentUser, JwtPayload } from '../../../../shared/decorators/current-user.decorator';
 import { Roles } from '../../../../shared/decorators/roles.decorator';
+import { WarehouseSelfScoped } from '../../../../shared/decorators/warehouse-self-scoped.decorator';
 import { RolesGuard } from '../../../../shared/guards/roles.guard';
 import { Role } from '../../../../shared/types/role.enum';
 import { TaskStatus, TaskType } from '../../domain/entities/task.entity';
@@ -44,6 +45,7 @@ export class TasksController {
   // ── List / Query ──────────────────────────────────────────────────────────────
 
   @Get()
+  @WarehouseSelfScoped()
   @Roles(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER, Role.ANALYST)
   @ApiOperation({ summary: 'Список всех задач (вид для менеджера)' })
   @ApiQuery({ name: 'warehouseId', type: String, required: false })
@@ -73,6 +75,7 @@ export class TasksController {
   }
 
   @Get('my')
+  @WarehouseSelfScoped()
   @Roles(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER, Role.WORKER)
   @ApiOperation({
     summary: 'Мои задачи — активные задачи, назначенные на текущего пользователя',
@@ -97,6 +100,7 @@ export class TasksController {
   }
 
   @Get('overdue')
+  @WarehouseSelfScoped()
   @Roles(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER)
   @ApiOperation({
     summary: 'Список просроченных задач (срок выполнения истек, задача не завершена)',
@@ -121,6 +125,7 @@ export class TasksController {
   }
 
   @Get(':taskId')
+  @WarehouseSelfScoped()
   @Roles(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER, Role.ANALYST, Role.WORKER)
   @ApiOperation({ summary: 'Получить данные одной задачи по ID' })
   @ApiParam({ name: 'taskId', type: String })
@@ -148,6 +153,7 @@ export class TasksController {
   // ── Assignment ────────────────────────────────────────────────────────────────
 
   @Patch(':taskId/assign')
+  @WarehouseSelfScoped()
   @Roles(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER)
   @ApiOperation({ summary: 'Назначить задачу на конкретного сотрудника' })
   @ApiParam({ name: 'taskId', type: String })
@@ -180,6 +186,7 @@ export class TasksController {
   }
 
   @Post(':taskId/claim')
+  @WarehouseSelfScoped()
   @HttpCode(HttpStatus.OK)
   @Roles(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER, Role.WORKER)
   @ApiOperation({
@@ -200,6 +207,7 @@ export class TasksController {
   // ── Lifecycle transitions ─────────────────────────────────────────────────────
 
   @Post(':taskId/start')
+  @WarehouseSelfScoped()
   @HttpCode(HttpStatus.OK)
   @Roles(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER, Role.WORKER)
   @ApiOperation({ summary: 'Взять задачу в работу: ASSIGNED → IN_PROGRESS' })
@@ -213,6 +221,7 @@ export class TasksController {
   }
 
   @Post(':taskId/complete')
+  @WarehouseSelfScoped()
   @HttpCode(HttpStatus.OK)
   @Roles(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER, Role.WORKER)
   @ApiOperation({ summary: 'Завершить задачу: IN_PROGRESS → COMPLETED' })
@@ -227,6 +236,7 @@ export class TasksController {
   }
 
   @Post(':taskId/fail')
+  @WarehouseSelfScoped()
   @HttpCode(HttpStatus.OK)
   @Roles(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER, Role.WORKER)
   @ApiOperation({ summary: 'Пометить задачу как проваленную: IN_PROGRESS → FAILED' })
@@ -241,6 +251,7 @@ export class TasksController {
   }
 
   @Post(':taskId/cancel')
+  @WarehouseSelfScoped()
   @HttpCode(HttpStatus.OK)
   @Roles(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER)
   @ApiOperation({ summary: 'Отменить задачу (из любого нетерминального статуса)' })

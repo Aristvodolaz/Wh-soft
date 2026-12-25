@@ -1,4 +1,6 @@
+import { HttpStatus } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
+import { canManageRole, RoleAction } from '../../../shared/authorization/role-policy';
 import { AppException } from '../../../shared/exceptions/app.exception';
 import { Sql } from '../../inventory/application/services/stock-move';
 
@@ -29,7 +31,92 @@ async function audit(
   );
 }
 
-/** Creates a login the issued password and PIN can pass. Role is stored on the user row. */
+/**
+ * Server-side role policy for every employee write. Runs inside the caller's transaction.
+ * Role changes and deactivation first lock the tenant's active SUPER_ADMIN rows in id order, so two
+ * concurrent demotions serialise and the second one sees the first. The actor's role is re-read here,
+ * not taken from the token. Returns the locked target row (null for CREATE).
+ * `allowed` is the actor's warehouse allowlist: the target must have its own list, and inside this one.
+ */
+async function authorize(
+  sql: Sql,
+  input: {
+    tenantId: string;
+    actorId: string;
+    userId?: string;
+    action: RoleAction;
+    newRole?: string;
+    allowed?: string[] | null;
+  },
+): Promise<{ role: string; isActive: boolean } | null> {
+  const guardsAdmins = input.action === 'CHANGE_ROLE' || input.action === 'DEACTIVATE';
+  const admins = guardsAdmins
+    ? ((await sql.query(
+        `SELECT id FROM users WHERE tenant_id = $1 AND role = 'SUPER_ADMIN' AND is_active = true
+         ORDER BY id FOR UPDATE`,
+        [input.tenantId],
+      )) as Array<{ id: string }>)
+    : [];
+  const actorRows = (await sql.query(
+    `SELECT role FROM users WHERE id = $1 AND tenant_id = $2 AND is_active = true FOR SHARE`,
+    [input.actorId, input.tenantId],
+  )) as Array<{ role: string }>;
+  const actorRole = actorRows[0]?.role;
+  if (!actorRole) throw AppException.forbidden('Not allowed to manage employees');
+
+  let target: { role: string; isActive: boolean } | null = null;
+  if (input.userId) {
+    const rows = (await sql.query(
+      `SELECT role, is_active AS "isActive" FROM users WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
+      [input.userId, input.tenantId],
+    )) as Array<{ role: string; isActive: boolean }>;
+    target = rows[0] ?? null;
+    if (!target) throw AppException.notFound('Employee', input.userId);
+    if (Array.isArray(input.allowed)) {
+      // NULL (an employee without a restriction) is not contained in any list, so it is refused as well.
+      const inside = await sql.query(
+        `SELECT 1 FROM users WHERE id = $1 AND tenant_id = $2 AND read_warehouse_ids <@ $3::uuid[]`,
+        [input.userId, input.tenantId, input.allowed],
+      );
+      if (!inside.length) {
+        throw new AppException(
+          'WAREHOUSE_ACCESS_DENIED',
+          'Доступ этого сотрудника шире вашего списка складов.',
+          HttpStatus.FORBIDDEN,
+        );
+      }
+    }
+  }
+  const allowed = canManageRole(
+    { id: input.actorId, role: actorRole },
+    { id: input.userId, role: target?.role ?? input.newRole ?? '' },
+    input.action,
+    input.newRole,
+  );
+  if (!allowed) throw AppException.forbidden('Not allowed to manage this role');
+
+  const removesAdmin =
+    target?.role === 'SUPER_ADMIN' &&
+    target.isActive &&
+    (input.action === 'DEACTIVATE' || (input.action === 'CHANGE_ROLE' && input.newRole !== 'SUPER_ADMIN'));
+  if (removesAdmin && !admins.some((row) => row.id !== input.userId)) {
+    throw AppException.conflict('Cannot remove the last active administrator; assign another SUPER_ADMIN first');
+  }
+  return target;
+}
+
+async function revokeSessions(sql: Sql, tenantId: string, userId: string): Promise<void> {
+  await sql.query(
+    `UPDATE user_sessions SET revoked_at = now()
+     WHERE user_id = $1 AND tenant_id = $2 AND revoked_at IS NULL`,
+    [userId, tenantId],
+  );
+}
+
+/**
+ * Creates a login the issued password and PIN can pass. Role is stored on the user row.
+ * The new login gets the creator's warehouse allowlist, so nobody can issue access wider than their own.
+ */
 export async function createEmployee(
   sql: Sql,
   input: {
@@ -46,6 +133,12 @@ export async function createEmployee(
   },
 ): Promise<EmployeeRecord> {
   assertRole(input.role);
+  await authorize(sql, {
+    tenantId: input.tenantId,
+    actorId: input.actorId,
+    action: 'CREATE',
+    newRole: input.role,
+  });
   if (input.password.length < 8)
     throw AppException.unprocessable('Password must be at least 8 characters');
   const email = input.email.trim().toLowerCase();
@@ -93,8 +186,9 @@ export async function createEmployee(
 /** Profile text only. The role column is not in this statement. */
 export async function updateEmployeeProfile(
   sql: Sql,
-  input: { tenantId: string; actorId: string; userId: string; firstName: string; lastName: string },
+  input: { tenantId: string; actorId: string; userId: string; firstName: string; lastName: string; allowed?: string[] | null },
 ): Promise<void> {
+  await authorize(sql, { ...input, action: 'EDIT' });
   const updated = (await sql.query(
     `UPDATE users SET first_name = $3, last_name = $4
      WHERE id = $1 AND tenant_id = $2
@@ -111,55 +205,54 @@ export async function updateEmployeeProfile(
   });
 }
 
-/** Role changes are a separate command and are written to the admin log. */
+/** Role changes are a separate command. Old and new role go to the admin log; open sessions end. */
 export async function changeEmployeeRole(
   sql: Sql,
-  input: { tenantId: string; actorId: string; userId: string; role: string },
+  input: { tenantId: string; actorId: string; userId: string; role: string; allowed?: string[] | null },
 ): Promise<void> {
   assertRole(input.role);
-  const updated = (await sql.query(
-    `UPDATE users SET role = $3 WHERE id = $1 AND tenant_id = $2 RETURNING id`,
-    [input.userId, input.tenantId, input.role],
-  )) as unknown[];
-  if (!updated.length) throw AppException.notFound('Employee', input.userId);
+  const target = await authorize(sql, { ...input, action: 'CHANGE_ROLE', newRole: input.role });
+  await sql.query(`UPDATE users SET role = $3 WHERE id = $1 AND tenant_id = $2`, [
+    input.userId,
+    input.tenantId,
+    input.role,
+  ]);
+  await revokeSessions(sql, input.tenantId, input.userId);
   await audit(sql, {
     tenantId: input.tenantId,
     actorId: input.actorId,
     action: 'ROLE',
     targetId: input.userId,
-    detail: { role: input.role },
+    detail: { from: target!.role, to: input.role },
   });
 }
 
 /** Deactivation removes sign-in and open sessions. */
 export async function deactivateEmployee(
   sql: Sql,
-  input: { tenantId: string; actorId: string; userId: string },
+  input: { tenantId: string; actorId: string; userId: string; allowed?: string[] | null },
 ): Promise<void> {
-  const updated = (await sql.query(
-    `UPDATE users SET is_active = false WHERE id = $1 AND tenant_id = $2 RETURNING id`,
-    [input.userId, input.tenantId],
-  )) as unknown[];
-  if (!updated.length) throw AppException.notFound('Employee', input.userId);
-  await sql.query(
-    `UPDATE user_sessions SET revoked_at = now()
-     WHERE user_id = $1 AND tenant_id = $2 AND revoked_at IS NULL`,
-    [input.userId, input.tenantId],
-  );
+  const target = await authorize(sql, { ...input, action: 'DEACTIVATE' });
+  await sql.query(`UPDATE users SET is_active = false WHERE id = $1 AND tenant_id = $2`, [
+    input.userId,
+    input.tenantId,
+  ]);
+  await revokeSessions(sql, input.tenantId, input.userId);
   await audit(sql, {
     tenantId: input.tenantId,
     actorId: input.actorId,
     action: 'DEACTIVATE',
     targetId: input.userId,
-    detail: {},
+    detail: { role: target!.role },
   });
 }
 
 export async function setEmployeePin(
   sql: Sql,
-  input: { tenantId: string; actorId: string; userId: string; pin: string },
+  input: { tenantId: string; actorId: string; userId: string; pin: string; allowed?: string[] | null },
 ): Promise<void> {
   if (!/^\d{4,6}$/.test(input.pin)) throw AppException.unprocessable('PIN must be 4 to 6 digits');
+  await authorize(sql, { ...input, action: 'EDIT' });
   const pinHash = await bcrypt.hash(input.pin, 10);
   const updated = (await sql.query(
     `UPDATE users SET pin_hash = $3 WHERE id = $1 AND tenant_id = $2 RETURNING id`,
@@ -175,6 +268,8 @@ export async function setEmployeePin(
   });
 }
 
+const MAX_SHIFT_MS = 24 * 60 * 60_000;
+
 export async function addEmployeeShift(
   sql: Sql,
   input: {
@@ -187,6 +282,15 @@ export async function addEmployeeShift(
     endsAt: string;
   },
 ): Promise<void> {
+  await authorize(sql, {
+    tenantId: input.tenantId,
+    actorId: input.actorId,
+    userId: input.userId,
+    action: 'EDIT',
+  });
+  const length = Date.parse(input.endsAt) - Date.parse(input.startsAt);
+  if (!(length > 0 && length <= MAX_SHIFT_MS))
+    throw AppException.unprocessable('A shift must end after it starts and last at most 24 hours');
   await assertAssignable(sql, {
     tenantId: input.tenantId,
     userId: input.userId,
@@ -203,6 +307,116 @@ export async function addEmployeeShift(
     action: 'SHIFT',
     targetId: input.userId,
     detail: { warehouseId: input.warehouseId, startsAt: input.startsAt, endsAt: input.endsAt },
+  });
+}
+
+/** A shift that has not started is deleted; a running one ends now, so the hours worked stay on record. */
+export async function cancelEmployeeShift(
+  sql: Sql,
+  input: {
+    tenantId: string;
+    actorId: string;
+    userId: string;
+    warehouseId: string;
+    shiftId: string;
+  },
+): Promise<void> {
+  await authorize(sql, {
+    tenantId: input.tenantId,
+    actorId: input.actorId,
+    userId: input.userId,
+    action: 'EDIT',
+  });
+  const key = [input.shiftId, input.tenantId, input.userId, input.warehouseId];
+  const same = `id = $1 AND tenant_id = $2 AND user_id = $3 AND warehouse_id = $4`;
+  const deleted = await sql.query(
+    `DELETE FROM employee_shifts WHERE ${same} AND starts_at >= now() RETURNING id`,
+    key,
+  );
+  const ended = deleted.length
+    ? []
+    : await sql.query(
+        `UPDATE employee_shifts SET ends_at = now()
+         WHERE ${same} AND starts_at < now() AND ends_at > now() RETURNING id`,
+        key,
+      );
+  if (!deleted.length && !ended.length) throw AppException.notFound('Active shift', input.shiftId);
+  await audit(sql, {
+    tenantId: input.tenantId,
+    actorId: input.actorId,
+    action: deleted.length ? 'SHIFT_CANCEL' : 'SHIFT_END',
+    targetId: input.userId,
+    detail: { warehouseId: input.warehouseId, shiftId: input.shiftId },
+  });
+}
+
+/** Lets an existing employee get tasks and shifts on one more warehouse. Repeating it changes nothing. */
+export async function attachEmployee(
+  sql: Sql,
+  input: { tenantId: string; actorId: string; userId: string; warehouseId: string },
+): Promise<void> {
+  const target = await authorize(sql, {
+    tenantId: input.tenantId,
+    actorId: input.actorId,
+    userId: input.userId,
+    action: 'EDIT',
+  });
+  if (!target?.isActive) throw AppException.unprocessable('Cannot assign an inactive employee');
+  const warehouse = await sql.query(`SELECT id FROM warehouses WHERE id = $1 AND tenant_id = $2`, [
+    input.warehouseId,
+    input.tenantId,
+  ]);
+  if (!warehouse.length) throw AppException.notFound('Warehouse', input.warehouseId);
+  const added = await sql.query(
+    `INSERT INTO employee_warehouses (tenant_id, user_id, warehouse_id) VALUES ($1, $2, $3)
+     ON CONFLICT DO NOTHING RETURNING user_id`,
+    [input.tenantId, input.userId, input.warehouseId],
+  );
+  if (!added.length) return;
+  await audit(sql, {
+    tenantId: input.tenantId,
+    actorId: input.actorId,
+    action: 'WAREHOUSE_ADD',
+    targetId: input.userId,
+    detail: { warehouseId: input.warehouseId },
+  });
+}
+
+/** Refused while the employee still has work or a shift there, so neither is left without a person. */
+export async function detachEmployee(
+  sql: Sql,
+  input: { tenantId: string; actorId: string; userId: string; warehouseId: string },
+): Promise<void> {
+  await authorize(sql, {
+    tenantId: input.tenantId,
+    actorId: input.actorId,
+    userId: input.userId,
+    action: 'EDIT',
+  });
+  const key = [input.tenantId, input.userId, input.warehouseId];
+  const busy = await sql.query(
+    `SELECT 1 AS busy FROM tasks
+     WHERE tenant_id = $1 AND assigned_to = $2 AND warehouse_id = $3 AND status IN ('ASSIGNED','IN_PROGRESS')
+     UNION ALL
+     SELECT 1 FROM employee_shifts
+     WHERE tenant_id = $1 AND user_id = $2 AND warehouse_id = $3 AND ends_at > now()
+     LIMIT 1`,
+    key,
+  );
+  if (busy.length)
+    throw AppException.conflict('Employee still has open tasks or shifts on this warehouse');
+  const removed = await sql.query(
+    `DELETE FROM employee_warehouses
+     WHERE tenant_id = $1 AND user_id = $2 AND warehouse_id = $3 RETURNING user_id`,
+    key,
+  );
+  if (!removed.length) return;
+  await audit(sql, {
+    tenantId: input.tenantId,
+    actorId: input.actorId,
+    action: 'WAREHOUSE_REMOVE',
+    targetId: input.userId,
+    detail: { warehouseId: input.warehouseId },
   });
 }
 

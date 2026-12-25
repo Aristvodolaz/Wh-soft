@@ -11,7 +11,10 @@ import { Cell } from '../../../warehouse/domain/entities/cell.entity';
 import { InventoryItem } from '../../domain/entities/inventory-item.entity';
 import { MovementStatus, MovementType } from '../../domain/entities/inventory-movement.entity';
 import { applyStockMove, SavedMovement } from './stock-move';
+import { localDateStartToUtcIso } from '../../../orders/infrastructure/repositories/order.repository';
 import { applyStockAdjustment } from './stock-adjust';
+import { lockItemTasks, syncItemTasks } from '../../../tasks/application/services/order-tasks';
+import { rowsOf } from '../../../../shared/database/rows-of';
 import {
   decodeMovementCursor,
   includesTerm,
@@ -53,7 +56,7 @@ export class InventoryService {
     tenantId: string,
     query: ListQuery = {},
   ): Promise<{ items: ProductResponseDto[]; nextCursor: string | null }> {
-    const products = await this.productRepository.findAllByTenant(tenantId);
+    const products = await this.productRepository.findActivePage(tenantId, query);
     const mapped = products.map((product) => this.toProductResponse(product));
     try {
       return sliceList(mapped, query, (product) =>
@@ -133,7 +136,7 @@ export class InventoryService {
     warehouseId: string,
     query: ListQuery = {},
   ): Promise<{ items: InventoryItemResponseDto[]; nextCursor: string | null }> {
-    const items = await this.inventoryItemRepository.findByWarehouse(warehouseId, tenantId);
+    const items = await this.inventoryItemRepository.findPage(warehouseId, tenantId, query);
     const mapped = items.map((item) => this.toItemResponse(item));
     try {
       return sliceList(mapped, query, (item) =>
@@ -156,6 +159,13 @@ export class InventoryService {
       warehouseId: string;
       inventoryItemId?: string;
       type?: string;
+      productId?: string;
+      performedBy?: string;
+      zoneId?: string;
+      /** Local calendar days, YYYY-MM-DD, in `timezone`; the end day is not included. */
+      start?: string;
+      endExclusive?: string;
+      timezone?: string;
       cursor?: string;
       limit?: number;
     },
@@ -182,6 +192,11 @@ export class InventoryService {
       warehouseId: query.warehouseId,
       inventoryItemId: query.inventoryItemId,
       type,
+      productId: query.productId,
+      performedBy: query.performedBy,
+      zoneId: query.zoneId,
+      startUtc: dayStart(query.start, query.timezone),
+      endUtc: dayStart(query.endExclusive, query.timezone),
       cursor,
       limit: limit + 1,
     });
@@ -189,7 +204,18 @@ export class InventoryService {
       (row) => row.tenantId === tenantId && row.status === MovementStatus.COMPLETED,
     );
     return pageMovements(
-      visible.map((row) => this.toMovementResponse(row)),
+      visible.map((row) => ({
+        ...this.toMovementResponse(row),
+        performerName: row.performerName ?? null,
+        sku: row.product?.sku ?? null,
+        productName: row.product?.name ?? null,
+        fromCellCode: row.fromCell?.code ?? null,
+        toCellCode: row.toCell?.code ?? null,
+        // Shipments and adjustments do not copy the lot into the movement; the stock row has it.
+        lotNumber: row.lotNumber ?? row.inventoryItem?.lotNumber ?? null,
+        serialNumber: row.serialNumber ?? row.inventoryItem?.serialNumber ?? null,
+        expiryDate: row.expiryDate ?? row.inventoryItem?.expiryDate ?? null,
+      })),
       limit,
     );
   }
@@ -220,9 +246,13 @@ export class InventoryService {
     }
 
     // 2. Try cell barcode (cross-module query via DataSource)
-    const cell = await this.dataSource
-      .getRepository(Cell)
-      .findOne({ where: { barcode, warehouseId, tenantId }, relations: ['zone'] });
+    const cells = this.dataSource.getRepository(Cell);
+    let cell = await cells.findOne({ where: { barcode, warehouseId, tenantId }, relations: ['zone'] });
+    if (!cell) {
+      // A label without a barcode carries the cell code. Codes repeat between zones: two matches are no match.
+      const byCode = await cells.find({ where: { code: barcode, warehouseId, tenantId }, relations: ['zone'], take: 2 });
+      if (byCode.length === 1) cell = byCode[0];
+    }
 
     if (cell) {
       const items = await this.inventoryItemRepository.findByCell(cell.id, tenantId);
@@ -269,11 +299,11 @@ export class InventoryService {
       destinationCellId: dto.toCellId,
       inventoryItemId: dto.inventoryItemId,
       movementType: dto.type,
-    });
-    const run = (query: { query: (text: string, params?: unknown[]) => Promise<unknown> }) =>
-      applyStockMove(
-        { query: async (text, params) => (await query.query(text, params)) as unknown[] },
-        {
+    }, manager);
+    const run = async (tx: { query: (text: string, params?: unknown[]) => Promise<unknown> }) => {
+      const sql = { query: async (text: string, params?: unknown[]) => rowsOf(await tx.query(text, params)) };
+      await lockItemTasks(sql, tenantId, dto.inventoryItemId);
+      const moved = await applyStockMove(sql, {
           tenantId,
           warehouseId: dto.warehouseId,
           inventoryItemId: dto.inventoryItemId,
@@ -284,8 +314,11 @@ export class InventoryService {
           performedBy,
           reference: dto.reference,
           notes: dto.notes,
-        },
-      );
+          commandId: dto.commandId,
+        });
+      await syncItemTasks(sql, { tenantId, inventoryItemId: dto.inventoryItemId, performedBy });
+      return moved;
+    };
     const movement = manager ? await run(manager) : await this.dataSource.transaction(run);
 
     this.logger.log(
@@ -428,5 +461,15 @@ export class InventoryService {
       createdAt: m.createdAt,
       updatedAt: m.updatedAt,
     };
+  }
+}
+
+function dayStart(day?: string, timezone = 'UTC'): string | undefined {
+  if (!day) return undefined;
+  try {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(day))) throw new RangeError(day);
+    return localDateStartToUtcIso(day, timezone);
+  } catch {
+    throw AppException.unprocessable('Дата должна быть в виде ГГГГ-ММ-ДД, часовой пояс из списка IANA');
   }
 }
