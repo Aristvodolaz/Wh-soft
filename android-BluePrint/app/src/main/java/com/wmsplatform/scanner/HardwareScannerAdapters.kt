@@ -66,6 +66,8 @@ class HoneywellIntentAdapter : HardwareScanAdapter {
         "com.honeywell.decode.intent.action.EDIT_DATA",
         "com.honeywell.intent.action.SCAN_RESULT",
         "com.honeywell.tools.action.scan_result",
+        // The same custom action as on Zebra, so one profile instruction fits both.
+        "com.wmsplatform.SCAN_ACTION",
     )
 
     override fun extract(action: String, extras: ScanIntentExtras, nowMs: Long): HardwareScanEvent? {
@@ -170,6 +172,19 @@ class KeyboardWedgeBuffer(
         lastCharAtMs = 0L
     }
 }
+
+/**
+ * Exported scan receivers accept broadcasts from any app. On API 34+ the sender package is known,
+ * so a package outside the vendor namespaces (or this app) is rejected. An unknown sender (older
+ * Android) cannot be verified and is accepted; the payload bound and debounce still apply.
+ */
+private val TRUSTED_SENDER_PREFIXES = listOf(
+    "com.symbol.", "com.motorolasolutions.", "com.zebra.",
+    "com.honeywell.", "com.intermec.", "com.ubx.", "com.urovo.",
+)
+
+fun isTrustedScanSender(senderPackage: String?, ownPackage: String): Boolean =
+    senderPackage == null || senderPackage == ownPackage || TRUSTED_SENDER_PREFIXES.any { senderPackage.startsWith(it) }
 
 /** Dispatches vendor Intent actions and suppresses duplicate scans inside debounceWindowMs. */
 /** Longest accepted scan payload; real barcodes and QR tokens are far shorter. */

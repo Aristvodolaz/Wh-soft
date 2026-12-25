@@ -10,9 +10,8 @@ import com.wmsplatform.data.SessionExpiredException
 import java.io.IOException
 
 /**
- * In-memory [LocalStore] with the same rules as SqliteLocalStore. It has no rollback, so
- * transaction blocks must not fail halfway in the tests. Restart is modelled by keeping the
- * same store and building a new SyncEngine on it.
+ * In-memory [LocalStore] with the same rules as SqliteLocalStore, including rollback of a failed
+ * transaction. Restart is modelled by keeping the same store and building a new SyncEngine on it.
  */
 class InMemoryLocalStore(private val device: String = "device-test") : LocalStore {
     private val ops = LinkedHashMap<String, OutboxOp>()
@@ -20,7 +19,21 @@ class InMemoryLocalStore(private val device: String = "device-test") : LocalStor
     private var seq = 0L
     private var cursorValue: String? = null
 
-    override fun <T> transaction(block: () -> T): T = block()
+    override fun <T> transaction(block: () -> T): T {
+        val opsBefore = LinkedHashMap(ops)
+        val tasksBefore = LinkedHashMap(taskRows)
+        val cursorBefore = cursorValue
+        val ownerBefore = ownerValue
+        try {
+            return block()
+        } catch (failure: Throwable) {
+            ops.clear(); ops.putAll(opsBefore)
+            taskRows.clear(); taskRows.putAll(tasksBefore)
+            cursorValue = cursorBefore
+            ownerValue = ownerBefore
+            throw failure
+        }
+    }
 
     override fun enqueue(op: NewOp, nowMs: Long): OutboxOp {
         val row = OutboxOp(op.opId, ++seq, op.type, op.taskId, op.payloadJson, op.occurredAt,
@@ -60,7 +73,7 @@ class InMemoryLocalStore(private val device: String = "device-test") : LocalStor
     override fun rejected(): List<OutboxOp> = ops.values.filter { it.status == OpStatus.REJECTED }.sortedBy { it.seq }
 
     override fun counts(): OutboxCounts = OutboxCounts(
-        pending = ops.values.count { it.status == OpStatus.PENDING },
+        pending = ops.values.count { it.status != OpStatus.REJECTED },
         rejected = ops.values.count { it.status == OpStatus.REJECTED },
     )
 
@@ -76,6 +89,14 @@ class InMemoryLocalStore(private val device: String = "device-test") : LocalStor
 
     override fun deleteTasks(ids: Collection<String>) {
         ids.forEach { taskRows.remove(it) }
+    }
+
+    private var taskDataValue: String? = null
+
+    override fun taskData(): String? = taskDataValue
+
+    override fun setTaskData(json: String?) {
+        taskDataValue = json
     }
 
     override fun cursor(): String? = cursorValue
@@ -94,6 +115,7 @@ class InMemoryLocalStore(private val device: String = "device-test") : LocalStor
 
     override fun clearCache() {
         taskRows.clear()
+        taskDataValue = null
         cursorValue = null
     }
 
@@ -130,6 +152,7 @@ class FakeSyncServer : SyncApi {
     val refuseTypes = HashSet<String>()
 
     var serverTasks: List<WorkerTask> = emptyList()
+    val pullHashes = mutableListOf<String?>()
     val pullCalls = mutableListOf<Triple<String?, String?, String?>>()
 
     /** Pages served in order by the next pulls; empty means one page with [serverTasks]. */
@@ -182,7 +205,9 @@ class FakeSyncServer : SyncApi {
         since: String?,
         until: String?,
         nextCursor: String?,
+        taskDataHash: String?,
     ): SyncPullPage {
+        pullHashes += taskDataHash
         pullCalls += Triple(since, until, nextCursor)
         pullQueue.removeFirstOrNull()?.let { return it }
         return SyncPullPage(tasks = serverTasks, cursor = "2026-12-21T10:00:00Z", nextCursor = null)

@@ -34,10 +34,14 @@ class HardwareScannerBridge(
     val activeVendor: ScannerVendor? = detectDeviceVendor(Build.MANUFACTURER, Build.MODEL)
 
     private var registered = false
+    private var swallowUpOf = 0
 
     val receiver: BroadcastReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent == null) return
+            // sentFromPackage exists only on API 34+; older systems yield null (unverifiable).
+            val sender = if (Build.VERSION.SDK_INT >= 34) sentFromPackage else null
+            if (!isTrustedScanSender(sender, context?.packageName.orEmpty())) return
             val event = dispatcher.dispatchIntent(intent.action, AndroidIntentExtras(intent))
                 ?: return
             _events.tryEmit(event)
@@ -48,6 +52,8 @@ class HardwareScannerBridge(
         if (registered) return
         val filter = IntentFilter().apply {
             dispatcher.allIntentActions().forEach { addAction(it) }
+            // A DataWedge profile with "Intent category = DEFAULT" would not match a filter without it.
+            addCategory(Intent.CATEGORY_DEFAULT)
         }
         ContextCompat.registerReceiver(
             context,
@@ -75,13 +81,19 @@ class HardwareScannerBridge(
      * Returns true when a completed scan event was emitted so UI does not treat Enter as another action.
      */
     fun onHardwareKeyEvent(event: KeyEvent): Boolean {
-        if (event.action != KeyEvent.ACTION_DOWN) return false
+        if (event.action != KeyEvent.ACTION_DOWN) {
+            // Swallow the release of a consumed Enter/Tab too: it would click the focused button.
+            val consumed = event.keyCode == swallowUpOf
+            if (consumed) swallowUpOf = 0
+            return consumed
+        }
         if (event.deviceId <= 0 || event.deviceId == KeyCharacterMap.VIRTUAL_KEYBOARD) return false
 
         val now = clockMs()
         if (event.keyCode == KeyEvent.KEYCODE_ENTER || event.keyCode == KeyEvent.KEYCODE_TAB) {
             val scanEvent = wedgeBuffer.onCommit(now) ?: return false
-            val accepted = dispatcher.acceptEvent(scanEvent) ?: return false
+            swallowUpOf = event.keyCode
+            val accepted = dispatcher.acceptEvent(scanEvent) ?: return true
             _events.tryEmit(accepted)
             return true
         }

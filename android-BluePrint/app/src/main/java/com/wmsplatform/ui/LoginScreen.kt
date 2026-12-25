@@ -55,6 +55,7 @@ fun LoginScreen(
     onToggleTheme: () -> Unit,
     onPinSubmit: (baseUrl: String, tenantSlug: String, email: String, pin: String) -> Unit,
     onPasswordSubmit: (baseUrl: String, tenantSlug: String, email: String, password: String) -> Unit,
+    /** AI service address. It is editable only here, before a token exists. */
 ) {
     val palette = LocalWmsColors.current
     var mode by rememberSaveable { mutableStateOf(AuthMode.PIN) }

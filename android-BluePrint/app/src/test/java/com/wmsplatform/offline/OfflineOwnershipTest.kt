@@ -57,6 +57,20 @@ class OfflineOwnershipTest {
     }
 
     @Test
+    fun anotherAccountIsRefusedWhenTheAppWasKilledDuringSending() {
+        store.setOwner("ivan")
+        val op = store.enqueue(NewOp(type = "TASK_START", taskId = "t1", payloadJson = "{}", occurredAt = "x"), 0)
+        store.markSending(listOf(op.opId))
+
+        try {
+            OfflineOwnership.claim(store, "petr")
+            fail("expected conflict")
+        } catch (_: OfflineAccountConflict) {
+        }
+        assertEquals("ivan", store.owner())
+    }
+
+    @Test
     fun anotherAccountIsRefusedWhileRefusedWorkIsKept() {
         store.setOwner("ivan")
         val op = store.enqueue(NewOp(type = "TASK_START", taskId = "t1", payloadJson = "{}", occurredAt = "x"), 0)

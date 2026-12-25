@@ -36,9 +36,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.tooling.preview.Preview
@@ -49,7 +51,9 @@ import com.wmsplatform.data.TaskChecklistItem
 import com.wmsplatform.data.TaskScanOutcome
 import com.wmsplatform.data.TaskScanStatus
 import com.wmsplatform.data.TaskWorkflowStage
+import com.wmsplatform.data.LOADING_PLAN_KEY
 import com.wmsplatform.data.buildTaskSteps
+import com.wmsplatform.data.loadingPlanOf
 import com.wmsplatform.data.workflowStageOf
 import com.wmsplatform.scanner.ScanCodeFormat
 
@@ -79,6 +83,11 @@ fun TaskExecutionScreen(
     val checklist = remember(task.id, task.type, task.fromCellId, task.toCellId, task.productId, task.quantity) {
         buildTaskSteps(task)
     }
+
+    val loadingPlan = remember(task.metadata) { loadingPlanOf(task) }
+    val context = LocalContext.current
+    val loadingProgress = remember { LoadingProgress(context) }
+    var loadedBoxes by remember(task.id) { mutableIntStateOf(loadingProgress.read(task.id)) }
 
     var checkedIds by rememberSaveable(task.id) { mutableStateOf(emptyList<String>()) }
     var completionNotes by rememberSaveable(task.id) { mutableStateOf("") }
@@ -120,7 +129,11 @@ fun TaskExecutionScreen(
 
     val displayedError = localError ?: error
     val checkedSet = checkedIds.toSet()
-    val remainingSteps = checklist.count { !checkedSet.contains(it.id) }
+    val remainingSteps = if (loadingPlan != null) {
+        (loadingPlan.boxes.size - loadedBoxes).coerceAtLeast(0)
+    } else {
+        checklist.count { !checkedSet.contains(it.id) }
+    }
 
     Scaffold(
         containerColor = palette.background,
@@ -236,52 +249,65 @@ fun TaskExecutionScreen(
                 }
 
                 TaskWorkflowStage.IN_PROGRESS -> {
-                    TaskScanSection(
-                        manualCode = manualScanInput,
-                        scanLoading = scanLoading,
-                        scannerStatus = scannerStatus,
-                        disabled = actionLoading || scanLoading,
-                        lastOutcome = lastScanOutcome,
-                        onCodeChange = {
-                            manualScanInput = it
-                            localError = null
-                        },
-                        onLaunchCamera = {
-                            localError = null
-                            launchCameraScan()
-                        },
-                        onSubmitCode = {
-                            if (manualScanInput.isBlank()) {
-                                localError = "Введите или отсканируйте штрихкод / QR"
-                                return@TaskScanSection
-                            }
-                            localError = null
-                            onScanCode(manualScanInput, ScanCodeFormat.MANUAL)
-                        },
-                    )
-
-                    Text(
-                        text = "Шаг 2. Выполните шаги задания по порядку:",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = palette.onSurface,
-                        fontWeight = FontWeight.Bold,
-                    )
-
-                    checklist.forEachIndexed { index, step ->
-                        ChecklistStepRow(
-                            stepNumber = index + 1,
-                            step = step,
-                            checked = checkedSet.contains(step.id),
+                    if (loadingPlan != null) {
+                        LoadingGuide(
+                            plan = loadingPlan,
+                            loaded = loadedBoxes,
                             enabled = !actionLoading,
-                            onToggle = {
-                                checkedIds = if (checkedSet.contains(step.id)) {
-                                    checkedIds - step.id
-                                } else {
-                                    checkedIds + step.id
-                                }
+                            onLoadedChange = {
+                                loadedBoxes = it
+                                loadingProgress.write(task.id, it)
                                 localError = null
                             },
                         )
+                    } else {
+                        TaskScanSection(
+                            manualCode = manualScanInput,
+                            scanLoading = scanLoading,
+                            scannerStatus = scannerStatus,
+                            disabled = actionLoading || scanLoading,
+                            lastOutcome = lastScanOutcome,
+                            onCodeChange = {
+                                manualScanInput = it
+                                localError = null
+                            },
+                            onLaunchCamera = {
+                                localError = null
+                                launchCameraScan()
+                            },
+                            onSubmitCode = {
+                                if (manualScanInput.isBlank()) {
+                                    localError = "Введите или отсканируйте штрихкод / QR"
+                                    return@TaskScanSection
+                                }
+                                localError = null
+                                onScanCode(manualScanInput, ScanCodeFormat.MANUAL)
+                            },
+                        )
+
+                        Text(
+                            text = "Шаг 2. Выполните шаги задания по порядку:",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = palette.onSurface,
+                            fontWeight = FontWeight.Bold,
+                        )
+
+                        checklist.forEachIndexed { index, step ->
+                            ChecklistStepRow(
+                                stepNumber = index + 1,
+                                step = step,
+                                checked = checkedSet.contains(step.id),
+                                enabled = !actionLoading,
+                                onToggle = {
+                                    checkedIds = if (checkedSet.contains(step.id)) {
+                                        checkedIds - step.id
+                                    } else {
+                                        checkedIds + step.id
+                                    }
+                                    localError = null
+                                },
+                            )
+                        }
                     }
 
                     if (task.type in QUANTITY_TASK_TYPES) {
@@ -317,7 +343,11 @@ fun TaskExecutionScreen(
                             shape = MaterialTheme.shapes.small,
                         ) {
                             Text(
-                                text = "Отметьте все шаги перед завершением (осталось: $remainingSteps)",
+                                text = if (loadingPlan != null) {
+                                    "Загрузите все места перед завершением (осталось: $remainingSteps)"
+                                } else {
+                                    "Отметьте все шаги перед завершением (осталось: $remainingSteps)"
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = palette.onWarningContainer,
                                 fontWeight = FontWeight.Bold,
@@ -525,7 +555,7 @@ private fun TaskSummaryCard(task: WorkerTask) {
             task.toCellId?.let { DetailRow("Куда (ячейка)", it) }
             task.productId?.let { DetailRow("Товар ID", it) }
             task.dueAt?.let { DetailRow("Срок", it) }
-            task.metadata.forEach { (key, value) -> DetailRow(key, value) }
+            task.metadata.filterKeys { it !in HIDDEN_METADATA }.forEach { (key, value) -> DetailRow(key, value) }
             task.notes?.takeIf { it.isNotBlank() }?.let { DetailRow("Примечание", it) }
         }
     }
@@ -873,10 +903,14 @@ private fun TaskExecutionScreenDarkPreview() {
     }
 }
 
-private val QUANTITY_TASK_TYPES = setOf("RECEIVE", "PUT_AWAY", "COUNT")
+/** Service values of a LOAD task that mean nothing to the worker as text. */
+private val HIDDEN_METADATA = setOf(LOADING_PLAN_KEY, "vehicleId")
+
+private val QUANTITY_TASK_TYPES = setOf("RECEIVE", "PUT_AWAY", "COUNT", "PICK")
 
 private fun quantityLabel(type: String): String = when (type) {
     "RECEIVE" -> "Принято, шт."
     "PUT_AWAY" -> "Размещено, шт."
+    "PICK" -> "Отобрано, шт."
     else -> "Пересчитано, шт."
 }

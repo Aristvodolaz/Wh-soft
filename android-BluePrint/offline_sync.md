@@ -3,7 +3,7 @@
 > **Статус Android (21.12.2026).** Реализовано на платформенной SQLite (`SqliteLocalStore`), а не на Room:
 > KSP и kapt для Kotlin 2.2.10 нет в локальном кэше Gradle. Код: `offline/LocalStore.kt`, `offline/SyncEngine.kt`,
 > `offline/SqliteLocalStore.kt`, `offline/TerminalOffline.kt`, `data/OfflineTaskController.kt`, `api/SyncContract.kt`.
-> Тесты: `app/src/test/.../offline/` (JVM, 24 теста), `app/src/androidTest/.../SqliteLocalStoreInstrumentedTest.kt`
+> Тесты: `app/src/test/.../offline/` (JVM), `app/src/androidTest/.../SqliteLocalStoreInstrumentedTest.kt`
 > (нужно запустить на устройстве). Правила ниже выполняются, кроме пункта про Room-пример.
 
 Эталонная реализация клиента — `web-BluePrint/src/shared/lib/offline/` (тесты: `__tests__/offline.test.ts`).
@@ -14,10 +14,11 @@ Android-клиент (Room + WorkManager) должен повторять тот
 2. **`opId` — UUID v4, создаётся один раз** при записи в outbox и не меняется при ретраях. Это ключ идемпотентности на сервере (`UNIQUE(tenant_id, op_id)`).
 3. Порядок строго по `seq` (монотонный счётчик). Сервер применяет пакет по порядку и при временном сбое останавливается (остаток → `RETRY`, `SKIPPED_ORDER`).
 4. Перед сетевым вызовом строки помечаются `SENDING` (персистентно). После падения приложения `SENDING → PENDING` и отправка повторяется — безопасно, т.к. `opId` тот же.
-5. Backoff: `d = min(5 мин, 2 с · 2^attempts)`, задержка ∈ [d/2, d]. WorkManager: `ExistingWorkPolicy.KEEP`, constraint `NETWORK_CONNECTED`, один воркер одновременно.
-6. Исходы сервера: `APPLIED`/`DUPLICATE` → удалить строку; `REJECTED` → оставить как `REJECTED` для супервайзера (не ретраить); `RETRY`/`IN_FLIGHT` → backoff.
+5. Задержка после восстановления связи ≤ 30 с. Backoff движка: `d = min(20 с, 2 с · 2^attempts)`, задержка ∈ [d/2, d]. Пока приложение на экране, раз в 10 с очередь отправляется без учёта backoff и подтягиваются изменения (10 с паузы + не более 20 с на запрос). В фоне: WorkManager с `NETWORK_CONNECTED`; неудачная отправка ставит новое задание через 15 с, растущий backoff WorkManager не используется. Фоновые сроки на устройстве (Doze, энергосбережение) не измерялись.
+6. Исходы сервера: `APPLIED`/`DUPLICATE` → удалить строку; `REJECTED` → оставить как `REJECTED`, показать работнику с причиной (убирает он сам) и сбросить курсор, чтобы следующий pull вернул серверное состояние; `RETRY`/`IN_FLIGHT` → backoff. Ответ всего запроса 400/413/422 отклоняет первую операцию; любые другие ошибки очередь не трогают.
 7. `occurredAt` — реальное время действия на терминале; сервер сохраняет его как `started_at`/`completed_at` (окно: 7 суток назад … +5 мин), чтобы KPI не искажались задержкой синхронизации.
 8. Pull: курсор `since` хранится в `meta`; задачи с локальными неотправленными операциями не перезаписываются.
+9. `taskData` (последняя страница pull) заменяет прежнюю копию и хранится в `meta` частями; очищается при смене аккаунта. Терминал передаёт `taskDataHash` сохранённой копии; пока она актуальна, сервер отвечает `taskData: null`, и копия остаётся. Без сети (или при 5xx) скан задания проверяется по ней: товар по штрихкоду (GTIN-14 с ведущим 0 = EAN-13) или SKU, ячейка по штрихкоду. При `truncated=true` неизвестный код не считается неверным.
 
 ## Room
 ```kotlin

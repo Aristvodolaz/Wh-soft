@@ -6,9 +6,10 @@ import com.wmsplatform.api.SyncOperationPayload
 import com.wmsplatform.api.SyncOpResult
 import com.wmsplatform.data.SessionExpiredException
 import com.wmsplatform.api.WorkerTask
+import com.wmsplatform.api.taskDataHash
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.io.IOException
 
 /** Runs [block] with a valid access token (SessionManager.withValidSession in production). */
 interface AuthorizedCall {
@@ -41,36 +42,49 @@ class SyncEngine(
 ) {
     private val mutex = Mutex()
 
-    /** Sends everything that is due. Safe to call from UI, WorkManager and on app start. */
-    suspend fun flush(): SyncReport = mutex.withLock { flushLocked() }
+    /**
+     * Sends everything that is due. Safe to call from UI, WorkManager and on app start.
+     * [force] ignores the backoff delay: used by the periodic sync, which paces itself.
+     */
+    suspend fun flush(force: Boolean = false): SyncReport = mutex.withLock { flushLocked(force) }
 
     /** Refreshes the task cache. Tasks with open local operations keep their local state. */
     suspend fun pullTasks() {
         mutex.withLock {
             val since = store.cursor()
-            val keep = store.taskIdsWithOpenOps()
             val seen = HashSet<String>()
             var until: String? = null
+            val savedHash = taskDataHash(store.taskData())
+            var taskData: String? = null
             var next: String? = null
             do {
-                val page = auth.run { base, token -> api.pull(base, token, since, until, next) }
-                for (task in page.tasks) {
-                    seen += task.id
-                    if (task.id !in keep) store.upsertTask(task)
+                val page = auth.run { base, token -> api.pull(base, token, since, until, next, savedHash) }
+                // Checked at write time: the worker may act on a task while the request is in flight.
+                store.transaction {
+                    val keep = store.taskIdsWithOpenOps()
+                    for (task in page.tasks) {
+                        seen += task.id
+                        if (task.id !in keep) store.upsertTask(task)
+                    }
                 }
                 until = page.cursor
+                taskData = page.taskData
                 next = page.nextCursor
             } while (next != null)
             if (since == null) {
                 // A full snapshot lists every active task; anything else cached is stale.
-                val stale = store.tasks().map(WorkerTask::id).filter { it !in seen && it !in keep }
-                store.deleteTasks(stale)
+                store.transaction {
+                    val keep = store.taskIdsWithOpenOps()
+                    store.deleteTasks(store.tasks().map(WorkerTask::id).filter { it !in seen && it !in keep })
+                }
             }
+            // Replaces the previous copy. The server sends it only when it differs from the saved one.
+            if (taskData != null) store.setTaskData(taskData)
             store.setCursor(until)
         }
     }
 
-    private suspend fun flushLocked(): SyncReport {
+    private suspend fun flushLocked(force: Boolean): SyncReport {
         store.recoverInterrupted()
         var applied = 0
         while (true) {
@@ -78,7 +92,7 @@ class SyncEngine(
             if (batch.isEmpty()) return report(SyncOutcome.SYNCED, applied)
             val due = batch.first().nextAttemptAt
             val now = clockMs()
-            if (due > now) return report(SyncOutcome.RETRY_LATER, applied, nextAttemptAt = due)
+            if (!force && due > now) return report(SyncOutcome.RETRY_LATER, applied, nextAttemptAt = due)
 
             store.markSending(batch.map { it.opId })
             val results: List<SyncOpResult> = try {
@@ -88,17 +102,21 @@ class SyncEngine(
             } catch (_: SessionExpiredException) {
                 store.requeue(batch.map { it.opId })
                 return report(SyncOutcome.AUTH_REQUIRED, applied)
-            } catch (err: IOException) {
-                return transientFailure(batch, "NETWORK", err.message, applied)
+            } catch (cancelled: CancellationException) {
+                store.requeue(batch.map { it.opId })
+                throw cancelled
             } catch (err: ApiException) {
                 val code = err.statusCode
-                if (code != null && code >= 500) {
-                    return transientFailure(batch, "HTTP_$code", err.message, applied)
+                // Only a refused request body is final. 403, 404, 429 and the like must not drop queued work.
+                if (code !in BAD_BODY_CODES) {
+                    return transientFailure(batch, code?.let { "HTTP_$it" } ?: "BAD_RESPONSE", err.message, applied)
                 }
-                // 4xx: the request body itself is refused. Reject the head op so the queue moves on.
-                store.reject(batch.first().opId, "HTTP_${code ?: 0}", err.message ?: "Запрос отклонён")
+                reject(batch.first(), "HTTP_$code", err.message ?: "Запрос отклонён")
                 store.requeue(batch.drop(1).map { it.opId })
                 continue
+            } catch (err: Exception) {
+                // No network, or an answer that is not ours (captive portal page).
+                return transientFailure(batch, "NETWORK", err.message, applied)
             }
 
             val byId = results.associateBy { it.opId }
@@ -114,8 +132,8 @@ class SyncEngine(
                         store.complete(op.opId)
                         applied++
                     }
-                    "REJECTED" -> store.reject(
-                        op.opId,
+                    "REJECTED" -> reject(
+                        op,
                         result.errorCode ?: "REJECTED",
                         result.errorMessage ?: "Сервер отклонил операцию",
                     )
@@ -136,6 +154,15 @@ class SyncEngine(
         }
     }
 
+    /**
+     * A refusal leaves the server row unchanged, so a delta pull would never bring it back.
+     * Dropping the cursor makes the next pull a full snapshot that overwrites the optimistic state.
+     */
+    private fun reject(op: OutboxOp, code: String, message: String) = store.transaction {
+        store.reject(op.opId, code, message)
+        store.setCursor(null)
+    }
+
     private fun transientFailure(batch: List<OutboxOp>, code: String, message: String?, applied: Int): SyncReport {
         val head = batch.first()
         val at = clockMs() + backoffMs(head.attempts, random)
@@ -153,6 +180,7 @@ class SyncEngine(
 
     companion object {
         /** Server accepts up to 200 operations per push. */
-        const val MAX_BATCH = 200
+        const val MAX_BATCH = 50 // the server reads bodies up to 100 KB
+        private val BAD_BODY_CODES = setOf(400, 413, 422)
     }
 }

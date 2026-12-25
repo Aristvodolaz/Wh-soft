@@ -1,7 +1,6 @@
 package com.wmsplatform.offline
 
 import android.content.Context
-import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
@@ -17,57 +16,58 @@ import com.wmsplatform.data.SessionStore
 import com.wmsplatform.data.TaskWorkflowController
 import java.util.concurrent.TimeUnit
 
-/** Wires the terminal's offline pieces together; the UI and the background worker both use it. */
-class TerminalOffline private constructor(
-    val store: LocalStore,
-    val engine: SyncEngine,
-    val tasks: OfflineTaskController,
-) {
+/**
+ * Wires the terminal's offline pieces together. One instance per process: the UI and the background
+ * worker must share the engine lock and the token refresh lock, or a parallel refresh ends the session.
+ */
+class TerminalOffline private constructor(context: Context) {
+    val client = WmsClient()
+    val sessions = SessionStore(context)
+    val sessionManager = SessionManager(client, sessions)
+    val store: LocalStore = SqliteLocalStore(context)
+    val engine = SyncEngine(store, client, SessionAuth(sessionManager, sessions, store))
+    val tasks = OfflineTaskController(
+        store = store,
+        engine = engine,
+        online = TaskWorkflowController(client, sessionManager),
+        requestSync = { OutboxSyncScheduler.request(context) },
+    )
+
     companion object {
-        /** Pass the activity's client and session manager: two SessionManagers would race token rotation. */
-        fun create(
-            context: Context,
-            client: WmsClient = WmsClient(),
-            sessionManager: SessionManager = SessionManager(client, SessionStore(context.applicationContext)),
-        ): TerminalOffline {
-            val appContext = context.applicationContext
-            val store = SqliteLocalStore(appContext)
-            val auth = object : AuthorizedCall {
-                override suspend fun <T> run(block: suspend (baseUrl: String, accessToken: String) -> T): T =
-                    sessionManager.withValidSession(block)
-            }
-            val engine = SyncEngine(store, client, auth)
-            val tasks = OfflineTaskController(
-                store = store,
-                engine = engine,
-                online = TaskWorkflowController(client, sessionManager),
-                requestSync = { OutboxSyncScheduler.request(appContext) },
-            )
-            return TerminalOffline(store, engine, tasks)
-        }
+        private var instance: TerminalOffline? = null
+
+        @Synchronized
+        fun get(context: Context): TerminalOffline =
+            instance ?: TerminalOffline(context.applicationContext).also { instance = it }
     }
 }
 
 /** Asks WorkManager to send the outbox as soon as the network is connected. */
 object OutboxSyncScheduler {
     private const val WORK_NAME = "outbox-sync"
+    private const val FOLLOW_UP_SECONDS = 15L
 
-    fun request(context: Context) {
+    fun request(context: Context) = enqueue(context, 0L, ExistingWorkPolicy.KEEP)
+
+    /** The next attempt is a new job, so WorkManager's growing retry backoff never applies. */
+    internal fun followUp(context: Context) =
+        enqueue(context, FOLLOW_UP_SECONDS, ExistingWorkPolicy.APPEND_OR_REPLACE)
+
+    private fun enqueue(context: Context, delaySeconds: Long, policy: ExistingWorkPolicy) {
         val request = OneTimeWorkRequestBuilder<OutboxSyncWorker>()
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+            .setInitialDelay(delaySeconds, TimeUnit.SECONDS)
             .build()
-        // KEEP: one pending sync at a time; new operations join the job that is already waiting.
-        WorkManager.getInstance(context).enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.KEEP, request)
+        WorkManager.getInstance(context).enqueueUniqueWork(WORK_NAME, policy, request)
     }
 }
 
 class OutboxSyncWorker(appContext: Context, params: WorkerParameters) : CoroutineWorker(appContext, params) {
     override suspend fun doWork(): ListenableWorker.Result {
-        val outcome = TerminalOffline.create(applicationContext).engine.flush().outcome
-        return when (outcome) {
-            SyncOutcome.SYNCED, SyncOutcome.AUTH_REQUIRED -> ListenableWorker.Result.success()
-            SyncOutcome.OFFLINE, SyncOutcome.RETRY_LATER -> ListenableWorker.Result.retry()
+        val outcome = TerminalOffline.get(applicationContext).engine.flush(force = true).outcome
+        if (outcome == SyncOutcome.OFFLINE || outcome == SyncOutcome.RETRY_LATER) {
+            OutboxSyncScheduler.followUp(applicationContext)
         }
+        return ListenableWorker.Result.success()
     }
 }

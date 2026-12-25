@@ -107,4 +107,18 @@ class SqliteLocalStoreInstrumentedTest {
         assertEquals(OutboxCounts(pending = 0, rejected = 0), reopened.counts())
         assertTrue(reopened.pending(10).isEmpty())
     }
+
+    @Test
+    fun largeTaskDataSurvivesReopenAndGoesWithTheCache() {
+        val json = "{\"x\":\"" + "я".repeat(1_500_000) + "\"}"
+        SqliteLocalStore(context, fileName).setTaskData(json)
+
+        val reopened = SqliteLocalStore(context, fileName)
+
+        assertEquals(json, reopened.taskData())
+        reopened.setTaskData("{}")
+        assertEquals("{}", reopened.taskData())
+        reopened.clearCache()
+        assertNull(reopened.taskData())
+    }
 }

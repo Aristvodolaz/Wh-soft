@@ -31,6 +31,8 @@ data class SyncPullPage(
     val tasks: List<WorkerTask>,
     val cursor: String,
     val nextCursor: String?,
+    /** Raw JSON of the codes and stock of the worker's open tasks; only on the last page, null = keep the saved copy. */
+    val taskData: String? = null,
 )
 
 /** Transport for the offline sync engine; kept apart from WmsApi so existing fakes stay valid. */
@@ -49,6 +51,7 @@ interface SyncApi {
         since: String?,
         until: String?,
         nextCursor: String?,
+        taskDataHash: String?,
     ): SyncPullPage
 }
 
@@ -89,7 +92,7 @@ fun parseSyncPush(body: String): List<SyncOpResult> {
     }
 }
 
-fun syncPullPath(since: String?, until: String?, nextCursor: String?): String {
+fun syncPullPath(since: String?, until: String?, nextCursor: String?, taskDataHash: String? = null): String {
     val params = buildList {
         if (since != null) add("since" to since)
         if (until != null) add("until" to until)
@@ -102,6 +105,7 @@ fun syncPullPath(since: String?, until: String?, nextCursor: String?): String {
                 add("afterId" to parts[1])
             }
         }
+        if (taskDataHash != null) add("taskDataHash" to taskDataHash)
         add("limit" to "200")
     }
     val query = params.joinToString("&") { (k, v) -> "$k=${java.net.URLEncoder.encode(v, "UTF-8")}" }
@@ -116,8 +120,14 @@ fun parseSyncPull(body: String): SyncPullPage {
         tasks = rows.mapNotNull { (it as? JsonObject)?.let(::parseWorkerTask) },
         cursor = data.string("cursor"),
         nextCursor = data.optionalString("nextCursor"),
+        taskData = (data["taskData"] as? JsonObject)?.toString(),
     )
 }
+
+private val TASK_DATA_HASH = Regex("^\\{\"hash\":\"([0-9a-f]{32})\"")
+
+/** The server puts the hash first, so a copy of a megabyte is not parsed on every pull. */
+fun taskDataHash(taskData: String?): String? = taskData?.let { TASK_DATA_HASH.find(it.take(64))?.groupValues?.get(1) }
 
 /** Local cache encoding of a task; the same keys as the server task row. */
 fun workerTaskToJson(task: WorkerTask): String {

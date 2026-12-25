@@ -103,7 +103,8 @@ class SessionStore(context: Context) : SessionStorage {
             .putString(KEY_REFRESH, encryptedRefresh)
             .putString(KEY_ROLE, session.role)
             .putLong(KEY_EXPIRES_AT, session.expiresAtEpochMs)
-            .apply()
+            // commit, not apply: the server has already rotated the refresh token, the old one is dead.
+            .commit()
     }
 
     /** Drops tokens, role and expiry while keeping API address, organization and worker email for re-login. */

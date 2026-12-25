@@ -191,9 +191,10 @@ class WmsClient(
         since: String?,
         until: String?,
         nextCursor: String?,
+        taskDataHash: String?,
     ): SyncPullPage {
         val request = Request.Builder()
-            .url(apiUrl(baseUrl, syncPullPath(since, until, nextCursor)))
+            .url(apiUrl(baseUrl, syncPullPath(since, until, nextCursor, taskDataHash)))
             .header("Authorization", "Bearer $accessToken")
             .get()
             .build()

@@ -208,7 +208,7 @@ class SyncEngineTest {
     }
 
     @Test
-    fun backoffDoublesFromTwoSecondsAndCapsAtFiveMinutes() {
+    fun backoffDoublesFromTwoSecondsAndStaysUnderTwentySeconds() {
         val low: (Long) -> Long = { 0L }
         val high: (Long) -> Long = { bound -> bound - 1 }
 

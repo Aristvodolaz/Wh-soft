@@ -172,6 +172,17 @@ class HardwareScannerAdaptersTest {
     }
 
     @Test
+    fun scanSenderPolicyRejectsForeignPackagesButAllowsVendorsOwnAndUnknown() {
+        val own = "com.wmsplatform"
+        assertTrue(isTrustedScanSender("com.symbol.datawedge", own))
+        assertTrue(isTrustedScanSender("com.honeywell.decode.service", own))
+        assertTrue(isTrustedScanSender(own, own))
+        assertTrue(isTrustedScanSender(null, own))
+        assertTrue(!isTrustedScanSender("com.evil.app", own))
+        assertTrue(!isTrustedScanSender("com.symbol.evil.app".replace("symbol", "symbolx"), own))
+    }
+
+    @Test
     fun keyboardWedgeBufferCapturesFastScannerBurstAndIgnoresSlowTyping() {
         val wedge = KeyboardWedgeBuffer(maxInterCharGapMs = 120L, minBarcodeLength = 3)
 

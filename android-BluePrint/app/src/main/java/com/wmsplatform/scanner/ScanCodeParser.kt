@@ -79,10 +79,47 @@ fun parseScanCode(
         parseGs1Code(cleaned, format)?.let { return it }
     }
 
+    parseRawGs1(cleaned, format)?.let { return it }
+
     return ParsedScanCode(
         rawValue = cleaned,
         format = format,
         lookupCode = cleaned,
+    )
+}
+
+private const val GS = '\u001D'
+private val AIM_PREFIXES = listOf("]C1", "]d2", "]Q3", "]e0")
+
+/**
+ * GS1 as a hardware scanner transmits it: no parentheses, variable fields end with the GS character.
+ * Anything that does not parse completely stays an ordinary barcode.
+ */
+private fun parseRawGs1(cleaned: String, originalFormat: ScanCodeFormat): ParsedScanCode? {
+    var rest = AIM_PREFIXES.fold(cleaned) { code, prefix -> code.removePrefix(prefix) }.trimStart(GS)
+    // 16 = "01" and a 14-digit GTIN; a plain EAN-13 or ITF-14 is shorter.
+    if (rest.length < 16 || !rest.startsWith("01")) return null
+    val values = mutableMapOf<String, String>()
+    while (rest.isNotEmpty()) {
+        val ai = rest.take(2)
+        rest = rest.drop(2)
+        val value = when (ai) {
+            "01" -> rest.take(14).takeIf { it.length == 14 && it.all(Char::isDigit) }
+            "11", "13", "15", "17" -> rest.take(6).takeIf { it.length == 6 && it.all(Char::isDigit) }
+            "10", "21" -> rest.substringBefore(GS).takeIf { it.isNotEmpty() }
+            else -> null
+        } ?: return null
+        values[ai] = value
+        rest = rest.drop(value.length).trimStart(GS)
+    }
+    return ParsedScanCode(
+        rawValue = cleaned,
+        format = originalFormat,
+        lookupCode = values.getValue("01"),
+        expectedKind = ScanTargetKind.PRODUCT,
+        lotNumber = values["10"],
+        serialNumber = values["21"],
+        expiryDate = values["17"],
     )
 }
 

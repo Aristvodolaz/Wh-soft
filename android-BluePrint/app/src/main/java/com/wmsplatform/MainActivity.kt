@@ -2,8 +2,11 @@ package com.wmsplatform
 
 import android.os.Bundle
 import android.view.KeyEvent
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.viewModels
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -12,10 +15,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import com.wmsplatform.api.WmsClient
 import com.wmsplatform.api.WorkerTask
 import com.wmsplatform.data.QuickScanOutcome
 import com.wmsplatform.data.ScanController
@@ -31,6 +34,7 @@ import com.wmsplatform.data.syncNoticeText
 import com.wmsplatform.offline.OfflineAccountConflict
 import com.wmsplatform.offline.OfflineOwnership
 import com.wmsplatform.offline.OutboxCounts
+import com.wmsplatform.offline.OutboxOp
 import com.wmsplatform.offline.TerminalOffline
 import com.wmsplatform.offline.ownerKey
 import com.wmsplatform.data.applyTaskUpdate
@@ -45,9 +49,14 @@ import com.wmsplatform.ui.TasksScreen
 import com.wmsplatform.ui.WmsTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.IOException
+
+/** Pause between background sync passes while the app is on screen. */
+private const val AUTO_SYNC_PAUSE_MS = 10_000L
 
 /** Opens worker login (PIN or password), personal tasks, step-by-step execution and barcode/QR scanners. */
 class MainActivity : ComponentActivity() {
@@ -55,15 +64,16 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val store = SessionStore(applicationContext)
-        val client = WmsClient()
-        val sessionManager = SessionManager(client, store)
-        val offline = TerminalOffline.create(applicationContext, client, sessionManager)
+        val offline = TerminalOffline.get(applicationContext)
+        val store = offline.sessions
+        val client = offline.client
+        val sessionManager = offline.sessionManager
         // A session restored from before account binding must claim the device data as well.
         store.loadSession()?.let { restored ->
-            signInBound(store, { OfflineOwnership.claim(offline.store, ownerKey(it)) }) { restored }
+            // The conflict is already handled inside: the session is cleared and the login screen opens.
+            runCatching { signInBound(store, { OfflineOwnership.claim(offline.store, ownerKey(it)) }) { restored } }
         }
-        val scanController = ScanController(client, sessionManager)
+        val scanController = ScanController(client, sessionManager, offline.store::taskData)
         setContent {
             var darkHighContrast by remember { mutableStateOf(store.isDarkHighContrast()) }
             WmsTheme(darkHighContrast = darkHighContrast) {
@@ -72,6 +82,7 @@ class MainActivity : ComponentActivity() {
                         store = store,
                         sessionManager = sessionManager,
                         taskController = offline.tasks,
+                        lifecycle = lifecycle,
                         bindAccount = { OfflineOwnership.claim(offline.store, ownerKey(it)) },
                         scanController = scanController,
                         hardwareScanEvents = hardwareScannerBridge.events,
@@ -111,6 +122,7 @@ private fun WmsApp(
     store: SessionStore,
     sessionManager: SessionManager,
     taskController: OfflineTaskController,
+    lifecycle: Lifecycle,
     bindAccount: (AuthSession) -> Unit,
     scanController: ScanController,
     hardwareScanEvents: SharedFlow<HardwareScanEvent>,
@@ -128,6 +140,7 @@ private fun WmsApp(
     var outboxCounts by remember { mutableStateOf(OutboxCounts(pending = 0, rejected = 0)) }
     var completionEvidence by remember { mutableStateOf(CompletionEvidence()) }
     var taskError by remember { mutableStateOf<String?>(null) }
+    var syncProblems by remember { mutableStateOf<List<OutboxOp>>(emptyList()) }
     var quickScanError by remember { mutableStateOf<String?>(null) }
     var tasks by remember { mutableStateOf<List<WorkerTask>>(emptyList()) }
     var nextCursor by remember { mutableStateOf<String?>(null) }
@@ -178,7 +191,11 @@ private fun WmsApp(
     }
 
     fun submitTaskScan(task: WorkerTask, rawCode: String, format: ScanCodeFormat) {
-        if (scanLoading) return
+        if (scanLoading) {
+            // A hardware trigger is not disabled by the screen: say that this scan was not taken.
+            taskError = "Предыдущий код ещё проверяется. Отсканируйте ещё раз"
+            return
+        }
         scope.launch {
             scanLoading = true
             taskError = null
@@ -187,18 +204,27 @@ private fun WmsApp(
                     scanController.scanForTask(task, rawCode, format)
                 }
                 session = store.loadSession()
-                lastTaskScan = outcome
-                // A mismatched scan proves nothing for this task, and a scan that finishes after the
-                // worker moved to another task must not leak into it.
-                if (outcome.status != TaskScanStatus.MISMATCH && selectedTask?.id == task.id) {
-                    completionEvidence = completionEvidence.withScan(outcome.serverResult)
+                // A scan that finishes after the worker moved to another task must not leak into it,
+                // and a mismatched scan proves nothing for this task.
+                if (selectedTask?.id == task.id) {
+                    lastTaskScan = outcome
+                    if (outcome.status != TaskScanStatus.MISMATCH) {
+                        completionEvidence =
+                            completionEvidence.withScan(outcome.serverResult, task, outcome.parsedCode)
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (expired: SessionExpiredException) {
                 resetSessionOnExpiry(expired.message)
             } catch (failure: Exception) {
-                taskError = failure.message ?: "Не удалось проверить штрихкод"
+                if (selectedTask?.id == task.id) {
+                    taskError = if (failure is IOException) {
+                        "Нет связи: штрихкод проверяется на сервере. Отсканируйте ещё раз, когда связь появится"
+                    } else {
+                        failure.message ?: "Не удалось проверить штрихкод"
+                    }
+                }
             } finally {
                 scanLoading = false
             }
@@ -280,6 +306,7 @@ private fun WmsApp(
             tasks = page.items
             nextCursor = page.nextCursor
             outboxCounts = taskController.counts()
+            syncProblems = taskController.problems()
             page.items.firstOrNull { it.warehouseId.isNotBlank() }?.let {
                 lastWarehouseId = it.warehouseId
             }
@@ -294,6 +321,36 @@ private fun WmsApp(
             error = failure.message ?: "Не удалось загрузить задачи"
         } finally {
             loading = false
+        }
+    }
+
+    // Sends the queue and pulls changes while on screen; after reconnect this takes at most
+    // one pause plus one request timeout (10 s + 20 s).
+    LaunchedEffect(activeSession.email, activeSession.baseUrl) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                delay(AUTO_SYNC_PAUSE_MS)
+                try {
+                    withContext(Dispatchers.IO) { taskController.syncNow() }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (expired: SessionExpiredException) {
+                    resetSessionOnExpiry(expired.message)
+                } catch (_: Exception) {
+                    // The manual refresh reports errors; this pass retries in a moment.
+                }
+                if (actionLoading || loading) continue
+                // The session can also be ended by the background worker.
+                session = store.loadSession() ?: run {
+                    resetSessionOnExpiry(null)
+                    return@repeatOnLifecycle
+                }
+                val cached = withContext(Dispatchers.IO) { taskController.cachedTasks() }
+                tasks = cached
+                cached.firstOrNull { it.id == selectedTask?.id }?.let { selectedTask = it }
+                outboxCounts = taskController.counts()
+                syncProblems = taskController.problems()
+            }
         }
     }
 
@@ -333,6 +390,7 @@ private fun WmsApp(
             } finally {
                 actionLoading = false
                 outboxCounts = taskController.counts()
+                syncProblems = taskController.problems()
             }
         }
     }
@@ -393,6 +451,19 @@ private fun WmsApp(
         role = activeSession.role,
         tasks = tasks,
         syncNotice = syncNoticeText(outboxCounts),
+        syncProblems = syncProblems,
+        onDismissProblem = { opId ->
+            taskController.dismissRejected(opId)
+            syncProblems = taskController.problems()
+            outboxCounts = taskController.counts()
+        },
+        onSendNow = {
+            scope.launch {
+                // A lost session is handled by the reload below.
+                runCatching { withContext(Dispatchers.IO) { taskController.syncNow() } }
+                refreshTick += 1
+            }
+        },
         darkHighContrast = darkHighContrast,
         loading = loading,
         loadingMore = loadingMore,

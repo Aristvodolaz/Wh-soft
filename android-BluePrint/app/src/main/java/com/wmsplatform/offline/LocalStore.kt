@@ -73,6 +73,11 @@ interface LocalStore {
 
     fun deleteTasks(ids: Collection<String>)
 
+    /** Codes and stock for offline scans (the server's taskData JSON), or null before the first pull. */
+    fun taskData(): String?
+
+    fun setTaskData(json: String?)
+
     fun cursor(): String?
 
     fun setCursor(cursor: String?)
@@ -82,13 +87,13 @@ interface LocalStore {
 
     fun setOwner(owner: String)
 
-    /** Drops cached tasks and the pull cursor. Queued operations are kept. */
+    /** Drops cached tasks, task data and the pull cursor. Queued operations are kept. */
     fun clearCache()
 
     fun deviceId(): String
 }
 
-/** Exponential backoff with jitter: d = min(5 min, 2 s * 2^attempts), delay in [d/2, d]. */
+/** Exponential backoff with jitter: d = min(20 s, 2 s * 2^attempts), delay in [d/2, d]. The cap keeps reconnect-to-sync under 30 s. */
 fun backoffMs(attempts: Int, random: (Long) -> Long): Long {
     val exp = min(attempts, 20)
     val d = min(MAX_BACKOFF_MS, BASE_BACKOFF_MS shl exp)
@@ -96,4 +101,4 @@ fun backoffMs(attempts: Int, random: (Long) -> Long): Long {
 }
 
 const val BASE_BACKOFF_MS = 2_000L
-const val MAX_BACKOFF_MS = 5 * 60_000L
+const val MAX_BACKOFF_MS = 20_000L

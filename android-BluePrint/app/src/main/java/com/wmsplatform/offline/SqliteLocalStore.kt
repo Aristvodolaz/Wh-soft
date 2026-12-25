@@ -115,7 +115,7 @@ class SqliteLocalStore(context: Context, fileName: String = FILE_NAME) : LocalSt
         query("SELECT * FROM outbox WHERE status = ? ORDER BY seq ASC", arrayOf(OpStatus.REJECTED.name))
 
     override fun counts(): OutboxCounts {
-        val pending = DatabaseUtils.queryNumEntries(db, "outbox", "status = ?", arrayOf(OpStatus.PENDING.name))
+        val pending = DatabaseUtils.queryNumEntries(db, "outbox", "status <> ?", arrayOf(OpStatus.REJECTED.name))
         val rejected = DatabaseUtils.queryNumEntries(db, "outbox", "status = ?", arrayOf(OpStatus.REJECTED.name))
         return OutboxCounts(pending.toInt(), rejected.toInt())
     }
@@ -162,12 +162,25 @@ class SqliteLocalStore(context: Context, fileName: String = FILE_NAME) : LocalSt
         }
     }
 
+    // Stored in pieces: one row must fit the 2 MB cursor window of Android.
+    override fun taskData(): String? = buildString {
+        var part = 0
+        while (true) append(readMeta(KEY_TASK_DATA + part++) ?: break)
+    }.ifEmpty { null }
+
+    override fun setTaskData(json: String?) = transaction {
+        db.delete("meta", "k LIKE ?", arrayOf("$KEY_TASK_DATA%"))
+        json?.chunked(TASK_DATA_CHUNK)?.forEachIndexed { part, text -> writeMeta(KEY_TASK_DATA + part, text) }
+        Unit
+    }
+
     override fun owner(): String? = readMeta(KEY_OWNER)
 
     override fun setOwner(owner: String) = writeMeta(KEY_OWNER, owner)
 
     override fun clearCache() {
         db.delete("tasks", null, null)
+        setTaskData(null)
         setCursor(null)
     }
 
@@ -221,6 +234,8 @@ class SqliteLocalStore(context: Context, fileName: String = FILE_NAME) : LocalSt
         const val SCHEMA_VERSION = 1
         const val KEY_CURSOR = "tasks_cursor"
         const val KEY_OWNER = "owner"
+        const val KEY_TASK_DATA = "task_data_"
+        const val TASK_DATA_CHUNK = 256_000
         const val KEY_DEVICE_ID = "device_id"
     }
 }

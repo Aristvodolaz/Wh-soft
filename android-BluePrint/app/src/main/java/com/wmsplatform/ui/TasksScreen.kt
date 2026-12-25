@@ -38,6 +38,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.wmsplatform.api.WorkerTask
+import com.wmsplatform.offline.OpStatus
+import com.wmsplatform.offline.OutboxOp
 
 private enum class TaskFilter(val label: String) {
     ALL("Все"),
@@ -58,6 +60,10 @@ fun TasksScreen(
     error: String?,
     /** Offline state for the worker: unsent or refused actions. Null when everything is sent. */
     syncNotice: String? = null,
+    /** Refused actions and actions that failed to send, with the server's reason. */
+    syncProblems: List<OutboxOp> = emptyList(),
+    onDismissProblem: (String) -> Unit = {},
+    onSendNow: () -> Unit = {},
     onToggleTheme: () -> Unit,
     onRefresh: () -> Unit,
     onOpenScanner: () -> Unit,
@@ -236,6 +242,15 @@ fun TasksScreen(
                         }
                     }
 
+                    items(syncProblems, key = { it.opId }) { op ->
+                        SyncProblemCard(
+                            op = op,
+                            taskTitle = tasks.firstOrNull { it.id == op.taskId }?.title,
+                            onDismiss = { onDismissProblem(op.opId) },
+                            onSendNow = onSendNow,
+                        )
+                    }
+
                     if (filteredTasks.isEmpty()) {
                         item {
                             Surface(
@@ -288,6 +303,61 @@ fun TasksScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SyncProblemCard(
+    op: OutboxOp,
+    taskTitle: String?,
+    onDismiss: () -> Unit,
+    onSendNow: () -> Unit,
+) {
+    val palette = LocalWmsColors.current
+    val rejected = op.status == OpStatus.REJECTED
+    val action = when (op.type) {
+        "TASK_START" -> "Начало"
+        "TASK_COMPLETE" -> "Завершение"
+        "TASK_FAIL" -> "Сообщение об ошибке"
+        else -> op.type
+    }
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = if (rejected) palette.dangerContainer else palette.warningContainer,
+        border = BorderStroke(WmsDimens.BorderWidth, if (rejected) palette.danger else palette.warning),
+        shape = MaterialTheme.shapes.medium,
+    ) {
+        val textColor = if (rejected) palette.onDangerContainer else palette.onWarningContainer
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = (if (rejected) "Отклонено: " else "Ожидает повтора: ") +
+                    "$action, ${taskTitle ?: "задание ${op.taskId.orEmpty().take(8)}"}",
+                style = MaterialTheme.typography.titleMedium,
+                color = textColor,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(op.errorMessage.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = textColor)
+            if (rejected) {
+                Text(
+                    text = "Действие не выполнено на сервере. Откройте задание и повторите или сообщите руководителю.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = textColor,
+                )
+            }
+            OutlinedButton(
+                onClick = if (rejected) onDismiss else onSendNow,
+                border = BorderStroke(WmsDimens.BorderWidth, palette.border),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = palette.surface,
+                    contentColor = palette.onSurface,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(WmsDimens.SecondaryButtonHeight),
+            ) {
+                Text(if (rejected) "Прочитано, убрать" else "Отправить сейчас", fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -393,6 +463,7 @@ internal fun TaskStatusBadge(status: String) {
 }
 
 internal fun taskTypeLabel(type: String): String = when (type) {
+    "SHIP" -> "Отгрузка"
     "PICK" -> "Отбор"
     "PACK" -> "Упаковка"
     "RECEIVE" -> "Приёмка"
@@ -401,6 +472,7 @@ internal fun taskTypeLabel(type: String): String = when (type) {
     "COUNT" -> "Инвентаризация"
     "INSPECT" -> "Проверка"
     "REPLENISH" -> "Пополнение"
+    "LOAD" -> "Погрузка"
     else -> type
 }
 

@@ -166,7 +166,7 @@ class OfflineTaskControllerTest {
         override fun push(baseUrl: String, accessToken: String, deviceId: String, operations: List<SyncOperationPayload>): List<SyncOpResult> =
             throw IOException("offline")
 
-        override fun pull(baseUrl: String, accessToken: String, since: String?, until: String?, nextCursor: String?): SyncPullPage =
+        override fun pull(baseUrl: String, accessToken: String, since: String?, until: String?, nextCursor: String?, taskDataHash: String?): SyncPullPage =
             throw IOException("offline")
     }
 

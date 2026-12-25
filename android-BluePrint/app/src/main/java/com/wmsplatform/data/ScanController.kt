@@ -8,6 +8,7 @@ import com.wmsplatform.scanner.ParsedScanCode
 import com.wmsplatform.scanner.ScanCodeFormat
 import com.wmsplatform.scanner.ScanTargetKind
 import com.wmsplatform.scanner.parseScanCode
+import java.io.IOException
 import java.util.Locale
 
 enum class TaskScanStatus {
@@ -153,8 +154,13 @@ private fun verifyProductScan(
     }
     val details = buildList {
         add("SKU: ${product.sku}")
+        if (task.type == "RECEIVE" && parsed.serialNumber != null) add("Серийный товар: будет принята 1 шт.")
         product.barcode?.takeIf { it.isNotBlank() }?.let { add("ШК: $it") }
-        add("Доступно на складе: ${formatScanQty(availableSum)} ${product.unit}")
+        if (result.offline) {
+            add("Без связи: проверено по данным задания")
+        } else {
+            add("Доступно на складе: ${formatScanQty(availableSum)} ${product.unit}")
+        }
         if (qrExtra.isNotEmpty()) add("QR: ${qrExtra.joinToString(", ")}")
     }.joinToString(" · ")
 
@@ -188,7 +194,9 @@ private fun verifyCellScan(
     val expectedCellIds = listOfNotNull(task.fromCellId, task.toCellId)
         .map { it.trim() }
         .filter { it.isNotEmpty() }
-    val foundCellIds = result.inventoryItems.mapNotNull { it.cellId?.trim() }.filter { it.isNotEmpty() }
+    // The cell id itself matters for an empty cell: it has no stock rows to compare.
+    val foundCellIds = (listOf(result.cellId) + result.inventoryItems.map { it.cellId })
+        .mapNotNull { it?.trim() }.filter { it.isNotEmpty() }
 
     if (expectedCellIds.isNotEmpty() && foundCellIds.isNotEmpty() && foundCellIds.none { expectedCellIds.contains(it) }) {
         return TaskScanOutcome(
@@ -252,6 +260,8 @@ private fun verifyCellScan(
 class ScanController(
     private val api: WmsApi,
     private val sessionManager: SessionManager,
+    /** Saved taskData JSON, used when the server cannot be reached. */
+    private val savedTaskData: () -> String? = { null },
 ) {
     /** Scans a product/cell/task code within an active task and verifies it against task fields. */
     suspend fun scanForTask(
@@ -279,10 +289,38 @@ class ScanController(
             throw ApiException("В задании не указан склад (warehouseId) для проверки штрихкода")
         }
 
-        val serverResult = sessionManager.withValidSession { baseUrl, token ->
-            api.scanInventory(baseUrl, token, parsed.lookupCode, warehouseId)
+        val serverResult = try {
+            sessionManager.withValidSession { baseUrl, token ->
+                api.scanInventory(baseUrl, token, parsed.lookupCode, warehouseId)
+            }
+        } catch (err: IOException) {
+            return scanOffline(task, parsed, warehouseId) ?: throw err
+        } catch (err: ApiException) {
+            if ((err.statusCode ?: 0) < 500) throw err
+            return scanOffline(task, parsed, warehouseId) ?: throw err
         }
         return verifyScanForTask(task, parsed, serverResult)
+    }
+
+    /** Null when nothing is saved on the device yet. */
+    private fun scanOffline(task: WorkerTask, parsed: ParsedScanCode, warehouseId: String): TaskScanOutcome? {
+        val data = savedTaskData()?.let(::parseTaskData) ?: return null
+        val found = data.find(parsed.lookupCode, warehouseId)
+            ?: return TaskScanOutcome(
+                // A cut list cannot prove that a code is wrong.
+                status = if (data.truncated) TaskScanStatus.INFO else TaskScanStatus.MISMATCH,
+                headline = if (data.truncated) "Без связи код проверить нельзя" else "Кода нет в ваших заданиях",
+                details = if (data.truncated) {
+                    "Сохранённый список неполный. Отсканируйте ещё раз, когда появится связь"
+                } else {
+                    "${parsed.lookupCode}: проверено по данным на устройстве, без связи с сервером"
+                },
+                parsedCode = parsed,
+                serverResult = null,
+                matchedStepIds = emptyList(),
+                auditNote = null,
+            )
+        return verifyScanForTask(task, parsed, found)
     }
 
     /** Standalone scan lookup from the scanner screen. */

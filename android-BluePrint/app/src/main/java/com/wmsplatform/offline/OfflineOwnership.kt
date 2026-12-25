@@ -1,6 +1,9 @@
 package com.wmsplatform.offline
 
 import com.wmsplatform.data.AuthSession
+import com.wmsplatform.data.SessionExpiredException
+import com.wmsplatform.data.SessionManager
+import com.wmsplatform.data.SessionStorage
 
 /** Tenant, base URL and email together name one account on this device. */
 fun ownerKey(session: AuthSession): String = listOf(
@@ -10,6 +13,23 @@ fun ownerKey(session: AuthSession): String = listOf(
 ).joinToString("|")
 
 class OfflineAccountConflict(message: String) : Exception(message)
+
+/** Sync calls go out only under the account the queued rows belong to. */
+class SessionAuth(
+    private val sessionManager: SessionManager,
+    private val sessions: SessionStorage,
+    private val store: LocalStore,
+) : AuthorizedCall {
+    override suspend fun <T> run(block: suspend (baseUrl: String, accessToken: String) -> T): T =
+        sessionManager.withValidSession { baseUrl, token ->
+            val owner = store.owner()
+            // A kill between saving a new login and claiming the data must not send another account's queue.
+            if (owner != null && sessions.loadSession()?.let(::ownerKey) != owner) {
+                throw SessionExpiredException("Войдите под учётной записью, чьи действия сохранены на устройстве")
+            }
+            block(baseUrl, token)
+        }
+}
 
 /**
  * Binds the device's offline data to one account. Another account never sees cached tasks, and

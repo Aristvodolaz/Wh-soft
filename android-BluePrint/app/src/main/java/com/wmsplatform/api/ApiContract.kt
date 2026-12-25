@@ -83,6 +83,8 @@ data class ServerScanResult(
     val inventoryItems: List<ScannedStockItem>,
     /** Cell id for CELL matches; receive and put-away completions need it. */
     val cellId: String? = null,
+    /** Resolved on the device from the saved task data, not by the server. */
+    val offline: Boolean = false,
 )
 
 class ApiException(
@@ -268,6 +270,8 @@ fun mapTask(body: String): WorkerTask {
 internal fun parseWorkerTask(row: JsonObject): WorkerTask {
     val rawMetadata = row["metadata"] as? JsonObject
     val metadata = buildMap {
+        // The loading scheme is an object; it stays as text, which also survives the local cache.
+        (rawMetadata?.get("loadingPlan") as? JsonObject)?.let { put("loadingPlan", it.toString()) }
         rawMetadata?.forEach { (key, value) ->
             val primitive = value as? JsonPrimitive ?: return@forEach
             if (primitive is JsonNull) return@forEach
