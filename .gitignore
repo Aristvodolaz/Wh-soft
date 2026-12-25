@@ -87,3 +87,6 @@ keystore.properties
 # Local development: verification artifacts and project-local tools (not product code)
 .tools/
 artifacts/
+
+# Project-owned local infrastructure: database data and Redis state (contains secrets)
+.local-infra/

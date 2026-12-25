@@ -6,12 +6,9 @@ Status: IMPLEMENTED as pure functions with a controllable clock. Not yet schedul
 ## Trial window
 
 - Starts at workspace activation (`activatedAt`, an instant).
-- Length: three calendar months, in the organisation's IANA time zone. UTC when none is given.
-- `trialEndsAt = activation wall-clock time + 3 calendar months`, then converted back to an instant.
+- Length: 30 whole days (owner's decision of 2026-12-25, business plan p. 24). Before that it was three calendar months; a trial already started keeps its stored end date.
 - The end is exclusive: the trial is over at exactly `trialEndsAt`.
-- Month-end clamping: the day is clamped to the last day of the target month.
-  - Jan 31 + 3 = Apr 30. Nov 30 + 3 = Feb 28 (common year) or Feb 29 (leap year). May 31 + 3 = Aug 31.
-  - December rolls to the next year (Dec 16 2026 + 3 = Mar 16 2027).
+- Extensions by calendar months use the wall-clock time in the organisation's IANA time zone (UTC when none is given) and clamp to the last day of a shorter month: Jan 31 + 3 = Apr 30.
 - Known limit: a wall-clock time inside a DST gap resolves to the shifted instant.
 
 ## States
@@ -58,13 +55,11 @@ All use explicit instants or an injected clock, never the real time.
 |---|---|
 | Jan 31 + 3 = Apr 30; Nov 30 + 3 = Feb 28 / Feb 29; May 31 + 3 = Aug 31; Dec rolls the year | `domain/trial-calendar.spec.ts` |
 | Time zone: New York DST, Kolkata fixed offset, Berlin year crossing, DST conversion | `domain/trial-calendar.spec.ts` |
-| Leap day: start 2028-02-29 ends 2028-05-29 | `domain/trial-lifecycle.spec.ts` |
-| Year transition: start 2026-11-15 ends 2027-02-15 | `domain/trial-lifecycle.spec.ts` |
 | Time zone date boundary: 2027-01-31T23:30Z is 2027-02-01 in Asia/Tokyo | `domain/trial-lifecycle.spec.ts` |
 | All allowed and refused transitions; CANCELLED terminal; TRIAL cannot jump to EXPIRED | `domain/subscription-state.spec.ts` |
 | `resolveTrialExpiry`: end is exclusive (TRIAL 1 ms before, READ_ONLY at the instant) | `domain/subscription-state.spec.ts`, `domain/trial-lifecycle.spec.ts` |
 | Expired trial gives read-only view and 403 on write capability, no persisted change | `application/organization.service.spec.ts`, `domain/trial-lifecycle.spec.ts` |
-| `onboardMicro` starts a 3-month trial and never restarts an existing one | `application/organization.service.spec.ts` |
+| `onboardMicro` starts a 30-day trial and never restarts an existing one | `application/organization.service.spec.ts` |
 
 ## NOT implemented
 

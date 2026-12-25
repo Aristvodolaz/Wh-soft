@@ -2,6 +2,8 @@
 
 Scope: a real `pg_dump -Fc` and `pg_restore` round trip on the isolated local test instance. It uses synthetic data only. It is not a production backup procedure and does not establish production readiness (no WAL archiving, PITR, retention, or encryption of dumps).
 
+> Since migration 070 the commands need `PGOPTIONS=-c app.system=on` and `--enable-row-security`: see `docs/development/BACKUP_RESTORE.md`. The record below is from before it.
+
 ## Tools and downloads
 
 | Item | Value |
