@@ -114,7 +114,7 @@ jobs:
       - name: Start PostgreSQL for this run
         run: |
           docker run -d --name ci-postgres -p 5433:5432 \
-            -e POSTGRES_USER=inventum_ci -e POSTGRES_DB=wms_test -e POSTGRES_PASSWORD \
+            -e POSTGRES_USER=inventum_ci -e POSTGRES_DB=wms_test -e POSTGRES_PASSWORD="$DB_PASSWORD" \
             postgres:16-alpine
           for i in $(seq 1 30); do
             if docker exec ci-postgres pg_isready -U inventum_ci -d wms_test; then exit 0; fi
