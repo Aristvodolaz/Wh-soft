@@ -1,8 +1,8 @@
 /**
- * Creates the first PLATFORM_SUPER_ADMIN. Local operator tool only: there is no public endpoint.
+ * Creates the first PLATFORM_SUPER_ADMIN. Operator tool for the server console: there is no public endpoint.
  *
- * Usage (never run against a remote or production database):
- *   PLATFORM_BOOTSTRAP_EMAIL=admin@example.invalid npm run platform:bootstrap
+ * Local:      PLATFORM_BOOTSTRAP_EMAIL=admin@example.invalid npm run platform:bootstrap
+ * Production: refused without --production. Command: docs/development/ONPREM_INSTALL.md
  *
  * The password is never a command-line argument or environment variable. It is entered at a hidden
  * prompt, or piped on stdin as one line. The tool refuses to run a second time once an active
@@ -72,14 +72,17 @@ async function readPassword(): Promise<string> {
 async function bootstrap(): Promise<void> {
   const envFile = process.env.ENV_FILE ?? '.env';
   const envPath = resolve(process.cwd(), envFile);
-  if (!existsSync(envPath))
+  const productionAllowed = process.argv.includes('--production');
+  if (existsSync(envPath)) config({ path: envPath, override: Boolean(process.env.ENV_FILE) });
+  // A container has no .env file: docker compose passes the settings as variables.
+  else if (!productionAllowed)
     throw new Error(`${envFile} not found; create it for this local environment first`);
-  config({ path: envPath, override: Boolean(process.env.ENV_FILE) });
   // Do not set ENV_FILE here: data-source.ts would then reload .env with override and replace the
   // DB_* values the caller (e.g. run-with-env.cjs) already set. It applies the same rule as above.
 
-  if (process.env.APP_ENV === 'production' || process.env.NODE_ENV === 'production') {
-    throw new Error('platform bootstrap is refused in a production environment');
+  const production = process.env.APP_ENV === 'production' || process.env.NODE_ENV === 'production';
+  if (production && !productionAllowed) {
+    throw new Error('refused in a production environment; add --production to confirm');
   }
 
   const email = validateInvitationEmail(process.env.PLATFORM_BOOTSTRAP_EMAIL ?? '');

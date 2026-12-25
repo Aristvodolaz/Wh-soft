@@ -20,11 +20,20 @@ step() { echo; echo "== $*"; }
 expect() { [ "$2" = "$3" ] || { echo "FAILED: $1: expected '$3', got '$2'" >&2; exit 1; }; echo "ok: $1"; }
 status() { curl -sS --cacert root.crt -o body.json -w '%{http_code}' "$@"; }
 sql() { docker compose exec -T postgres psql -U wms_owner -d "$1" -v ON_ERROR_STOP=1 -tAc "$2"; }
-login() {
+field() { grep -o "\"$1\":\"[^\"]*\"" body.json | head -1 | cut -d'"' -f4; }
+login() { # <when> [organization]
   expect "login $1" "$(status -c cookies.txt -H 'Content-Type: application/json' -H 'X-Client: web' \
-    -d "{\"tenantSlug\":\"install-check\",\"email\":\"admin@example.invalid\",\"password\":\"$password\"}" \
+    -d "{\"tenantSlug\":\"${2:-install-check}\",\"email\":\"admin@example.invalid\",\"password\":\"$password\"}" \
     https://localhost/api/v1/auth/login)" 200
-  token=$(grep -o '"accessToken":"[^"]*"' body.json | cut -d'"' -f4)
+  token=$(field accessToken)
+}
+post() { status -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d "$2" "https://localhost/api/v1/$1"; }
+# The command of ONPREM_INSTALL.md; prints its exit code. Here the password comes from stdin, a person types it.
+first_admin() {
+  local code=0
+  echo "$password" | docker compose run --rm -T -e PLATFORM_BOOTSTRAP_EMAIL=admin@example.invalid migrate \
+    node dist/infrastructure/database/scripts/platform-bootstrap.js "$@" > bootstrap.log 2>&1 || code=$?
+  echo "$code"
 }
 warehouses() {
   expect "warehouses $1" "$(status -H "Authorization: Bearer $token" https://localhost/api/v1/warehouses)" 200
@@ -45,17 +54,29 @@ expect 'websocket upgrade' "$(curl -s --http1.1 --cacert root.crt --max-time 5 -
 expect 'panel does not call localhost:3030' "$(docker compose exec -T web sh -c 'grep -rl localhost:3030 .next/static | wc -l' | tr -d ' ')" 0
 expect 'containers do not run as root' "$(docker compose exec -T api id -u)/$(docker compose exec -T web id -u)" 1001/1000
 
+step 'First administrator'
+admins="SELECT count(*) FROM platform_admins"
+expect 'refused without --production' "$(first_admin)/$(grep -c 'add --production' bootstrap.log)/$(sql wms_db "$admins")" 1/1/0
+expect 'created with --production' "$(first_admin --production)/$(sql wms_db "$admins")" 0/1
+expect 'password is not printed' "$(grep -c "$password" bootstrap.log || true)" 0
+expect 'refused the second time' "$(first_admin --production)/$(sql wms_db "$admins")" 2/1
+
+step 'First organization'
+login 'of the platform administrator' inventum-platform
+expect 'create' "$(post platform/organizations '{"name":"Install check","slug":"install-check","operationalProfile":"WMS","industryProfile":"GENERAL","provisioningKey":"install-check"}')" 201
+org=$(field tenantId)
+expect 'activate' "$(post "platform/organizations/$org/activate" '{"timeZone":"Europe/Moscow"}')" 200
+expect 'invite its administrator' "$(post "platform/organizations/$org/invitations" \
+  '{"email":"admin@example.invalid","firstName":"Install","lastName":"Check"}')" 201
+expect 'accept the invitation' "$(status -H 'Content-Type: application/json' \
+  -d "{\"token\":\"$(field token)\",\"password\":\"$password\"}" https://localhost/api/v1/auth/invitations/accept)" 201
+
 step 'Login and data'
-hash=$(docker compose exec -T api node -e "console.log(require('bcryptjs').hashSync('$password', 12))")
-sql wms_db "WITH t AS (INSERT INTO tenants (name, slug) VALUES ('Install check', 'install-check') RETURNING id)
-  INSERT INTO users (tenant_id, email, password_hash, first_name, last_name, role, is_active)
-  SELECT id, 'admin@example.invalid', '$hash', 'Install', 'Check', 'SUPER_ADMIN', true FROM t"
 expect 'wrong password' "$(status -H 'Content-Type: application/json' \
   -d '{"tenantSlug":"install-check","email":"admin@example.invalid","password":"wrong-password"}' https://localhost/api/v1/auth/login)" 401
 login 'over HTTPS'
 expect 'refresh cookie is Secure and HttpOnly' "$(grep -c '^#HttpOnly_localhost.*TRUE' cookies.txt)" 1
-expect 'create a warehouse' "$(status -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
-  -d '{"name":"Install check","code":"INSTALL-1"}' https://localhost/api/v1/warehouses)" 201
+expect 'create a warehouse' "$(post warehouses '{"name":"Install check","code":"INSTALL-1"}')" 201
 warehouses 'after creation'
 
 step 'Copy and restore into a new database'
