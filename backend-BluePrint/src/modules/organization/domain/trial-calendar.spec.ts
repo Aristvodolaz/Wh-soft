@@ -3,6 +3,8 @@ import {
   CivilDateTime,
   civilInZone,
   daysInMonth,
+  extendedTrialEnd,
+  isValidTimeZone,
   trialWindow,
   zonedCivilToInstant,
 } from './trial-calendar';
@@ -55,37 +57,12 @@ describe('addCalendarMonths (three months)', () => {
   });
 });
 
-describe('trialWindow with time zones', () => {
-  it('UTC default: 2027-01-31T10:00Z ends 2027-04-30T10:00Z', () => {
-    const w = trialWindow(new Date('2027-01-31T10:00:00Z'));
-    expect(w.trialEndsAt.toISOString()).toBe('2027-04-30T10:00:00.000Z');
-  });
-
-  it('America/New_York: local 2027-01-31 23:30 (EST, UTC-5) ends 2027-04-30 23:30 EDT = 2027-05-01T03:30Z', () => {
-    const activated = new Date('2027-02-01T04:30:00Z'); // 2027-01-31 23:30 in New York
-    const w = trialWindow(activated, 'America/New_York');
-    expect(w.trialEndsAt.toISOString()).toBe('2027-05-01T03:30:00.000Z');
-  });
-
-  it('same instant gives a different end in UTC than in a zone where the local date differs', () => {
-    const activated = new Date('2027-02-01T04:30:00Z');
-    const utc = trialWindow(activated, 'UTC').trialEndsAt.toISOString();
-    const ny = trialWindow(activated, 'America/New_York').trialEndsAt.toISOString();
-    expect(utc).toBe('2027-05-01T04:30:00.000Z');
-    expect(ny).not.toBe(utc);
-  });
-
-  it('Asia/Kolkata (UTC+5:30, no DST) keeps a fixed offset', () => {
-    const activated = new Date('2026-12-31T20:00:00Z'); // 2027-01-01 01:30 IST
-    const w = trialWindow(activated, 'Asia/Kolkata');
-    // 2027-01-01 01:30 IST + 3 months = 2027-04-01 01:30 IST = 2027-03-31T20:00Z
-    expect(w.trialEndsAt.toISOString()).toBe('2027-03-31T20:00:00.000Z');
-  });
-
-  it('crosses a year boundary in a zone: 2026-12-16 local 09:00 Europe/Berlin ends 2027-03-16 09:00 CET', () => {
-    const activated = new Date('2026-12-16T08:00:00Z'); // 09:00 CET
-    const w = trialWindow(activated, 'Europe/Berlin');
-    expect(w.trialEndsAt.toISOString()).toBe('2027-03-16T08:00:00.000Z');
+describe('trialWindow and time zones', () => {
+  it('lasts exactly 30 days, across a short month, a year boundary and a leap day', () => {
+    const end = (iso: string) => trialWindow(new Date(iso)).trialEndsAt.toISOString();
+    expect(end('2027-01-31T10:00:00Z')).toBe('2027-03-02T10:00:00.000Z');
+    expect(end('2026-12-16T08:00:00Z')).toBe('2027-01-15T08:00:00.000Z');
+    expect(end('2028-02-01T00:00:00Z')).toBe('2028-03-02T00:00:00.000Z');
   });
 
   it('civilInZone reads the local calendar date', () => {
@@ -101,5 +78,39 @@ describe('trialWindow with time zones', () => {
   it('zonedCivilToInstant inverts civilInZone across a DST change (Europe/Berlin, 2027-03-28)', () => {
     const instant = zonedCivilToInstant(civil(2027, 3, 28, 12, 0), 'Europe/Berlin');
     expect(instant.toISOString()).toBe('2027-03-28T10:00:00.000Z');
+  });
+});
+
+describe('isValidTimeZone', () => {
+  it('accepts IANA names and rejects junk', () => {
+    expect(isValidTimeZone('UTC')).toBe(true);
+    expect(isValidTimeZone('Europe/Moscow')).toBe(true);
+    expect(isValidTimeZone('Mars/Olympus')).toBe(false);
+    expect(isValidTimeZone('')).toBe(false);
+    expect(isValidTimeZone('x'.repeat(65))).toBe(false);
+  });
+});
+
+describe('extendedTrialEnd', () => {
+  const now = new Date('2027-01-31T12:00:00Z');
+  it('adds days to the current end when it is in the future', () => {
+    const end = new Date('2027-03-01T00:00:00Z');
+    expect(extendedTrialEnd(now, end, 'DAYS_7').toISOString()).toBe('2027-03-08T00:00:00.000Z');
+    expect(extendedTrialEnd(now, end, 'DAYS_30').toISOString()).toBe('2027-03-31T00:00:00.000Z');
+  });
+  it('restarts from now when the trial already lapsed or has no end', () => {
+    expect(extendedTrialEnd(now, new Date('2026-12-01T00:00:00Z'), 'DAYS_14').toISOString()).toBe('2027-02-14T12:00:00.000Z');
+    expect(extendedTrialEnd(now, null, 'DAYS_7').toISOString()).toBe('2027-02-07T12:00:00.000Z');
+  });
+  it('clamps one month from 31 January to 28 February, and to 29 in a leap year', () => {
+    expect(extendedTrialEnd(now, null, 'MONTH_1').toISOString()).toBe('2027-02-28T12:00:00.000Z');
+    expect(extendedTrialEnd(new Date('2028-01-31T12:00:00Z'), null, 'MONTH_1').toISOString()).toBe('2028-02-29T12:00:00.000Z');
+  });
+  it('adds three calendar months across the year boundary', () => {
+    expect(extendedTrialEnd(new Date('2026-11-30T12:00:00Z'), null, 'MONTH_3').toISOString()).toBe('2027-02-28T12:00:00.000Z');
+  });
+  it('uses the organisation zone for month arithmetic', () => {
+    // 31 Jan 23:00Z is 1 Feb 08:00 in Tokyo; +1 month is 1 Mar 08:00 JST = 28 Feb 23:00Z.
+    expect(extendedTrialEnd(new Date('2027-01-31T23:00:00Z'), null, 'MONTH_1', 'Asia/Tokyo').toISOString()).toBe('2027-02-28T23:00:00.000Z');
   });
 });

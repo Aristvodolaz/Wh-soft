@@ -1,12 +1,13 @@
 import {
   Capability,
   effectiveCapabilities,
-  entitlementsForPlan,
+  entitlementsForModules,
   isCapability,
   isOperationalProfile,
   OperationalProfile,
 } from './capability.model';
-import { canMutate, resolveTrialExpiry, SubscriptionStatus } from './subscription-state';
+import { allowedModules, PlanModule } from './plan';
+import { canMutate, effectiveSubscriptionStatus, SubscriptionStatus } from './subscription-state';
 
 export interface OrganizationProfileSnapshot {
   subscriptionPlan: string;
@@ -15,10 +16,12 @@ export interface OrganizationProfileSnapshot {
   subscriptionStatus: string;
   trialEndsAt: Date | null;
   enabledCapabilities: readonly unknown[];
+  planModules?: readonly string[] | null;
 }
 
 export interface CapabilityView {
-  operationalProfile: OperationalProfile;
+  /** null when the stored profile is unknown; such an organisation gets no capabilities. */
+  operationalProfile: OperationalProfile | null;
   industryProfile: string;
   subscriptionPlan: string;
   /** Effective status after time-driven trial expiry. */
@@ -26,6 +29,8 @@ export interface CapabilityView {
   trialEndsAt: string | null;
   readOnly: boolean;
   capabilities: Capability[];
+  /** Optimisation modules this organisation may use now. */
+  modules: readonly PlanModule[];
 }
 
 /** Pure composition. Unknown stored values are dropped, not trusted. */
@@ -33,12 +38,17 @@ export function buildCapabilityView(
   profile: OrganizationProfileSnapshot,
   now: Date,
 ): CapabilityView {
+  // Unknown profile fails closed: no preset, no enabled extras.
   const operationalProfile = isOperationalProfile(profile.operationalProfile)
     ? profile.operationalProfile
-    : OperationalProfile.WMS;
-  const stored = profile.subscriptionStatus as SubscriptionStatus;
-  const status = resolveTrialExpiry(stored, profile.trialEndsAt, now);
+    : null;
+  // isActive: an inactive tenant never gets here (JwtStrategy rejects it with 401).
+  const status = effectiveSubscriptionStatus(
+    { subscriptionStatus: profile.subscriptionStatus, trialEndsAt: profile.trialEndsAt, isActive: true, activatedAt: null },
+    now,
+  );
   const enabled = profile.enabledCapabilities.filter(isCapability);
+  const modules = allowedModules(profile.planModules, status);
   return {
     operationalProfile,
     industryProfile: profile.industryProfile,
@@ -46,11 +56,14 @@ export function buildCapabilityView(
     subscriptionStatus: status,
     trialEndsAt: profile.trialEndsAt ? profile.trialEndsAt.toISOString() : null,
     readOnly: !canMutate(status),
-    capabilities: effectiveCapabilities({
-      operationalProfile,
-      enabledCapabilities: enabled,
-      entitlements: entitlementsForPlan(profile.subscriptionPlan),
-      subscriptionStatus: status,
-    }),
+    capabilities: operationalProfile
+      ? effectiveCapabilities({
+          operationalProfile,
+          enabledCapabilities: enabled,
+          entitlements: entitlementsForModules(modules),
+          subscriptionStatus: status,
+        })
+      : [],
+    modules,
   };
 }

@@ -61,20 +61,24 @@ describe('OrganizationService', () => {
     await expect(service.assertCapability('t1', Capability.INVENTORY_VIEW)).resolves.toBeUndefined();
   });
 
-  it('provisions default storage only for MICRO', async () => {
-    const micro = build(row({ operationalProfile: 'MICRO' }));
-    await expect(micro.service.provisionDefaultStorage('t1')).resolves.toEqual({
-      warehouseId: 'w',
-      zoneId: 'z',
-      cellId: 'c',
-    });
-    expect(micro.ensure).toHaveBeenCalledWith('t1');
-
-    for (const p of ['BUSINESS', 'WMS']) {
-      const other = build(row({ operationalProfile: p }));
-      await expect(other.service.provisionDefaultStorage('t1')).resolves.toBeNull();
-      expect(other.ensure).not.toHaveBeenCalled();
+  // R-03/V1: was "only for MICRO". Product decision: BUSINESS and WMS may use the simplified MICRO
+  // operations when they have the capability, so provisioning no longer looks at the profile name.
+  it('provisions default storage for any profile (capability is checked by the caller)', async () => {
+    for (const p of ['MICRO', 'BUSINESS', 'WMS']) {
+      const org = build(row({ operationalProfile: p }));
+      await expect(org.service.provisionDefaultStorage('t1')).resolves.toEqual({
+        warehouseId: 'w',
+        zoneId: 'z',
+        cellId: 'c',
+      });
+      expect(org.ensure).toHaveBeenCalledWith('t1');
     }
+  });
+
+  it('does not provision storage for an unknown organisation', async () => {
+    const { service, ensure } = build(null);
+    await expect(service.provisionDefaultStorage('missing')).rejects.toBeInstanceOf(NotFoundException);
+    expect(ensure).not.toHaveBeenCalled();
   });
 });
 
@@ -86,7 +90,8 @@ describe('buildCapabilityView (pure)', () => {
     expect(view.readOnly).toBe(false);
   });
 
-  it('derives READ_ONLY from an expired trial without a persisted change', () => {
+  // Product decision: an expired trial is EXPIRED (was READ_ONLY). Access is the same: read and export only.
+  it('derives EXPIRED from an expired trial without a persisted change', () => {
     const view = buildCapabilityView(
       row({
         subscriptionStatus: 'TRIAL',
@@ -95,26 +100,43 @@ describe('buildCapabilityView (pure)', () => {
       }),
       NOW,
     );
-    expect(view.subscriptionStatus).toBe(SubscriptionStatus.READ_ONLY);
+    expect(view.subscriptionStatus).toBe(SubscriptionStatus.EXPIRED);
     expect(view.readOnly).toBe(true);
     // Output follows the Capability enum order.
     expect(view.capabilities).toEqual([Capability.INVENTORY_VIEW, Capability.DATA_EXPORT]);
   });
 
-  it('drops unknown stored capability values and an unknown profile falls back to WMS', () => {
+  it('drops unknown stored capability values', () => {
     const view = buildCapabilityView(
       row({
-        operationalProfile: 'LEGACY',
+        operationalProfile: 'MICRO',
         enabledCapabilities: ['NOT_A_CAPABILITY', Capability.WAREHOUSE_LAYOUT] as string[],
       }),
       NOW,
     );
-    expect(view.operationalProfile).toBe(OperationalProfile.WMS);
+    expect(view.operationalProfile).toBe(OperationalProfile.MICRO);
     expect(view.capabilities).toContain(Capability.WAREHOUSE_LAYOUT);
+    expect(view.capabilities).not.toContain('NOT_A_CAPABILITY');
+  });
+
+  // R-03/V2: was "unknown profile falls back to WMS" (fail-open, every capability). Now fails closed.
+  it('an unknown profile gets no capabilities, even with enabled extras', () => {
+    const view = buildCapabilityView(
+      row({ operationalProfile: 'LEGACY', enabledCapabilities: [Capability.WAREHOUSE_LAYOUT] }),
+      NOW,
+    );
+    expect(view.operationalProfile).toBeNull();
+    expect(view.capabilities).toEqual([]);
+  });
+
+  it('an unknown stored subscription status fails closed (SUSPENDED, no capabilities beyond read/export)', () => {
+    const view = buildCapabilityView(row({ subscriptionStatus: 'GARBAGE', operationalProfile: 'WMS' }), NOW);
+    expect(view.subscriptionStatus).toBe(SubscriptionStatus.SUSPENDED);
+    expect(view.readOnly).toBe(true);
   });
 
   describe('onboardMicro', () => {
-    it('sets MICRO, starts a three-calendar-month trial and provisions storage', async () => {
+    it('sets MICRO, starts a 30-day trial and provisions storage', async () => {
       const profile = row({ operationalProfile: 'WMS' }) as Row & Record<string, unknown>;
       const repo = { findOne: jest.fn().mockResolvedValue(profile), save: jest.fn().mockResolvedValue(profile) };
       const ensure = jest.fn().mockResolvedValue({ warehouseId: 'w', zoneId: 'z', cellId: 'c' });
@@ -123,7 +145,7 @@ describe('buildCapabilityView (pure)', () => {
       } as unknown as DefaultStorageService);
       await service.onboardMicro('t1');
       expect(profile).toMatchObject({ operationalProfile: 'MICRO', subscriptionStatus: 'TRIAL' });
-      expect((profile.trialEndsAt as Date).toISOString()).toBe('2027-03-16T10:00:00.000Z');
+      expect((profile.trialEndsAt as Date).toISOString()).toBe('2027-01-15T10:00:00.000Z');
       expect(ensure).toHaveBeenCalledWith('t1');
     });
 

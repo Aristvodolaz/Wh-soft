@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { InventoryModule } from '../inventory/inventory.module';
 import { MicroStockService } from './application/micro-stock.service';
+import { MicroZonesService } from './application/micro-zones.service';
+import { MicroAnalysisService } from './application/micro-analysis.service';
 import { MicroController } from './interface/micro.controller';
 import { DefaultStorageService, DEFAULT_STORAGE_STORE } from './application/default-storage.service';
 import { ORGANIZATION_CLOCK, OrganizationService } from './application/organization.service';
@@ -9,6 +11,7 @@ import { OrganizationProfile } from './domain/organization-profile.entity';
 import { TypeOrmDefaultStorageStore } from './infrastructure/typeorm-default-storage.store';
 import { OrganizationController } from './interface/organization.controller';
 import { ProvisioningService } from './application/provisioning.service';
+import { SubscriptionAdminService } from './application/subscription-admin.service';
 import { PlatformAdminsService } from './application/platform-admins.service';
 import { InvitationController, PlatformController } from './interface/platform.controller';
 import { PlatformAdminGuard } from './interface/platform-admin.guard';
@@ -19,7 +22,10 @@ import { PlatformAdminGuard } from './interface/platform-admin.guard';
   providers: [
     OrganizationService,
     MicroStockService,
+    MicroZonesService,
+    MicroAnalysisService,
     ProvisioningService,
+    SubscriptionAdminService,
     PlatformAdminsService,
     PlatformAdminGuard,
     DefaultStorageService,

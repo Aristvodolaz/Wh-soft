@@ -10,7 +10,7 @@ import { DataSource, EntityManager } from 'typeorm';
 import { randomUUID } from 'crypto';
 import * as bcrypt from 'bcryptjs';
 import { OperationalProfile } from '../domain/capability.model';
-import { trialWindow } from '../domain/trial-calendar';
+import { isValidTimeZone, trialWindow } from '../domain/trial-calendar';
 import {
   hashInvitationToken,
   invitationIsOpen,
@@ -27,6 +27,7 @@ import {
 import { ORGANIZATION_CLOCK, Clock } from './organization.service';
 import { DefaultStorageService } from './default-storage.service';
 import { writePlatformAudit } from './platform-audit';
+import { withEffectiveStatus } from './subscription-admin.service';
 
 export interface IssuedInvitation {
   invitationId: string;
@@ -107,6 +108,7 @@ export class ProvisioningService {
     tenantId: string,
     timeZone = 'UTC',
   ): Promise<{ activated: boolean; trialEndsAt: Date | null; operationalProfile: OperationalProfile }> {
+    if (!isValidTimeZone(timeZone)) throw new BadRequestException('timeZone must be a valid IANA time zone');
     try {
       return await this.dataSource.transaction(async (m) => {
         const row = await this.lockTenant(m, tenantId);
@@ -118,15 +120,16 @@ export class ProvisioningService {
         if (!row.is_active) throw new ConflictException('organisation is suspended');
 
         const at = this.now();
-        const window = trialWindow(at, timeZone);
+        const window = trialWindow(at);
         await m.query(
           `UPDATE tenants
               SET activated_at = $2,
                   trial_started_at = $3,
                   trial_ends_at = $4,
-                  subscription_status = 'TRIAL'
+                  subscription_status = 'TRIAL',
+                  time_zone = $5
             WHERE id = $1`,
-          [tenantId, at, window.trialStartedAt, window.trialEndsAt],
+          [tenantId, at, window.trialStartedAt, window.trialEndsAt, timeZone],
         );
         await this.audit(m, actorId, tenantId, 'ORGANIZATION_ACTIVATED', { activatedAt: null }, {
           activatedAt: at.toISOString(),
@@ -187,6 +190,9 @@ export class ProvisioningService {
               t.is_active AS "isActive",
               t.activated_at AS "activatedAt",
               t.trial_ends_at AS "trialEndsAt",
+              t.time_zone AS "timeZone",
+              CASE WHEN t.plan_assigned_at IS NOT NULL THEN t.plan END AS "plan",
+              t.plan_modules AS "planModules",
               (SELECT count(*)::int FROM users u WHERE u.tenant_id = t.id AND u.is_active) AS "userCount"
          FROM tenants t
         WHERE ${where}
@@ -194,7 +200,8 @@ export class ProvisioningService {
         LIMIT $3 OFFSET $4`,
       [...params, q.pageSize, (q.page - 1) * q.pageSize],
     );
-    return { items, total, page: q.page, pageSize: q.pageSize };
+    const now = this.now();
+    return { items: items.map((r: any) => withEffectiveStatus(r, now)), total, page: q.page, pageSize: q.pageSize };
   }
 
   /**

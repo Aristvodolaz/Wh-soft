@@ -17,12 +17,31 @@ function build(over: { assertCapability?: jest.Mock; provision?: jest.Mock; role
 }
 
 describe('MicroStockService guards (no database)', () => {
-  it('refuses a non-MICRO organisation before any write', async () => {
-    const { service, dataSource } = build({ provision: jest.fn().mockResolvedValue(null) });
-    await expect(service.receive('t', 'u', { idempotencyKey: KEY, productId: PRODUCT, quantity: 1 })).rejects.toMatchObject({
-      status: 422,
+  // R-03/V1: access follows the capability, not the profile name. A profile without RECEIVING is
+  // refused by assertCapability (403) before default storage is provisioned or anything is written.
+  it('refuses an organisation without the capability before any write or provisioning', async () => {
+    const provision = jest.fn();
+    const { service, dataSource } = build({
+      assertCapability: jest.fn().mockRejectedValue(new ForbiddenException('Capability RECEIVING is not available')),
+      provision,
     });
+    await expect(service.receive('t', 'u', { idempotencyKey: KEY, productId: PRODUCT, quantity: 1 })).rejects.toMatchObject({
+      status: 403,
+    });
+    expect(provision).not.toHaveBeenCalled();
     expect(dataSource.transaction).not.toHaveBeenCalled();
+  });
+
+  it('a non-MICRO profile with the capability gets default storage (no profile-name check)', async () => {
+    const provision = jest.fn().mockResolvedValue({ warehouseId: 'w', zoneId: 'z', cellId: 'c' });
+    const assertCapability = jest.fn().mockResolvedValue(undefined);
+    const { service, dataSource } = build({ assertCapability, provision });
+    dataSource.transaction.mockRejectedValue(new Error('stop after guard'));
+    await expect(
+      service.receive('t', 'u', { idempotencyKey: KEY, productId: PRODUCT, quantity: 1 }),
+    ).rejects.toThrow('stop after guard');
+    expect(assertCapability).toHaveBeenCalledWith('t', 'RECEIVING');
+    expect(provision).toHaveBeenCalledWith('t');
   });
 
   it('refuses writes when the capability is gone (read-only subscription)', async () => {

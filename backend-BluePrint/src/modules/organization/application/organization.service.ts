@@ -38,23 +38,25 @@ export class OrganizationService {
     }
   }
 
-  /** Default storage is provisioned only for MICRO. Other profiles return null and change nothing. */
-  async provisionDefaultStorage(tenantId: string): Promise<DefaultStorage | null> {
-    const profile = await this.load(tenantId);
-    if (profile.operationalProfile !== OperationalProfile.MICRO) return null;
+  /**
+   * Default storage for the simplified MICRO operations. Access is decided by capability before
+   * this is called, not by the profile name, so any profile with the capability gets storage.
+   */
+  async provisionDefaultStorage(tenantId: string): Promise<DefaultStorage> {
+    await this.load(tenantId);
     return this.defaultStorage.ensureForTenant(tenantId);
   }
 
   /**
    * Internal onboarding for a new MICRO organisation (no HTTP route; the creation flow calls it).
-   * Sets the profile, starts the three-calendar-month trial once, and provisions default storage.
+   * Sets the profile, starts the 30-day trial once, and provisions default storage.
    * Safe to repeat: an existing trial is never restarted.
    */
-  async onboardMicro(tenantId: string, timeZone = 'UTC'): Promise<DefaultStorage> {
+  async onboardMicro(tenantId: string): Promise<DefaultStorage> {
     const profile = await this.load(tenantId);
     profile.operationalProfile = OperationalProfile.MICRO;
     if (!profile.trialStartedAt) {
-      const window = trialWindow(this.now(), timeZone);
+      const window = trialWindow(this.now());
       profile.subscriptionStatus = SubscriptionStatus.TRIAL;
       profile.trialStartedAt = window.trialStartedAt;
       profile.trialEndsAt = window.trialEndsAt;

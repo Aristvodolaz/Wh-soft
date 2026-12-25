@@ -38,4 +38,8 @@ export class OrganizationProfile {
 
   @Column({ name: 'enabled_capabilities', type: 'jsonb', default: '[]' })
   enabledCapabilities: string[];
+
+  /** null = every module. Set when a platform administrator assigns the plan. */
+  @Column({ name: 'plan_modules', type: 'jsonb', nullable: true, default: null })
+  planModules: string[] | null;
 }

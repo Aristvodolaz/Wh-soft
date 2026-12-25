@@ -1,0 +1,179 @@
+import { randomUUID } from 'crypto';
+import { INestApplication } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { APP_GUARD } from '@nestjs/core';
+import { Test } from '@nestjs/testing';
+import * as request from 'supertest';
+import { DataSource } from 'typeorm';
+import jwtConfig from '../../config/jwt.config';
+import { runAsSystem, runRequest } from '../../shared/database/tenant-context';
+import { JwtAuthGuard } from '../../shared/guards/jwt-auth.guard';
+import { SubscriptionGuard } from '../../shared/subscription/subscription.guard';
+import { IntegrationKeysService } from './integration-keys.service';
+
+/**
+ * Contract of the exchange API over real HTTP and PostgreSQL. External systems depend on these names,
+ * codes and types: a change here is a breaking change. Gate: RUN_ORG_PG=1 and a migrated *_test database.
+ */
+(process.env.RUN_ORG_PG === '1' ? describe : describe.skip)('integration API contract (PostgreSQL)', () => {
+  const saved = { ...process.env };
+  const [a, b] = [randomUUID(), randomUUID()];
+  const users = { [a]: randomUUID(), [b]: randomUUID() };
+  let app: INestApplication;
+  let db: DataSource;
+  let keys: IntegrationKeysService;
+  let writeA: string;
+  let readA: string;
+  let writeB: string;
+
+  const sql = (text: string, params: unknown[] = []) => runAsSystem(async () => db.query(text, params));
+  const http = () => request(app.getHttpServer());
+  const get = (path: string, key = readA) => http().get(`/api/v1/integration/${path}`).set('X-API-Key', key);
+  const post = (body: object, key = writeA) => http().post('/api/v1/integration/orders').set('X-API-Key', key).send(body);
+  const put = (items: object[], key = writeA) => http().put('/api/v1/integration/products').set('X-API-Key', key).send({ items });
+
+  beforeAll(async () => {
+    if (!process.env.ORDERS_PG_DATABASE?.endsWith('_test')) throw new Error('ORDERS_PG_DATABASE must end with _test');
+    Object.assign(process.env, {
+      ENV_FILE: '.env.none', APP_ENV: 'test', DB_SSL: 'false',
+      DB_HOST: process.env.ORDERS_PG_HOST, DB_PORT: process.env.ORDERS_PG_PORT, DB_NAME: process.env.ORDERS_PG_DATABASE,
+      DB_USER: process.env.ORDERS_PG_USER, DB_PASSWORD: process.env.ORDERS_PG_PASSWORD,
+      JWT_SECRET: 'integration-test-secret-000000000001', JWT_REFRESH_SECRET: 'integration-test-secret-000000000002',
+    });
+    const { DatabaseModule } = await import('../../infrastructure/database/database.module');
+    const { AuthModule } = await import('../auth/auth.module');
+    const { EventBusService } = await import('../../infrastructure/event-bus/event-bus.service');
+    const { IntegrationModule } = await import('./integration.module');
+    const { configureApp } = await import('../../bootstrap');
+    const moduleRef = await Test.createTestingModule({
+      imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [jwtConfig] }), DatabaseModule, AuthModule, IntegrationModule],
+      providers: [
+        { provide: APP_GUARD, useClass: JwtAuthGuard },
+        { provide: APP_GUARD, useClass: SubscriptionGuard },
+      ],
+    })
+      .overrideProvider(EventBusService)
+      .useValue({ publish: async () => undefined })
+      .compile();
+    app = moduleRef.createNestApplication({ logger: ['error'] });
+    app.use((_req: unknown, _res: unknown, next: () => void) => runRequest(next)); // as in AppModule
+    configureApp(app);
+    await app.init();
+    db = app.get(DataSource);
+    keys = app.get(IntegrationKeysService);
+    for (const t of [a, b]) {
+      await sql(`INSERT INTO tenants (id, name, slug, subscription_status) VALUES ($1::uuid, 'T', $1::text, 'ACTIVE')`, [t]);
+      await sql(`INSERT INTO users (id, tenant_id, email, first_name, last_name, role) VALUES ($1, $2, 'a@a.ru', 'A', 'A', 'SUPER_ADMIN')`, [users[t], t]);
+      await sql(`INSERT INTO warehouses (tenant_id, name, code) VALUES ($1, 'Main', 'MAIN')`, [t]);
+    }
+    const make = (t: string, write: boolean) => runAsSystem(async () => (await keys.create(t, users[t], 'ERP', write)).key as string);
+    [writeA, readA, writeB] = [await make(a, true), await make(a, false), await make(b, true)];
+  }, 90_000);
+
+  afterAll(async () => {
+    if (db) for (const t of [a, b]) {
+      for (const table of ['order_items', 'orders', 'inventory_items', 'products', 'integration_keys']) {
+        await sql(`DELETE FROM ${table} WHERE tenant_id = $1`, [t]);
+      }
+      await sql(`DELETE FROM tenants WHERE id = $1`, [t]);
+    }
+    await app?.close();
+    process.env = saved;
+  });
+
+  it('stores only a hash, refuses unknown keys and does not let a read key write', async () => {
+    const stored = JSON.stringify(await sql(`SELECT * FROM integration_keys WHERE tenant_id = $1`, [a]));
+    expect(stored).not.toContain(writeA);
+    expect((await get('stock', 'inv_' + 'x'.repeat(43))).body).toMatchObject({ success: false, code: 'API_KEY_INVALID' });
+    expect((await http().get('/api/v1/integration/stock')).status).toBe(401);
+    const refused = await put([{ sku: 'X', name: 'X' }], readA);
+    expect([refused.status, refused.body.code]).toEqual([403, 'API_KEY_READ_ONLY']);
+    // A key is not a user session: the key itself cannot create keys.
+    expect((await http().get('/api/v1/integration-keys').set('X-API-Key', writeA)).status).toBe(401);
+  });
+
+  it('PUT products creates, then updates; fields that are not sent stay', async () => {
+    const first = await put([
+      { sku: 'a-1', name: 'Болт', barcode: '4600000000011', unit: 'BOX', weight: 0.5 },
+      { sku: 'A-2', name: 'Гайка' },
+    ]);
+    expect([first.status, first.body.data]).toEqual([200, { created: 2, updated: 0 }]);
+    expect((await put([{ sku: 'A-1', name: 'Болт М8' }])).body.data).toEqual({ created: 0, updated: 1 });
+    const [row] = await sql(`SELECT name, barcode, unit, weight::float8 FROM products WHERE tenant_id = $1 AND sku = 'A-1'`, [a]);
+    expect(row).toEqual({ name: 'Болт М8', barcode: '4600000000011', unit: 'BOX', weight: 0.5 });
+    expect((await put([{ sku: 'A-3', name: 'x', barcode: '4600000000011' }])).status).toBe(409);
+    expect((await put([{ sku: 'A-4', name: 'x' }, { sku: 'a-4', name: 'y' }])).status).toBe(422);
+    expect((await put([{ sku: 'A-5', name: 'x', price: 5 }])).status).toBe(400);
+  });
+
+  const order = (over: object = {}) => ({
+    number: 'ERP-100', warehouse: 'MAIN', type: 'OUTBOUND', customerName: 'ООО Клиент',
+    items: [{ sku: 'A-1', quantity: 3 }, { sku: 'A-2', quantity: 1 }], ...over,
+  });
+
+  it('POST orders: 201 once, 200 for the same request (also at the same moment), 409 for other contents', async () => {
+    const answers = await Promise.all(Array.from({ length: 5 }, () => post(order())));
+    expect(answers.map((r) => r.status).sort()).toEqual([200, 200, 200, 200, 201]);
+    expect((await sql(`SELECT count(*)::int n FROM orders WHERE tenant_id = $1`, [a]))[0].n).toBe(1);
+    expect(answers[0].body.data.order).toEqual({
+      number: 'ERP-100', warehouse: 'MAIN', type: 'OUTBOUND', status: 'DRAFT', shippedAt: null, updatedAt: expect.any(String),
+      items: [{ sku: 'A-1', requested: 3, picked: 0 }, { sku: 'A-2', requested: 1, picked: 0 }],
+    });
+    expect((await post(order({ items: [{ sku: 'A-1', quantity: 4 }] }))).status).toBe(409);
+    const unknown = await post(order({ number: 'ERP-101', items: [{ sku: 'NOPE', quantity: 1 }] }));
+    expect([unknown.status, unknown.body.message]).toEqual([422, 'Unknown or inactive SKU: NOPE']);
+    expect((await post(order({ number: 'ERP-102', items: [{ sku: 'A-1', quantity: 0 }] }))).status).toBe(400);
+  });
+
+  it('GET stock pages by SKU and counts reserves', async () => {
+    const [{ id: w }] = await sql(`SELECT id FROM warehouses WHERE tenant_id = $1`, [a]);
+    await sql(
+      `INSERT INTO inventory_items (tenant_id, warehouse_id, product_id, quantity, reserved_quantity)
+       SELECT $1, $2, id, 10, CASE sku WHEN 'A-1' THEN 4 ELSE 0 END FROM products WHERE tenant_id = $1 AND sku IN ('A-1','A-2')`,
+      [a, w],
+    );
+    const page = (await get('stock?warehouse=main&limit=1')).body.data;
+    expect(page).toEqual({ items: [{ sku: 'A-1', warehouse: 'MAIN', quantity: 10, reserved: 4, available: 6 }], next: 'A-1' });
+    expect((await get('stock?limit=10&after=A-1')).body.data).toMatchObject({ items: [{ sku: 'A-2', available: 10 }], next: null });
+    expect((await get('stock?warehouse=NONE')).status).toBe(404);
+  });
+
+  it('GET orders is a feed: a changed order comes again after the cursor', async () => {
+    await post(order({ number: 'ERP-200', items: [{ sku: 'A-2', quantity: 2 }] }));
+    expect((await get('orders')).body.data.items).toEqual([]); // the last seconds are held back
+    const age = async (n: string, seconds: number, status = 'DRAFT') => {
+      await sql(`ALTER TABLE orders DISABLE TRIGGER trg_orders_updated_at`);
+      await sql(`UPDATE orders SET status = $3, updated_at = now() - make_interval(secs => $2) WHERE tenant_id = $4 AND order_number = $1`, [n, seconds, status, a]);
+      await sql(`ALTER TABLE orders ENABLE TRIGGER trg_orders_updated_at`);
+    };
+    await age('ERP-100', 60);
+    await age('ERP-200', 50);
+    const first = (await get('orders?limit=1')).body.data;
+    expect([first.items[0].number, first.hasMore]).toEqual(['ERP-100', true]);
+    const second = (await get(`orders?cursor=${first.nextCursor}`)).body.data;
+    expect(second.items.map((o: { number: string }) => o.number)).toEqual(['ERP-200']);
+    await age('ERP-100', 10, 'CONFIRMED');
+    const third = (await get(`orders?cursor=${second.nextCursor}`)).body.data;
+    expect(third.items).toMatchObject([{ number: 'ERP-100', status: 'CONFIRMED' }]);
+    expect((await get(`orders?cursor=${third.nextCursor}`)).body.data).toEqual({ items: [], nextCursor: third.nextCursor, hasMore: false });
+    expect((await get('orders?cursor=broken')).status).toBe(422);
+  });
+
+  it('organisations do not see or change each other', async () => {
+    expect((await get('orders/ERP-100', writeB)).status).toBe(404);
+    expect((await get('orders/erp-100')).body.data.number).toBe('ERP-100');
+    expect((await get('stock', writeB)).body.data).toEqual({ items: [], next: null });
+    expect((await put([{ sku: 'A-1', name: 'Чужой' }], writeB)).body.data).toEqual({ created: 1, updated: 0 });
+    expect((await sql(`SELECT name FROM products WHERE tenant_id = $1 AND sku = 'A-1'`, [a]))[0].name).toBe('Болт М8');
+  });
+
+  it('an expired trial reads and does not write; a revoked key stops at once', async () => {
+    await sql(`UPDATE tenants SET subscription_status = 'TRIAL', trial_started_at = now() - interval '31 days', trial_ends_at = now() - interval '1 day', activated_at = now() - interval '31 days' WHERE id = $1`, [a]);
+    expect((await get('stock')).status).toBe(200);
+    const refused = await post(order({ number: 'ERP-300' }));
+    expect([refused.status, refused.body.code]).toEqual([403, 'SUBSCRIPTION_READ_ONLY']);
+    const [{ id }] = await sql(`SELECT id FROM integration_keys WHERE tenant_id = $1 AND NOT can_write`, [a]);
+    await runAsSystem(() => keys.revoke(a, id));
+    expect((await get('stock')).status).toBe(401);
+  });
+});

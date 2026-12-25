@@ -5,10 +5,16 @@ import { CurrentUser, JwtPayload } from '../../../shared/decorators/current-user
 import { Public } from '../../../shared/decorators/public.decorator';
 import { PlatformAdminsService } from '../application/platform-admins.service';
 import { ProvisioningService } from '../application/provisioning.service';
+import { SubscriptionAdminService } from '../application/subscription-admin.service';
+import { SubscriptionStatus } from '../domain/subscription-state';
 import { ALL_PLATFORM_PERMISSIONS, hasPlatformPermission, PlatformPermission } from '../domain/platform-permissions';
 import {
   AcceptInvitationDto,
   ActivateOrganizationDto,
+  AssignPlanDto,
+  ChangeSubscriptionDto,
+  ExtendTrialDto,
+  ResumeSubscriptionDto,
   CreateOrganizationDto,
   GrantPlatformRoleDto,
   InviteAdministratorDto,
@@ -24,6 +30,7 @@ export class PlatformController {
   constructor(
     private readonly provisioning: ProvisioningService,
     private readonly platformAdmins: PlatformAdminsService,
+    private readonly subscriptions: SubscriptionAdminService,
   ) {}
 
   /** The caller's platform role and its permissions. Any active platform grant may read it. */
@@ -39,6 +46,65 @@ export class PlatformController {
   @RequirePlatformPermission(PlatformPermission.ORGANIZATIONS_VIEW)
   listOrganizations(@Query() query: ListOrganizationsQueryDto) {
     return this.provisioning.listOrganizations(query);
+  }
+
+  @Get('organizations/:id')
+  @RequirePlatformPermission(PlatformPermission.ORGANIZATIONS_VIEW)
+  organization(@Param('id', ParseUUIDPipe) id: string) {
+    return this.subscriptions.card(id);
+  }
+
+  /** Subscription and trial actions of this organisation, newest first. */
+  @Get('organizations/:id/history')
+  @RequirePlatformPermission(PlatformPermission.SUBSCRIPTIONS_VIEW)
+  history(@Param('id', ParseUUIDPipe) id: string) {
+    return this.subscriptions.history(id);
+  }
+
+  @Post('organizations/:id/subscription/status')
+  @HttpCode(HttpStatus.OK)
+  @RequirePlatformPermission(PlatformPermission.SUBSCRIPTIONS_MANAGE)
+  changeSubscription(
+    @CurrentUser() actor: JwtPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ChangeSubscriptionDto,
+  ) {
+    return this.subscriptions.changeStatus(actor.sub, id, dto.status as SubscriptionStatus, dto.reason, dto.idempotencyKey);
+  }
+
+  @Post('organizations/:id/subscription/plan')
+  @HttpCode(HttpStatus.OK)
+  @RequirePlatformPermission(PlatformPermission.SUBSCRIPTIONS_MANAGE)
+  assignPlan(@CurrentUser() actor: JwtPayload, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AssignPlanDto) {
+    return this.subscriptions.assignPlan(actor.sub, id, {
+      plan: dto.plan,
+      modules: dto.modules,
+      reason: dto.reason,
+      key: dto.idempotencyKey,
+    });
+  }
+
+  @Post('organizations/:id/subscription/resume')
+  @HttpCode(HttpStatus.OK)
+  @RequirePlatformPermission(PlatformPermission.SUBSCRIPTIONS_MANAGE)
+  resumeSubscription(
+    @CurrentUser() actor: JwtPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ResumeSubscriptionDto,
+  ) {
+    return this.subscriptions.resume(actor.sub, id, dto.reason, dto.idempotencyKey);
+  }
+
+  @Post('organizations/:id/trial/extend')
+  @HttpCode(HttpStatus.OK)
+  @RequirePlatformPermission(PlatformPermission.TRIALS_MANAGE)
+  extendTrial(@CurrentUser() actor: JwtPayload, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ExtendTrialDto) {
+    return this.subscriptions.extendTrial(actor.sub, id, {
+      preset: dto.preset,
+      until: dto.until,
+      reason: dto.reason,
+      key: dto.idempotencyKey,
+    });
   }
 
   @Post('organizations')

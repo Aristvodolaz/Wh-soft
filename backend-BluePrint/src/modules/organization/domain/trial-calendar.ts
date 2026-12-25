@@ -1,9 +1,9 @@
 /**
- * Calendar arithmetic for the three-month trial.
+ * Trial length and calendar arithmetic for its extensions.
  *
- * Rule: the trial ends at the same civil wall-clock time three calendar months after activation,
- * in the organisation's IANA time zone (UTC when none is given). If the target month is shorter,
- * the day clamps to the last day of that month (Jan 31 -> Apr 30; Nov 30 -> Feb 28/29).
+ * Rule: the trial lasts 30 whole days (business plan: "бесплатный 30-дневный пилот").
+ * Month presets of an extension use the civil wall-clock time in the organisation's IANA time zone.
+ * If the target month is shorter, the day clamps to its last day (Jan 31 -> Apr 30).
  * Known limit: a wall-clock time that falls in a DST gap resolves to the shifted instant.
  */
 
@@ -18,7 +18,7 @@ export interface CivilDateTime {
   millisecond: number;
 }
 
-export const TRIAL_MONTHS = 3;
+export const TRIAL_DAYS = 30;
 
 /** month is 1-12. Date.UTC(y, m, 0) is the last day of 1-based month m, leap years included. */
 export function daysInMonth(year: number, month: number): number {
@@ -79,11 +79,41 @@ export interface TrialWindow {
   trialEndsAt: Date;
 }
 
-export function trialWindow(activatedAt: Date, timeZone = 'UTC'): TrialWindow {
-  const start = civilInZone(activatedAt, timeZone);
-  const end = addCalendarMonths(start, TRIAL_MONTHS);
+export function trialWindow(activatedAt: Date): TrialWindow {
   return {
     trialStartedAt: activatedAt,
-    trialEndsAt: zonedCivilToInstant(end, timeZone),
+    trialEndsAt: new Date(activatedAt.getTime() + TRIAL_DAYS * 86_400_000),
   };
+}
+
+/** True when the runtime knows the IANA zone. Intl throws RangeError for unknown names. */
+export function isValidTimeZone(timeZone: string): boolean {
+  if (typeof timeZone !== 'string' || timeZone.length === 0 || timeZone.length > 64) return false;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export const TRIAL_EXTENSION_PRESETS = ['DAYS_7', 'DAYS_14', 'DAYS_30', 'MONTH_1', 'MONTH_3'] as const;
+export type TrialExtensionPreset = (typeof TRIAL_EXTENSION_PRESETS)[number];
+
+/**
+ * New trial end for a preset extension. The base is the later of "now" and the current end, so an
+ * extension never shortens the trial and an already lapsed trial restarts from now. Month presets use
+ * calendar arithmetic in the organisation zone; day presets add whole 24h periods.
+ */
+export function extendedTrialEnd(
+  now: Date,
+  currentEnd: Date | null,
+  preset: TrialExtensionPreset,
+  timeZone = 'UTC',
+): Date {
+  const base = currentEnd && currentEnd.getTime() > now.getTime() ? currentEnd : now;
+  const days = { DAYS_7: 7, DAYS_14: 14, DAYS_30: 30 } as const;
+  if (preset in days) return new Date(base.getTime() + days[preset as keyof typeof days] * 86_400_000);
+  const months = preset === 'MONTH_1' ? 1 : 3;
+  return zonedCivilToInstant(addCalendarMonths(civilInZone(base, timeZone), months), timeZone);
 }

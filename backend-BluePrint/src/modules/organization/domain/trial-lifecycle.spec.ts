@@ -1,27 +1,9 @@
-import { Capability, entitlementsForPlan, effectiveCapabilities, OperationalProfile } from './capability.model';
+import { Capability, entitlementsForModules, effectiveCapabilities, OperationalProfile } from './capability.model';
 import { buildCapabilityView } from './capability-view';
 import { SubscriptionStatus } from './subscription-state';
-import { trialWindow } from './trial-calendar';
+import { PlanModule } from './plan';
 
 // Controlled clock: every test passes explicit instants, nothing reads the real time.
-
-describe('trialWindow: calendar edge cases', () => {
-  it('leap day: start 2028-02-29 ends 2028-05-29 (UTC)', () => {
-    const w = trialWindow(new Date('2028-02-29T12:00:00Z'));
-    expect(w.trialEndsAt.toISOString()).toBe('2028-05-29T12:00:00.000Z');
-  });
-
-  it('year transition: start 2026-11-15 ends 2027-02-15 (UTC)', () => {
-    const w = trialWindow(new Date('2026-11-15T08:30:00Z'));
-    expect(w.trialEndsAt.toISOString()).toBe('2027-02-15T08:30:00.000Z');
-  });
-
-  it('time zone changes the end: 2026-01-30T15:00Z is Jan 31 in Tokyo, so the trial ends Apr 30 in Tokyo (Apr 29 15:00Z) but Apr 30 15:00Z in UTC', () => {
-    const at = new Date('2026-01-30T15:00:00Z');
-    expect(trialWindow(at).trialEndsAt.toISOString()).toBe('2026-04-30T15:00:00.000Z');
-    expect(trialWindow(at, 'Asia/Tokyo').trialEndsAt.toISOString()).toBe('2026-04-29T15:00:00.000Z');
-  });
-});
 
 describe('read-only exactly at trial end (buildCapabilityView)', () => {
   const trialEndsAt = new Date('2027-04-30T10:00:00.000Z');
@@ -43,7 +25,8 @@ describe('read-only exactly at trial end (buildCapabilityView)', () => {
 
   it('at the end instant the view is read-only, keeps view and export, loses writes', () => {
     const v = buildCapabilityView(profile, trialEndsAt);
-    expect(v.subscriptionStatus).toBe(SubscriptionStatus.READ_ONLY);
+    // Product decision: TRIAL past trial_ends_at is EXPIRED (was READ_ONLY); access is identical.
+    expect(v.subscriptionStatus).toBe(SubscriptionStatus.EXPIRED);
     expect(v.readOnly).toBe(true);
     expect(v.capabilities).toEqual([Capability.INVENTORY_VIEW, Capability.DATA_EXPORT]);
   });
@@ -65,8 +48,21 @@ describe('entitlements are separate from user permissions', () => {
     expect(Object.keys(view).join(',')).not.toMatch(/user|role|permission/i);
   });
 
-  it('entitlementsForPlan depends only on the plan (placeholder: every plan grants everything)', () => {
-    expect(entitlementsForPlan('STARTER')).toEqual(entitlementsForPlan('ENTERPRISE'));
+  it('optimisation is entitled only when the plan has at least one module', () => {
+    expect(entitlementsForModules([PlanModule.LOADING])).toContain(Capability.OPTIMIZATION);
+    expect(entitlementsForModules([])).not.toContain(Capability.OPTIMIZATION);
+    expect(entitlementsForModules([])).toContain(Capability.INVENTORY_WRITE);
+  });
+
+  it('the trial opens every module; afterwards the assigned ones apply', () => {
+    const base = {
+      subscriptionPlan: 'STARTER', operationalProfile: 'WMS', industryProfile: 'GENERAL',
+      trialEndsAt: null, enabledCapabilities: [], planModules: ['SLOTTING'],
+    };
+    const at = new Date('2027-06-01T00:00:00Z');
+    expect(buildCapabilityView({ ...base, subscriptionStatus: 'TRIAL' }, at).modules).toHaveLength(4);
+    expect(buildCapabilityView({ ...base, subscriptionStatus: 'ACTIVE' }, at).modules).toEqual(['SLOTTING']);
+    expect(buildCapabilityView({ ...base, planModules: null, subscriptionStatus: 'ACTIVE' }, at).modules).toHaveLength(4);
   });
 
   it('a narrower entitlement set removes capabilities regardless of the profile preset', () => {

@@ -1,3 +1,4 @@
+import { PlanModule } from './plan';
 import { canMutate, SubscriptionStatus } from './subscription-state';
 
 /**
@@ -65,12 +66,9 @@ export const PROFILE_PRESETS: Readonly<Record<OperationalProfile, readonly Capab
   [OperationalProfile.WMS]: CAPABILITIES,
 };
 
-/**
- * Entitlements per subscription plan. Placeholder: every plan grants every capability, because
- * packaging is not approved. Replace with the approved plan matrix before any plan gates a feature.
- */
-export function entitlementsForPlan(_plan: string): readonly Capability[] {
-  return CAPABILITIES;
+/** Plans differ only in optimisation modules (and in user/warehouse counts, enforced by the database). */
+export function entitlementsForModules(modules: readonly PlanModule[]): readonly Capability[] {
+  return modules.length ? CAPABILITIES : CAPABILITIES.filter((c) => c !== Capability.OPTIMIZATION);
 }
 
 export interface CapabilityInput {

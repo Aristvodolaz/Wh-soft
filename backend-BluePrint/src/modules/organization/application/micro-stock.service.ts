@@ -2,6 +2,7 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { DataSource, EntityManager } from 'typeorm';
 import { assertStockPermission } from '../../../shared/authz/stock-permissions';
+import { assertWarehouseAllowed } from '../../../shared/authz/warehouse-scope';
 import { AppException } from '../../../shared/exceptions/app.exception';
 import { InventoryService } from '../../inventory/application/services/inventory.service';
 import { recordInbound } from '../../inventory/application/services/inbound-stock';
@@ -14,6 +15,7 @@ import { claimAndApply, hashBody } from '../../sync/application/services/sync-le
 import { Capability } from '../domain/capability.model';
 import { stockStatus, StockStatus } from '../domain/stock-status';
 import { DefaultStorage } from './default-storage.service';
+import { resolveZoneCellId } from './micro-zones.service';
 import { OrganizationService } from './organization.service';
 
 export const OPENING_BALANCE_REFERENCE = 'OPENING_BALANCE';
@@ -60,11 +62,15 @@ export interface CreateProductCommand {
   unit?: string;
   openingBalance: number;
   lowStockThreshold?: number;
+  /** Optional zone for the opening balance. Omitted: the shared default location. */
+  zoneId?: string;
 }
 export interface StockCommand {
   idempotencyKey: string;
   productId: string;
   quantity: number;
+  /** Optional zone. Omitted: the shared default location. */
+  zoneId?: string;
   /** Receive: note. Issue: reason. Stored in the movement notes. */
   note?: string;
 }
@@ -94,8 +100,12 @@ export class MicroStockService {
     tenantId: string,
     userId: string,
     cmd: CreateProductCommand,
+    allowed: string[] | null = null,
   ): Promise<Replayed<{ product: MicroProduct; movementId: string | null }>> {
     const storage = await this.guard(tenantId, userId, 'stock.receive', Capability.RECEIVING);
+    // Without an opening balance the product is only a catalogue entry, which belongs to no warehouse.
+    if (cmd.openingBalance > 0) assertWarehouseAllowed(allowed, storage.warehouseId);
+    const cellId = cmd.zoneId ? await resolveZoneCellId(this.dataSource, tenantId, cmd.zoneId, allowed) : storage.cellId;
     const out = await this.run(tenantId, userId, 'MICRO_CREATE_PRODUCT', cmd, async (m) => {
       const sku = (cmd.sku?.trim() || `P-${randomUUID().slice(0, 8)}`).toUpperCase();
       const barcode = cmd.barcode?.trim() || null;
@@ -116,32 +126,40 @@ export class MicroStockService {
       );
       const movementId =
         cmd.openingBalance > 0
-          ? await recordInbound({ query: (text: string, params?: unknown[]) => m.query(text, params) as Promise<unknown[]> }, { tenantId, warehouseId: storage.warehouseId, cellId: storage.cellId, productId, quantity: cmd.openingBalance, performedBy: userId, reference: OPENING_BALANCE_REFERENCE, notes: null })
+          ? await recordInbound({ query: (text: string, params?: unknown[]) => m.query(text, params) as Promise<unknown[]> }, { tenantId, warehouseId: storage.warehouseId, cellId, productId, quantity: cmd.openingBalance, performedBy: userId, reference: OPENING_BALANCE_REFERENCE, notes: null })
           : null;
       return { productId, movementId };
     });
-    return { product: await this.getProduct(tenantId, out.productId), movementId: out.movementId, replayed: out.replayed };
+    return { product: await this.getProduct(tenantId, out.productId, allowed), movementId: out.movementId, replayed: out.replayed };
   }
 
-  async receive(tenantId: string, userId: string, cmd: StockCommand) {
+  async receive(tenantId: string, userId: string, cmd: StockCommand, allowed: string[] | null = null) {
     const storage = await this.guard(tenantId, userId, 'stock.receive', Capability.RECEIVING);
+    assertWarehouseAllowed(allowed, storage.warehouseId);
+    const cellId = cmd.zoneId ? await resolveZoneCellId(this.dataSource, tenantId, cmd.zoneId, allowed) : storage.cellId;
     const out = await this.run(tenantId, userId, 'MICRO_RECEIVE', cmd, async (m) => {
       await assertProduct(m, tenantId, cmd.productId);
-      const movementId = await recordInbound({ query: (text: string, params?: unknown[]) => m.query(text, params) as Promise<unknown[]> }, { tenantId, warehouseId: storage.warehouseId, cellId: storage.cellId, productId: cmd.productId, quantity: cmd.quantity, performedBy: userId, reference: null, notes: cmd.note ?? null });
+      const movementId = await recordInbound({ query: (text: string, params?: unknown[]) => m.query(text, params) as Promise<unknown[]> }, { tenantId, warehouseId: storage.warehouseId, cellId, productId: cmd.productId, quantity: cmd.quantity, performedBy: userId, reference: null, notes: cmd.note ?? null });
       return { productId: cmd.productId, movementId };
     });
-    return { product: await this.getProduct(tenantId, cmd.productId), movementId: out.movementId, replayed: out.replayed };
+    return { product: await this.getProduct(tenantId, cmd.productId, allowed), movementId: out.movementId, replayed: out.replayed };
   }
 
-  async issue(tenantId: string, userId: string, cmd: StockCommand) {
+  async issue(tenantId: string, userId: string, cmd: StockCommand, allowed: string[] | null = null) {
     const storage = await this.guard(tenantId, userId, 'stock.write_off', Capability.INVENTORY_WRITE);
+    assertWarehouseAllowed(allowed, storage.warehouseId);
+    // With a zone, issue only from that zone's cell. Without one, issue from the cell with the most available stock.
+    const zoneCellId = cmd.zoneId ? await resolveZoneCellId(this.dataSource, tenantId, cmd.zoneId, allowed) : null;
     const out = await this.run(tenantId, userId, 'MICRO_ISSUE', cmd, async (m) => {
       await assertProduct(m, tenantId, cmd.productId);
       const [item] = await m.query(
-        `SELECT id FROM inventory_items
-         WHERE tenant_id = $1 AND warehouse_id = $2 AND product_id = $3 AND cell_id = $4
-           AND lot_number IS NULL AND serial_number IS NULL AND expiry_date IS NULL`,
-        [tenantId, storage.warehouseId, cmd.productId, storage.cellId],
+        `SELECT id, cell_id FROM inventory_items
+         WHERE tenant_id = $1 AND warehouse_id = $2 AND product_id = $3
+           ${zoneCellId ? 'AND cell_id = $4' : ''}
+           AND quantity - reserved_quantity > 0
+           AND lot_number IS NULL AND serial_number IS NULL AND expiry_date IS NULL
+         ORDER BY quantity - reserved_quantity DESC LIMIT 1`,
+        zoneCellId ? [tenantId, storage.warehouseId, cmd.productId, zoneCellId] : [tenantId, storage.warehouseId, cmd.productId],
       );
       if (!item) throw AppException.unprocessable('Insufficient available stock. Available: 0');
       const movement = await this.inventory.move(
@@ -150,7 +168,7 @@ export class MicroStockService {
         {
           inventoryItemId: item.id,
           warehouseId: storage.warehouseId,
-          fromCellId: storage.cellId,
+          fromCellId: item.cell_id,
           type: MovementType.OUTBOUND,
           quantity: cmd.quantity,
           notes: cmd.note,
@@ -159,19 +177,20 @@ export class MicroStockService {
       );
       return { productId: cmd.productId, movementId: movement.id };
     });
-    return { product: await this.getProduct(tenantId, cmd.productId), movementId: out.movementId, replayed: out.replayed };
+    return { product: await this.getProduct(tenantId, cmd.productId, allowed), movementId: out.movementId, replayed: out.replayed };
   }
 
   async listProducts(
     tenantId: string,
     q: { search?: string; limit?: number; offset?: number } = {},
+    allowed: string[] | null = null,
   ): Promise<{ items: MicroProduct[]; total: number }> {
     await this.organization.assertCapability(tenantId, Capability.INVENTORY_VIEW);
     const limit = Math.min(200, Math.max(1, q.limit ?? 50));
     const rows = await this.dataSource.query(
-      `${BALANCE_SQL} ${q.search?.trim() ? `AND (p.name ILIKE $2 OR p.sku ILIKE $2 OR p.barcode ILIKE $2)` : 'AND $2::text IS NULL'}
+      `${balanceSql(5)} ${q.search?.trim() ? `AND (p.name ILIKE $2 OR p.sku ILIKE $2 OR p.barcode ILIKE $2)` : 'AND $2::text IS NULL'}
        GROUP BY p.id ORDER BY p.name, p.id LIMIT $3 OFFSET $4`,
-      [tenantId, q.search?.trim() ? `%${q.search.trim().replace(/[\\%_]/g, '\\$&')}%` : null, limit, q.offset ?? 0],
+      [tenantId, q.search?.trim() ? `%${q.search.trim().replace(/[\\%_]/g, '\\$&')}%` : null, limit, q.offset ?? 0, allowed],
     );
     const [{ n }] = await this.dataSource.query(
       `SELECT count(*)::int AS n FROM products WHERE tenant_id = $1 AND is_active = true
@@ -181,8 +200,8 @@ export class MicroStockService {
     return { items: rows.map(toProduct), total: n };
   }
 
-  async getProduct(tenantId: string, productId: string): Promise<MicroProduct> {
-    const rows = await this.dataSource.query(`${BALANCE_SQL} AND p.id = $2 GROUP BY p.id`, [tenantId, productId]);
+  async getProduct(tenantId: string, productId: string, allowed: string[] | null = null): Promise<MicroProduct> {
+    const rows = await this.dataSource.query(`${balanceSql(3)} AND p.id = $2 GROUP BY p.id`, [tenantId, productId, allowed]);
     if (!rows[0]) throw AppException.notFound('Product', productId);
     return toProduct(rows[0]);
   }
@@ -190,6 +209,7 @@ export class MicroStockService {
   async history(
     tenantId: string,
     q: { productId?: string; cursor?: string; limit?: number } = {},
+    allowed: string[] | null = null,
   ): Promise<{ items: MicroMovement[]; nextCursor: string | null }> {
     await this.organization.assertCapability(tenantId, Capability.INVENTORY_VIEW);
     const limit = Math.min(100, Math.max(1, q.limit ?? 50));
@@ -212,10 +232,11 @@ export class MicroStockService {
          LEFT JOIN users u ON u.id = mv.performed_by AND u.tenant_id = mv.tenant_id
          WHERE mv.tenant_id = $1 AND mv.status = 'COMPLETED'
            AND ($2::uuid IS NULL OR mv.product_id = $2)
+           AND ($6::uuid[] IS NULL OR mv.warehouse_id = ANY($6::uuid[]))
        ) h
        WHERE ($3::timestamptz IS NULL OR (h.ts, h.id) < ($3::timestamptz, $4::uuid))
        ORDER BY h.ts DESC, h.id DESC LIMIT $5`,
-      [tenantId, q.productId ?? null, cursor?.createdAt ?? null, cursor?.id ?? null, limit + 1],
+      [tenantId, q.productId ?? null, cursor?.createdAt ?? null, cursor?.id ?? null, limit + 1, allowed],
     );
     const page = rows.slice(0, limit);
     const last = page[page.length - 1];
@@ -225,9 +246,9 @@ export class MicroStockService {
     };
   }
 
-  async summary(tenantId: string) {
+  async summary(tenantId: string, allowed: string[] | null = null) {
     await this.organization.assertCapability(tenantId, Capability.INVENTORY_VIEW);
-    const rows = await this.dataSource.query(`${BALANCE_SQL} GROUP BY p.id`, [tenantId]);
+    const rows = await this.dataSource.query(`${balanceSql(2)} GROUP BY p.id`, [tenantId, allowed]);
     const products: MicroProduct[] = rows.map(toProduct);
     const [org] = await this.dataSource.query(`SELECT name FROM tenants WHERE id = $1`, [tenantId]);
     return {
@@ -235,7 +256,7 @@ export class MicroStockService {
       productCount: products.length,
       lowStockCount: products.filter((p) => p.status === 'LOW').length,
       outOfStockCount: products.filter((p) => p.status === 'OUT_OF_STOCK').length,
-      recent: (await this.history(tenantId, { limit: 5 })).items,
+      recent: (await this.history(tenantId, { limit: 5 }, allowed)).items,
     };
   }
 
@@ -247,9 +268,7 @@ export class MicroStockService {
   ): Promise<DefaultStorage> {
     await this.organization.assertCapability(tenantId, capability);
     await assertStockPermission(this.dataSource, tenantId, userId, permission);
-    const storage = await this.organization.provisionDefaultStorage(tenantId);
-    if (!storage) throw AppException.unprocessable('These operations are available to MICRO organisations only');
-    return storage;
+    return this.organization.provisionDefaultStorage(tenantId);
   }
 
   private async run<T extends object>(
@@ -286,12 +305,14 @@ export class MicroStockService {
   }
 }
 
-const BALANCE_SQL = `
+/** `allowedParam`: number of the bind parameter with the caller's warehouse allowlist (null = all). */
+const balanceSql = (allowedParam: number) => `
   SELECT p.id, p.sku, p.name, p.barcode, p.unit, p.min_stock_level, p.created_at,
          COALESCE(SUM(i.quantity), 0)::int AS quantity,
          COALESCE(SUM(i.reserved_quantity), 0)::int AS reserved
   FROM products p
   LEFT JOIN inventory_items i ON i.product_id = p.id AND i.tenant_id = p.tenant_id
+    AND ($${allowedParam}::uuid[] IS NULL OR i.warehouse_id = ANY($${allowedParam}::uuid[]))
   WHERE p.tenant_id = $1 AND p.is_active = true`;
 
 async function assertProduct(m: EntityManager, tenantId: string, productId: string): Promise<void> {

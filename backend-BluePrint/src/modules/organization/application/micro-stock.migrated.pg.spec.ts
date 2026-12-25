@@ -79,7 +79,7 @@ describePg('MICRO stock flow (PostgreSQL, migrated schema)', () => {
     await ds.destroy();
   });
 
-  it('onboarding provisions one logical default location and a three-month trial', async () => {
+  it('onboarding provisions one logical default location and a 30-day trial', async () => {
     const { tenantId } = await newMicroTenant();
     const [counts] = await ds.query(
       `SELECT (SELECT count(*)::int FROM warehouses WHERE tenant_id = $1) AS w,
