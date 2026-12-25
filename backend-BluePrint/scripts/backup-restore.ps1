@@ -14,8 +14,10 @@ if (-not $Database -or $Database -eq 'wms_db') {
   throw 'Refusing database wms_db. Set DB_NAME to the database you intend to copy.'
 }
 
-$dump = "pg_dump -h `$env:DB_HOST -p `$env:DB_PORT -U `$env:DB_USER -d $Database -Fc -f $File"
-$restore = "pg_restore -h `$env:DB_HOST -p `$env:DB_PORT -U `$env:DB_USER -d $Database --clean --if-exists $File"
+# Row-level security also binds the owner of the tables: app.system lets the copy see every organization.
+$system = "`$env:PGOPTIONS = '-c app.system=on'; "
+$dump = "${system}pg_dump --enable-row-security -h `$env:DB_HOST -p `$env:DB_PORT -U `$env:DB_OWNER_USER -d $Database -Fc -f $File"
+$restore = "${system}pg_restore --enable-row-security -h `$env:DB_HOST -p `$env:DB_PORT -U `$env:DB_OWNER_USER -d $Database --clean --if-exists $File"
 $migrate = 'node ./node_modules/typeorm/cli.js -d dist/infrastructure/database/data-source.js migration:run'
 $revert = 'node ./node_modules/typeorm/cli.js -d dist/infrastructure/database/data-source.js migration:revert'
 

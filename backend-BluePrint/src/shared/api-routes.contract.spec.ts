@@ -24,14 +24,19 @@ function serverRoutes(root: string): Set<string> {
   const files = walk(join(root, 'src')).filter((file) => file.endsWith('.controller.ts'));
   for (const file of files) {
     const source = readFileSync(file, 'utf8');
-    const controller = source.match(/@Controller\(\s*(?:\{\s*path:\s*)?['"]([^'"]+)['"]/);
-    const base = controller?.[1] ?? '';
-    const calls = source.matchAll(/@(Get|Post|Patch|Put|Delete)\(\s*(?:['"]([^'"]*)['"])?\s*\)/g);
-    for (const call of calls) {
-      const method = call[1].toUpperCase();
-      const sub = call[2] ?? '';
-      const path = normalizePath(`/${[base, sub].filter(Boolean).join('/')}`);
-      routes.add(`${method} ${path}`);
+    // A file may declare several controllers; each route belongs to the nearest preceding @Controller.
+    const starts = [...source.matchAll(/@Controller\(/g)].map((m) => m.index ?? 0);
+    const segments = starts.map((start, i) => source.slice(start, starts[i + 1] ?? source.length));
+    for (const segment of segments) {
+      const controller = segment.match(/@Controller\(\s*(?:\{\s*path:\s*)?['"]([^'"]+)['"]/);
+      const base = controller?.[1] ?? '';
+      const calls = segment.matchAll(/@(Get|Post|Patch|Put|Delete)\(\s*(?:['"]([^'"]*)['"])?\s*\)/g);
+      for (const call of calls) {
+        const method = call[1].toUpperCase();
+        const sub = call[2] ?? '';
+        const path = normalizePath(`/${[base, sub].filter(Boolean).join('/')}`);
+        routes.add(`${method} ${path}`);
+      }
     }
   }
   return routes;

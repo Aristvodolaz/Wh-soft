@@ -91,28 +91,56 @@ export function toWire(row: OutboxRow): WireEvent {
   };
 }
 
+export interface EventRecipient {
+  tenantId?: string;
+  /** Same meaning as users.read_warehouse_ids: null means every warehouse, [] means none. */
+  readWarehouses?: string[] | null;
+}
+
+/** Own organisation only. A user limited to some warehouses gets no event that names no warehouse. */
+export function mayReceive(
+  client: EventRecipient,
+  event: { tenantId: string; payload?: Record<string, unknown> },
+): boolean {
+  if (!client.tenantId || client.tenantId !== event.tenantId) return false;
+  return !client.readWarehouses || client.readWarehouses.includes(String(event.payload?.warehouseId));
+}
+
 export function deliverToTenant(
-  clients: Array<{ tenantId?: string; emit: (event: string, payload: WireEvent) => void }>,
+  clients: Iterable<EventRecipient & { emit: (event: string, payload: WireEvent) => void }>,
   row: OutboxRow,
 ): number {
   const wire = toWire(row);
   let n = 0;
   for (const client of clients) {
-    if (client.tenantId !== row.tenantId) continue;
+    if (!mayReceive(client, row)) continue;
     client.emit('event', wire);
     n += 1;
   }
   return n;
 }
 
+/** Newest committed row, so a starting relay does not replay the whole log to live sockets. */
+export async function latestCursor(sql: Sql): Promise<EventCursor> {
+  const rows = await sql.query(
+    `SELECT id, occurred_at AS "occurredAt" FROM domain_outbox ORDER BY occurred_at DESC, id DESC LIMIT 1`,
+  );
+  const last = rows[0] as { id: unknown; occurredAt: unknown } | undefined;
+  if (!last) return { at: null, id: null };
+  const at = last.occurredAt instanceof Date ? last.occurredAt.toISOString() : String(last.occurredAt);
+  return { at, id: String(last.id) };
+}
+
 /** Deliver newly committed rows to this process's sockets and return the cursor to store. */
 export async function relayOnce(
   sql: Sql,
-  clients: Array<{ tenantId?: string; emit: (event: string, payload: WireEvent) => void }>,
+  clients: Iterable<EventRecipient & { emit: (event: string, payload: WireEvent) => void }>,
   cursor: EventCursor,
+  options: { limit?: number; skip?: (id: string) => boolean } = {},
 ): Promise<EventCursor> {
-  const rows = await readCommitted(sql, cursor);
-  for (const row of rows) deliverToTenant(clients, row);
+  const rows = await readCommitted(sql, cursor, options.limit);
+  const list = Array.from(clients);
+  for (const row of rows) if (!options.skip?.(row.id)) deliverToTenant(list, row);
   const last = rows[rows.length - 1];
   return last ? { at: last.occurredAt, id: last.id } : cursor;
 }

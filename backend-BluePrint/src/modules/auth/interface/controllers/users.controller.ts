@@ -5,6 +5,7 @@ import { CurrentUser, JwtPayload } from '../../../../shared/decorators/current-u
 import { ListPageDto } from '../../../../shared/dto/list-page.dto';
 import { AppException } from '../../../../shared/exceptions/app.exception';
 import { Roles } from '../../../../shared/decorators/roles.decorator';
+import { WarehouseSelfScoped } from '../../../../shared/decorators/warehouse-self-scoped.decorator';
 import { RolesGuard } from '../../../../shared/guards/roles.guard';
 import { Role } from '../../../../shared/types/role.enum';
 import { UserResponseDto } from '../../application/dto/user-response.dto';
@@ -23,6 +24,7 @@ export class UsersController {
   constructor(private readonly userRepository: UserRepository) {}
 
   @Get()
+  @WarehouseSelfScoped()
   @Roles(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER, Role.ANALYST)
   @ApiOperation({ summary: 'Список пользователей организации' })
   @ApiQuery({ name: 'search', required: false })

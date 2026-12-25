@@ -44,14 +44,14 @@ export class User extends BaseEntity {
   @Column({ name: 'login_locked_until', type: 'timestamptz', nullable: true, default: null })
   loginLockedUntil: Date | null;
 
-  @Column({
-    name: 'refresh_token_hash',
-    type: 'varchar',
-    length: 255,
-    nullable: true,
-    default: null,
-  })
+  @Column({ name: 'refresh_token_hash', type: 'varchar', length: 255, nullable: true, default: null })
   refreshTokenHash: string | null;
+
+  @Column({ name: 'can_write', type: 'boolean', nullable: true, default: null })
+  canWrite: boolean | null;
+
+  @Column({ name: 'read_warehouse_ids', type: 'uuid', array: true, nullable: true, default: null })
+  readWarehouseIds: string[] | null;
 
   // Eager load not needed — only join when explicitly required
   @ManyToOne(() => Tenant, { onDelete: 'CASCADE' })

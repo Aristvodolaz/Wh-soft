@@ -26,9 +26,10 @@ export class ThrottlerRedisStorage implements ThrottlerStorage {
     const totalHits = (results?.[0]?.[1] as number) ?? 1;
     const pttlResult = (results?.[1]?.[1] as number) ?? -1;
 
-    // Set expiry on first hit
-    if (totalHits === 1) {
-      await this.redis.pexpire(redisKey, Math.ceil(ttl / 1000));
+    // `ttl` is in milliseconds. A counter without expiry is the first hit, or one whose expiry was lost
+    // when a process died here: both get a full window, so no client stays blocked forever.
+    if (pttlResult < 0) {
+      await this.redis.pexpire(redisKey, ttl);
     }
 
     const timeToExpire = pttlResult > 0 ? Math.ceil(pttlResult / 1000) : Math.ceil(ttl / 1000);

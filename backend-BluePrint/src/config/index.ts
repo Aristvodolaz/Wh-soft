@@ -1,9 +1,24 @@
 import * as Joi from 'joi';
 
+/** Production refuses the example secrets, which are public, and one secret for both kinds of token. */
+const productionSecret = (...forbidden: unknown[]) =>
+  Joi.string()
+    .min(32)
+    .required()
+    .when('APP_ENV', {
+      is: 'production',
+      then: Joi.string()
+        .invalid(...forbidden)
+        .pattern(/^(your-super-secret|test)/, { invert: true, name: 'example secret' }),
+    });
+
 export const validationSchema = Joi.object({
   // Application
   APP_PORT: Joi.number().default(3030),
-  APP_ENV: Joi.string().valid('development', 'production', 'test').default('development'),
+  APP_WORKERS: Joi.number().integer().min(1).max(64).default(1),
+  APP_ENV: Joi.string()
+    .valid('development', 'production', 'test')
+    .default(() => (process.env.NODE_ENV === 'production' ? 'production' : 'development')),
   APP_CORS_ORIGIN: Joi.string().default('http://localhost:3040,http://localhost:3000'),
 
   // Database
@@ -13,6 +28,8 @@ export const validationSchema = Joi.object({
   DB_PASSWORD: Joi.string().required(),
   DB_NAME: Joi.string().required(),
   DB_SSL: Joi.boolean().default(false),
+  /** Connections per API process. Processes x this value must stay below max_connections of PostgreSQL. */
+  DB_POOL_MAX: Joi.number().integer().min(2).default(20),
 
   // Redis
   REDIS_HOST: Joi.string().required(),
@@ -20,9 +37,9 @@ export const validationSchema = Joi.object({
   REDIS_PASSWORD: Joi.string().allow('').optional(),
 
   // JWT
-  JWT_SECRET: Joi.string().min(32).required(),
+  JWT_SECRET: productionSecret(),
   JWT_EXPIRES_IN: Joi.string().default('1h'),
-  JWT_REFRESH_SECRET: Joi.string().min(32).required(),
+  JWT_REFRESH_SECRET: productionSecret(Joi.ref('JWT_SECRET')),
   JWT_REFRESH_EXPIRES_IN: Joi.string().default('7d'),
 
   // Rate limiting

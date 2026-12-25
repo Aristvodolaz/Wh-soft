@@ -16,7 +16,7 @@ const SECRET = 'ws-test-access-secret-0123456789abcdef';
 describe('WebSocket handshake authentication (e2e)', () => {
   let app: INestApplication;
   let jwt: JwtService;
-  const sessions = { findById: jest.fn() };
+  const sessions = { findOpenAccess: jest.fn() };
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
@@ -41,11 +41,12 @@ describe('WebSocket handshake authentication (e2e)', () => {
   });
 
   beforeEach(() => {
-    sessions.findById.mockResolvedValue({
-      id: 'sid-1',
-      userId: 'user-1',
-      revokedAt: null,
-      expiresAt: new Date(Date.now() + 3_600_000),
+    sessions.findOpenAccess.mockResolvedValue({
+      subscription_status: 'ACTIVE',
+      trial_ends_at: null,
+      is_active: true,
+      activated_at: new Date(),
+      read_warehouse_ids: null,
     });
   });
 
@@ -92,12 +93,7 @@ describe('WebSocket handshake authentication (e2e)', () => {
   });
 
   it('refuses a valid token whose session is revoked', async () => {
-    sessions.findById.mockResolvedValueOnce({
-      id: 'sid-1',
-      userId: 'user-1',
-      revokedAt: new Date(),
-      expiresAt: new Date(Date.now() + 3_600_000),
-    });
+    sessions.findOpenAccess.mockResolvedValueOnce(null);
     const token = jwt.sign({ sub: 'user-1', tenantId: 'tenant-1', sid: 'sid-1', typ: 'access' });
     const packets = await connectWs({ token });
     expect(packets).not.toContain('42/ws,["connected"');
@@ -108,5 +104,22 @@ describe('WebSocket handshake authentication (e2e)', () => {
     const token = jwt.sign({ sub: 'user-1', tenantId: 'tenant-1', sid: 'sid-1', typ: 'access' });
     const packets = await connectWs({ token });
     expect(packets).toContain('42/ws,["connected"');
+  });
+
+  it('closes an open socket once the access behind it is gone, and refreshes the warehouses of the others', async () => {
+    const gateway = app.get(WmsWebSocketGateway);
+    const clients = (gateway as unknown as { connectedClients: Map<string, unknown> }).connectedClients;
+    clients.clear();
+    const socket = (id: string) => ({ id, sessionId: id, userId: 'user-1', tenantId: 'tenant-1', disconnect: jest.fn(), readWarehouses: undefined });
+    const [kept, dismissed] = [socket('kept'), socket('dismissed')];
+    clients.set('kept', kept);
+    clients.set('dismissed', dismissed);
+    const open = await sessions.findOpenAccess();
+    sessions.findOpenAccess.mockResolvedValueOnce({ ...open, read_warehouse_ids: ['wh-1'] }).mockResolvedValueOnce(null);
+    await gateway.recheckAccess();
+    expect(kept.disconnect).not.toHaveBeenCalled();
+    expect(kept.readWarehouses).toEqual(['wh-1']);
+    expect(dismissed.disconnect).toHaveBeenCalled();
+    clients.clear();
   });
 });

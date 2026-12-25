@@ -42,15 +42,20 @@ export class UserRepository {
     await this.repo.update({ id: userId }, { lastLoginAt: new Date() });
   }
 
-  /** Record a failed password or PIN attempt, or clear the counter after success. */
-  async setLoginAttempts(
-    userId: string,
-    attempts: number,
-    lockedUntil: Date | null,
-  ): Promise<void> {
-    await this.repo.update(
-      { id: userId },
-      { failedLoginAttempts: attempts, loginLockedUntil: lockedUntil },
+  async clearLoginAttempts(userId: string): Promise<void> {
+    await this.repo.update({ id: userId }, { failedLoginAttempts: 0, loginLockedUntil: null });
+  }
+
+  /** Counts in the database, so parallel guesses cannot overwrite each other's count. An expired lock starts anew. */
+  async recordLoginFailure(userId: string, maxAttempts: number, lockMs: number): Promise<void> {
+    await this.repo.query(
+      `UPDATE users u
+          SET failed_login_attempts = n.attempts,
+              login_locked_until = CASE WHEN n.attempts >= $2 THEN now() + $3 * interval '1 millisecond' END
+         FROM (SELECT id, CASE WHEN login_locked_until <= now() THEN 1 ELSE failed_login_attempts + 1 END AS attempts
+                 FROM users WHERE id = $1 FOR UPDATE) n
+        WHERE u.id = n.id`,
+      [userId, maxAttempts, lockMs],
     );
   }
 

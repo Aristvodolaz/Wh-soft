@@ -25,8 +25,6 @@ import { MobilePinStrategy } from '../../application/strategies/mobile-pin.strat
 import { JwtRefreshStrategy } from '../../application/strategies/jwt-refresh.strategy';
 import { JwtStrategy } from '../../application/strategies/jwt.strategy';
 import { SessionRepository } from '../../infrastructure/repositories/session.repository';
-import { TenantRepository } from '../../infrastructure/repositories/tenant.repository';
-import { UserRepository } from '../../infrastructure/repositories/user.repository';
 import { AuthController } from './auth.controller';
 
 /**
@@ -80,9 +78,7 @@ describe('Auth HTTP semantics (approved matrix)', () => {
     refresh: jest.fn(),
     logout: jest.fn(),
   };
-  const users = { findById: jest.fn() };
-  const tenants = { findActiveById: jest.fn() };
-  const sessions = { findById: jest.fn() };
+  const sessions = { findOpenAccess: jest.fn() };
 
   const accessToken = (overrides: Record<string, unknown> = {}) =>
     jwt.sign(
@@ -94,6 +90,7 @@ describe('Auth HTTP semantics (approved matrix)', () => {
     const config = {
       get: (key: string) =>
         ({ 'jwt.secret': ACCESS_SECRET, 'jwt.refreshSecret': REFRESH_SECRET })[key],
+      getOrThrow: () => ACCESS_SECRET,
     };
     const moduleRef = await Test.createTestingModule({
       controllers: [AuthController, ProbeController],
@@ -101,8 +98,6 @@ describe('Auth HTTP semantics (approved matrix)', () => {
         { provide: APP_GUARD, useClass: JwtAuthGuard },
         { provide: ConfigService, useValue: config },
         { provide: AuthService, useValue: authService },
-        { provide: UserRepository, useValue: users },
-        { provide: TenantRepository, useValue: tenants },
         { provide: SessionRepository, useValue: sessions },
         LocalStrategy,
         MobilePinStrategy,
@@ -123,14 +118,7 @@ describe('Auth HTTP semantics (approved matrix)', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    users.findById.mockResolvedValue(ACTIVE_USER);
-    tenants.findActiveById.mockResolvedValue({ id: 'tenant-1' });
-    sessions.findById.mockResolvedValue({
-      id: 'sid-1',
-      userId: 'user-1',
-      revokedAt: null,
-      expiresAt: new Date(Date.now() + 3_600_000),
-    });
+    sessions.findOpenAccess.mockResolvedValue(ACTIVE_USER);
   });
 
   const tokens = { accessToken: 'a.b.c', refreshToken: 'd.e.f', role: Role.WORKER, expiresIn: 3600 };
@@ -225,6 +213,181 @@ describe('Auth HTTP semantics (approved matrix)', () => {
     });
   });
 
+  describe('web cookie session (R-02)', () => {
+    const http = () => request(app.getHttpServer());
+    const ORIGIN = 'http://localhost:3000';
+    const savedCors = process.env.APP_CORS_ORIGIN;
+    const refreshJwt = (jti = 'j-1') =>
+      jwt.sign(
+        { sub: 'user-1', tenantId: 'tenant-1', sid: 'sid-1', typ: 'refresh', jti },
+        { secret: REFRESH_SECRET, expiresIn: '7d' },
+      );
+    const rotated = () => ({ ...tokens, refreshToken: refreshJwt('j-2') });
+    const setCookie = (res: request.Response): string => {
+      const raw = res.headers['set-cookie'] as unknown as string[] | undefined;
+      return (raw ?? []).find((c) => c.startsWith('wms_refresh=')) ?? '';
+    };
+
+    beforeAll(() => {
+      process.env.APP_CORS_ORIGIN = `${ORIGIN},http://localhost:3040`;
+    });
+    afterAll(() => {
+      if (savedCors === undefined) delete process.env.APP_CORS_ORIGIN;
+      else process.env.APP_CORS_ORIGIN = savedCors;
+    });
+
+    it('login from web sets an HttpOnly Strict cookie on /api/v1/auth and keeps the refresh token out of JSON', async () => {
+      authService.validateUser.mockResolvedValueOnce(ACTIVE_USER);
+      authService.login.mockResolvedValueOnce(rotated());
+      const res = await http()
+        .post('/auth/login')
+        .set('X-Client', 'web')
+        .send({ email: 'a@acme.com', password: 'SecurePass123!', tenantSlug: 'acme' })
+        .expect(200);
+      const cookie = setCookie(res);
+      expect(cookie).toContain(`wms_refresh=${rotated().refreshToken}`);
+      expect(cookie).toMatch(/HttpOnly/i);
+      expect(cookie).toMatch(/SameSite=Strict/i);
+      expect(cookie).toMatch(/Path=\/api\/v1\/auth/);
+      expect(cookie).toMatch(/Max-Age=\d+/);
+      expect(cookie).not.toMatch(/Secure/i); // not production
+      expect(res.body.accessToken).toBe('a.b.c');
+      expect(res.body.refreshToken).toBeUndefined();
+    });
+
+    it('marks the cookie Secure in production', async () => {
+      const saved = process.env.NODE_ENV;
+      process.env.NODE_ENV = 'production';
+      try {
+        authService.validateUser.mockResolvedValueOnce(ACTIVE_USER);
+        authService.login.mockResolvedValueOnce(rotated());
+        const res = await http()
+          .post('/auth/login')
+          .set('X-Client', 'web')
+          .send({ email: 'a@acme.com', password: 'SecurePass123!', tenantSlug: 'acme' })
+          .expect(200);
+        expect(setCookie(res)).toMatch(/Secure/);
+      } finally {
+        process.env.NODE_ENV = saved;
+      }
+    });
+
+    it('Android login and PIN login keep the token pair in JSON and set no cookie', async () => {
+      authService.validateUser.mockResolvedValueOnce(ACTIVE_USER);
+      authService.login.mockResolvedValueOnce(tokens);
+      const login = await http()
+        .post('/auth/login')
+        .send({ email: 'a@acme.com', password: 'SecurePass123!', tenantSlug: 'acme' })
+        .expect(200);
+      expect(login.body.refreshToken).toBe('d.e.f');
+      expect(setCookie(login)).toBe('');
+
+      authService.validatePin.mockResolvedValueOnce({ ...ACTIVE_USER, role: Role.WORKER });
+      authService.login.mockResolvedValueOnce(tokens);
+      const pin = await http()
+        .post('/auth/mobile-pin')
+        .send({ email: 'worker@acme.com', pin: '1234', tenantSlug: 'acme' })
+        .expect(200);
+      expect(pin.body.refreshToken).toBe('d.e.f');
+      expect(setCookie(pin)).toBe('');
+    });
+
+    it('Android refresh by Bearer is unchanged: rotated pair in JSON, no cookie, no CSRF check', async () => {
+      const token = refreshJwt();
+      authService.refresh.mockResolvedValueOnce(tokens);
+      const res = await http().post('/auth/refresh').set('Authorization', `Bearer ${token}`).expect(200);
+      expect(authService.refresh).toHaveBeenCalledWith(token);
+      expect(res.body.refreshToken).toBe('d.e.f');
+      expect(setCookie(res)).toBe('');
+    });
+
+    it('web refresh reads the cookie, rotates it and returns only the access token', async () => {
+      const token = refreshJwt();
+      authService.refresh.mockResolvedValueOnce(rotated());
+      const res = await http()
+        .post('/auth/refresh')
+        .set('Cookie', `other=1; wms_refresh=${token}`)
+        .set('X-Client', 'web')
+        .set('Origin', ORIGIN)
+        .expect(200);
+      expect(authService.refresh).toHaveBeenCalledWith(token);
+      expect(setCookie(res)).toContain(`wms_refresh=${rotated().refreshToken}`);
+      expect(res.body.refreshToken).toBeUndefined();
+      expect(res.body.accessToken).toBe('a.b.c');
+    });
+
+    it('web refresh accepts an allowed Referer when Origin is absent', async () => {
+      authService.refresh.mockResolvedValueOnce(rotated());
+      await http()
+        .post('/auth/refresh')
+        .set('Cookie', `wms_refresh=${refreshJwt()}`)
+        .set('X-Client', 'web')
+        .set('Referer', `${ORIGIN}/dashboard`)
+        .expect(200);
+    });
+
+    it.each([
+      ['no X-Client header', { Origin: ORIGIN }],
+      ['a foreign Origin', { Origin: 'https://evil.example', 'X-Client': 'web' }],
+      ['a foreign Referer', { Referer: 'https://evil.example/x', 'X-Client': 'web' }],
+      ['no Origin or Referer', { 'X-Client': 'web' }],
+    ])('web refresh with the cookie and %s is refused with 403', async (_label, headers) => {
+      await http()
+        .post('/auth/refresh')
+        .set('Cookie', `wms_refresh=${refreshJwt()}`)
+        .set(headers as Record<string, string>)
+        .expect(403);
+      expect(authService.refresh).not.toHaveBeenCalled();
+    });
+
+    it('a lost rotation race is a 401 and does not clear the cookie', async () => {
+      authService.refresh.mockRejectedValueOnce(AppException.unauthorized('Refresh already rotated'));
+      const res = await http()
+        .post('/auth/refresh')
+        .set('Cookie', `wms_refresh=${refreshJwt()}`)
+        .set('X-Client', 'web')
+        .set('Origin', ORIGIN)
+        .expect(401);
+      expect(setCookie(res)).toBe('');
+    });
+
+    it('web logout by cookie alone revokes the session and clears the cookie with Max-Age=0', async () => {
+      authService.logout.mockResolvedValueOnce(undefined);
+      const res = await http()
+        .post('/auth/logout')
+        .set('Cookie', `wms_refresh=${refreshJwt()}`)
+        .set('X-Client', 'web')
+        .set('Origin', ORIGIN)
+        .expect(200);
+      expect(authService.logout).toHaveBeenCalledWith('sid-1', 'user-1');
+      const cookie = setCookie(res);
+      expect(cookie).toMatch(/^wms_refresh=;/);
+      expect(cookie).toMatch(/Max-Age=0/);
+      expect(cookie).toMatch(/Path=\/api\/v1\/auth/);
+    });
+
+    it('web logout with the cookie from a foreign Origin is refused with 403', async () => {
+      await http()
+        .post('/auth/logout')
+        .set('Cookie', `wms_refresh=${refreshJwt()}`)
+        .set('Authorization', `Bearer ${accessToken()}`)
+        .set('X-Client', 'web')
+        .set('Origin', 'https://evil.example')
+        .expect(403);
+      expect(authService.logout).not.toHaveBeenCalled();
+    });
+
+    it('Android logout by Bearer access token still works and sets no cookie', async () => {
+      authService.logout.mockResolvedValueOnce(undefined);
+      const res = await http()
+        .post('/auth/logout')
+        .set('Authorization', `Bearer ${accessToken()}`)
+        .expect(200);
+      expect(authService.logout).toHaveBeenCalledWith('sid-1', 'user-1');
+      expect(setCookie(res)).toBe('');
+    });
+  });
+
   describe('protected routes (deny by default)', () => {
     const http = () => request(app.getHttpServer());
 
@@ -254,8 +417,7 @@ describe('Auth HTTP semantics (approved matrix)', () => {
     });
 
     it('returns 403 when the authenticated user lacks the required role', async () => {
-      // Persistent mock: the global and the route-level guard both load the user.
-      users.findById.mockResolvedValue({ ...ACTIVE_USER, role: Role.WORKER });
+      sessions.findOpenAccess.mockResolvedValue({ ...ACTIVE_USER, role: Role.WORKER });
       await http()
         .post('/probe/items')
         .set('Authorization', `Bearer ${accessToken({ role: 'WORKER' })}`)

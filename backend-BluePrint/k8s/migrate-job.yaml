@@ -1,0 +1,31 @@
+# Run before each rollout, and wait for it: kubectl -n wms wait --for=condition=complete job/wms-migrate --timeout=300s
+# wms-db-owner holds DB_OWNER_USER and DB_OWNER_PASSWORD. The API pods must not receive it.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: wms-migrate
+  namespace: wms
+spec:
+  backoffLimit: 1
+  ttlSecondsAfterFinished: 3600
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: migrate
+          image: wms-platform/api:GIT_SHA
+          command: ["node", "dist/infrastructure/database/scripts/deploy.js"]
+          envFrom:
+            - configMapRef:
+                name: wms-api-config
+            - secretRef:
+                name: wms-api-secrets
+            - secretRef:
+                name: wms-db-owner
+          env:
+            - name: ALLOW_REMOTE_DATABASE
+              value: "true"
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1001
+            allowPrivilegeEscalation: false

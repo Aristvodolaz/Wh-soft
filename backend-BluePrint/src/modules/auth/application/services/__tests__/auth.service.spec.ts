@@ -127,7 +127,8 @@ describe('AuthService', () => {
             findById: jest.fn(),
             updateLastLogin: jest.fn().mockResolvedValue(undefined),
             updateRefreshTokenHash: jest.fn().mockResolvedValue(undefined),
-            setLoginAttempts: jest.fn().mockResolvedValue(undefined),
+            clearLoginAttempts: jest.fn().mockResolvedValue(undefined),
+            recordLoginFailure: jest.fn().mockResolvedValue(undefined),
           },
         },
         {
@@ -298,9 +299,9 @@ describe('AuthService', () => {
       });
       tenantRepository.findBySlug.mockResolvedValue(tenant);
       userRepository.findByEmail.mockResolvedValue(worker);
-      userRepository.setLoginAttempts.mockImplementation(async (_id, attempts, lockedUntil) => {
-        worker.failedLoginAttempts = attempts as number;
-        worker.loginLockedUntil = lockedUntil as Date | null;
+      userRepository.recordLoginFailure.mockImplementation(async (_id, max, lockMs) => {
+        worker.failedLoginAttempts += 1;
+        if (worker.failedLoginAttempts >= max) worker.loginLockedUntil = new Date(Date.now() + lockMs);
       });
 
       for (let attempt = 0; attempt < 5; attempt += 1) {
@@ -452,9 +453,9 @@ describe('AuthService', () => {
       const user = makeUser({ failedLoginAttempts: 0, loginLockedUntil: null });
       tenantRepository.findBySlug.mockResolvedValue(tenant);
       userRepository.findByEmail.mockResolvedValue(user);
-      userRepository.setLoginAttempts.mockImplementation(async (_id, attempts, lockedUntil) => {
-        user.failedLoginAttempts = attempts as number;
-        user.loginLockedUntil = lockedUntil as Date | null;
+      userRepository.recordLoginFailure.mockImplementation(async (_id, max, lockMs) => {
+        user.failedLoginAttempts += 1;
+        if (user.failedLoginAttempts >= max) user.loginLockedUntil = new Date(Date.now() + lockMs);
       });
 
       for (let attempt = 0; attempt < 5; attempt += 1) {

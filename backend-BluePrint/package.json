@@ -63,7 +63,7 @@
     "rxjs": "^7.8.1",
     "swagger-ui-express": "^5.0.0",
     "typeorm": "^0.3.20",
-    "uuid": "^9.0.1"
+    "uuid": "^11.1.1"
   },
   "devDependencies": {
     "@nestjs/cli": "^10.3.2",
@@ -115,6 +115,19 @@
       "^@modules/(.*)$": "<rootDir>/modules/$1",
       "^@infrastructure/(.*)$": "<rootDir>/infrastructure/$1",
       "^@config/(.*)$": "<rootDir>/config/$1"
+    }
+  },
+  "overrides": {
+    "@nestjs/platform-express": {
+      "body-parser": "1.20.9",
+      "multer": "2.5.0",
+      "express": "4.22.3"
+    },
+    "lodash": "4.18.1",
+    "js-yaml": "4.3.3",
+    "file-type": "21.3.4",
+    "@nestjs/typeorm": {
+      "uuid": "$uuid"
     }
   }
 }

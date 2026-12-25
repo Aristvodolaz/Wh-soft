@@ -1,9 +1,11 @@
 import './load-env';
 import { INestApplication, ValidationPipe, VersioningType } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { json, NextFunction, Request, Response } from 'express';
 import helmet from 'helmet';
 import { HttpExceptionFilter } from './shared/filters/http-exception.filter';
 import { LoggingInterceptor } from './shared/interceptors/logging.interceptor';
+import { SystemContextInterceptor } from './shared/interceptors/system-context.interceptor';
 import { TransformInterceptor } from './shared/interceptors/transform.interceptor';
 
 export const DEFAULT_CORS_ORIGINS = 'http://localhost:3040,http://localhost:3000';
@@ -39,13 +41,25 @@ export function configureApp(app: INestApplication): void {
     }
   }
 
+  // Behind a reverse proxy the client address is in X-Forwarded-For. Only the listed proxies are believed,
+  // otherwise a client could choose the address its login attempts are counted under.
+  app.getHttpAdapter().getInstance().set?.('trust proxy', process.env.APP_TRUST_PROXY ?? 'loopback');
   app.use(helmet({
     hsts: env === 'production' ? { maxAge: 31_536_000, includeSubDomains: true } : false,
   }));
+  // A regulation may hold 2 MB of text; other routes keep the default limit. The wrapper matters: Nest skips
+  // its own parser for ALL routes when it finds a middleware named jsonParser.
+  const kbJson = json({ limit: '3mb' });
+  app.use('/api/v1/kb', (req: Request & { _body?: boolean }, res: Response, next: NextFunction) =>
+    kbJson(req, res, (error?: unknown) => {
+      if (req.body !== undefined) req._body = true; // the default parser must not read the stream again
+      next(error);
+    }),
+  );
   app.enableCors({
     origin: parseCorsOrigins(corsOrigin),
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'X-Tenant-ID'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Tenant-ID', 'X-Client'], // X-Client: web selects the cookie session (R-02)
     credentials: true,
   });
   app.setGlobalPrefix('api');
@@ -62,7 +76,7 @@ export function configureApp(app: INestApplication): void {
     }),
   );
   app.useGlobalFilters(new HttpExceptionFilter());
-  app.useGlobalInterceptors(new LoggingInterceptor(), new TransformInterceptor());
+  app.useGlobalInterceptors(new LoggingInterceptor(), new TransformInterceptor(), new SystemContextInterceptor());
 
   if (env !== 'production') {
     const port = process.env.APP_PORT ?? '3030';

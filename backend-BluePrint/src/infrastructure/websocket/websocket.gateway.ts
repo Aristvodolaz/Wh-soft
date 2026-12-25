@@ -6,7 +6,7 @@ import {
   OnGatewayInit,
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
-import { Logger, Optional, Inject } from '@nestjs/common';
+import { Logger, Optional, Inject, OnModuleDestroy } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import { OnEvent } from '@nestjs/event-emitter';
@@ -15,12 +15,24 @@ import { DomainEvent } from '../../shared/domain/domain-event.base';
 import { parseCorsOrigins } from '../../bootstrap';
 import { SessionRepository } from '../../modules/auth/infrastructure/repositories/session.repository';
 import { readSocketToken } from './socket-token';
-import { eventsForTenant } from '../event-bus/event-outbox';
+import { eventsForTenant, mayReceive } from '../event-bus/event-outbox';
+import { runAsTenant } from '../../shared/database/tenant-context';
+import { OutboxWorker } from '../event-bus/outbox-worker.service';
+import { RowChange, RowChangeListener } from './row-change-listener';
+import {
+  clientAccess,
+  effectiveSubscriptionStatus,
+} from '../../modules/organization/domain/subscription-state';
+
+/** Dismissal, sign-out, a changed warehouse list and a blocked organisation reach open sockets in this time. */
+const RECHECK_MS = 60_000;
 
 interface AuthenticatedSocket extends Socket {
+  sessionId?: string;
   userId?: string;
   tenantId?: string;
   warehouseId?: string;
+  readWarehouses?: string[] | null;
 }
 
 /**
@@ -38,23 +50,78 @@ interface AuthenticatedSocket extends Socket {
   transports: ['websocket', 'polling'],
 })
 export class WmsWebSocketGateway
-  implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect
+  implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect, OnModuleDestroy
 {
   @WebSocketServer()
   server: Server;
 
   private readonly logger = new Logger(WmsWebSocketGateway.name);
   private readonly connectedClients = new Map<string, AuthenticatedSocket>();
+  private recheck?: NodeJS.Timeout;
 
   constructor(
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
     private readonly sessions: SessionRepository,
     @Optional() @Inject(DataSource) private readonly dataSource?: DataSource,
+    @Optional() private readonly outbox?: OutboxWorker,
+    @Optional() private readonly rows?: RowChangeListener,
   ) {}
 
   afterInit() {
     this.logger.log('WebSocket Gateway initialized');
+    this.outbox?.attachClients(() => this.connectedClients.values());
+    this.rows?.onChange((change) => this.sendRowChange(change));
+    this.recheck = setInterval(() => void this.recheckAccess(), RECHECK_MS);
+    this.recheck.unref();
+  }
+
+  onModuleDestroy() {
+    clearInterval(this.recheck);
+  }
+
+  /** Access of a session now; null when it is closed, the user is blocked or the organisation has no access. */
+  private async openAccess(sessionId: string, userId: string, tenantId: string) {
+    const access = await runAsTenant(tenantId, () => this.sessions.findOpenAccess(sessionId, userId, tenantId));
+    if (!access) return null;
+    // SUSPENDED, PENDING and archived organisations get no realtime events; read-only ones keep them.
+    const status = effectiveSubscriptionStatus({
+      subscriptionStatus: access.subscription_status,
+      trialEndsAt: access.trial_ends_at,
+      isActive: access.is_active,
+      activatedAt: access.activated_at,
+    });
+    return clientAccess(status) === 'NONE' ? null : access;
+  }
+
+  /** Public for tests. */
+  async recheckAccess(): Promise<void> {
+    for (const client of [...this.connectedClients.values()]) {
+      try {
+        const access = await this.openAccess(client.sessionId!, client.userId!, client.tenantId!);
+        if (access) client.readWarehouses = access.read_warehouse_ids ?? null;
+        else client.disconnect();
+      } catch (error) {
+        this.logger.warn(`Access recheck failed: ${(error as Error).message}`);
+        return; // the database is down: try again next time
+      }
+    }
+  }
+
+  private sendRowChange({ table, tenantId, warehouseId }: RowChange) {
+    const type = `${table === 'inventory_items' ? 'inventory' : table}.changed`;
+    const timestamp = new Date().toISOString();
+    const event = {
+      id: `${type}|${warehouseId}|${timestamp}`,
+      type,
+      payload: { warehouseId },
+      tenantId,
+      warehouseId,
+      timestamp,
+    };
+    for (const client of this.connectedClients.values()) {
+      if (mayReceive(client, event)) client.emit('event', event);
+    }
   }
 
   async handleConnection(client: AuthenticatedSocket) {
@@ -75,21 +142,19 @@ export class WmsWebSocketGateway
         tenantId?: string;
         warehouseId?: string;
       }>(token, { secret });
-      const session = payload.sid ? await this.sessions.findById(payload.sid) : null;
-      const sessionOpen =
-        session &&
-        !session.revokedAt &&
-        session.userId === payload.sub &&
-        session.expiresAt.getTime() > Date.now();
-      if (!sessionOpen) {
+      const { sid, sub, tenantId } = payload;
+      const access = sid && sub && tenantId ? await this.openAccess(sid, sub, tenantId) : null;
+      if (!access) {
         client.disconnect();
         return;
       }
 
       // Attach user info to socket
+      client.sessionId = sid;
       client.userId = payload.sub;
       client.tenantId = payload.tenantId;
       client.warehouseId = payload.warehouseId;
+      client.readWarehouses = access.read_warehouse_ids ?? null;
 
       this.connectedClients.set(client.id, client);
       this.logger.log(
@@ -128,18 +193,23 @@ export class WmsWebSocketGateway
 
   /** A reconnect asks for events this tenant missed. An unknown table returns nothing. */
   async replay(client: AuthenticatedSocket, body: { at?: string | null; id?: string | null }) {
-    if (!client.tenantId || !this.dataSource) return [];
+    const { tenantId } = client;
+    // Without a last event there is nothing to catch up on: the page has just loaded its data.
+    if (!tenantId || !body?.at || !this.dataSource) return [];
     try {
-      return await eventsForTenant(
-        {
-          query: async (text, params) => {
-            const result = await this.dataSource!.query(text, params);
-            return Array.isArray(result) ? (result as unknown[]) : [];
+      const events = await runAsTenant(tenantId, () =>
+        eventsForTenant(
+          {
+            query: async (text, params) => {
+              const result = await this.dataSource!.query(text, params);
+              return Array.isArray(result) ? (result as unknown[]) : [];
+            },
           },
-        },
-        client.tenantId,
-        { at: body?.at ?? null, id: body?.id ?? null },
+          tenantId,
+          { at: body?.at ?? null, id: body?.id ?? null },
+        ),
       );
+      return events.filter((event) => mayReceive(client, event));
     } catch {
       return [];
     }
@@ -154,9 +224,7 @@ export class WmsWebSocketGateway
     if (!event || !event.eventName) return;
 
     // Filter clients by tenant
-    const recipients = Array.from(this.connectedClients.values()).filter(
-      (client) => client.tenantId === event.tenantId,
-    );
+    const recipients = Array.from(this.connectedClients.values()).filter((client) => mayReceive(client, event));
 
     if (recipients.length === 0) return;
 

@@ -8,6 +8,12 @@ import { enqueueEvent, outboxId } from './event-outbox';
 @Injectable()
 export class EventBusService {
   private readonly logger = new Logger(EventBusService.name);
+  /** Ids this process already delivered in-process; the outbox relay skips them. Insertion-ordered, capped. */
+  private readonly recent = new Set<string>();
+
+  publishedHere(id: string): boolean {
+    return this.recent.has(id);
+  }
 
   constructor(
     private readonly eventEmitter: EventEmitter2,
@@ -51,6 +57,8 @@ export class EventBusService {
         this.logger.warn(`outbox insert skipped: ${(error as Error).message}`);
       }
     }
+    this.recent.add(id);
+    if (this.recent.size > 5000) this.recent.delete(this.recent.values().next().value as string);
     this.logger.debug(
       `Publishing domain event: ${event.eventName} [aggregate: ${event.aggregateId}]`,
     );

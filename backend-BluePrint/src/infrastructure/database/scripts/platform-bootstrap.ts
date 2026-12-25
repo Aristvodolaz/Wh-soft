@@ -68,7 +68,8 @@ async function bootstrap(): Promise<void> {
   const envPath = resolve(process.cwd(), envFile);
   if (!existsSync(envPath)) throw new Error(`${envFile} not found; create it for this local environment first`);
   config({ path: envPath, override: Boolean(process.env.ENV_FILE) });
-  process.env.ENV_FILE = envFile;
+  // Do not set ENV_FILE here: data-source.ts would then reload .env with override and replace the
+  // DB_* values the caller (e.g. run-with-env.cjs) already set. It applies the same rule as above.
 
   if (process.env.APP_ENV === 'production' || process.env.NODE_ENV === 'production') {
     throw new Error('platform bootstrap is refused in a production environment');

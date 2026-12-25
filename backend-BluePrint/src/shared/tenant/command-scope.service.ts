@@ -16,6 +16,11 @@ export interface ScopeRequest {
   movementType?: string;
 }
 
+/** The data source, or the caller's open transaction so that no second connection is taken. */
+interface Db {
+  query(sql: string, params?: unknown[]): Promise<unknown>;
+}
+
 const STORE_MOVES = new Set(['INBOUND', 'TRANSFER', 'RETURN', 'ADJUSTMENT']);
 
 @Injectable()
@@ -23,8 +28,9 @@ export class CommandScopeService {
   constructor(private readonly dataSource: DataSource) {}
 
   /** Load referenced rows and reject a foreign, inactive, or wrong-warehouse id before write. */
-  async assertCommand(request: ScopeRequest): Promise<void> {
+  async assertCommand(request: ScopeRequest, db: Db = this.dataSource): Promise<void> {
     const warehouse = await this.one(
+      db,
       `SELECT id, tenant_id AS "tenantId", is_active AS "isActive" FROM warehouses WHERE id = $1`,
       [request.warehouseId],
     );
@@ -36,15 +42,15 @@ export class CommandScopeService {
       throw AppException.unprocessable('Warehouse is inactive');
     }
 
-    const zone = request.zoneId ? await this.zone(request.zoneId) : undefined;
+    const zone = request.zoneId ? await this.zone(db, request.zoneId) : undefined;
     const cellIds = unique([...(request.cellIds ?? []), request.destinationCellId]);
-    const cells = await Promise.all(cellIds.map((id) => this.cell(id)));
-    const products = await Promise.all(unique(request.productIds).map((id) => this.product(id)));
-    const order = request.orderId ? await this.order(request.orderId) : undefined;
+    const cells = await Promise.all(cellIds.map((id) => this.cell(db, id)));
+    const products = await Promise.all(unique(request.productIds).map((id) => this.product(db, id)));
+    const order = request.orderId ? await this.order(db, request.orderId) : undefined;
     const inventoryItem = request.inventoryItemId
-      ? await this.item(request.inventoryItemId)
+      ? await this.item(db, request.inventoryItemId)
       : undefined;
-    const assignee = request.assigneeId ? await this.user(request.assigneeId) : undefined;
+    const assignee = request.assigneeId ? await this.user(db, request.assigneeId) : undefined;
     const otherCells = cells.filter((cell) => cell?.id !== request.destinationCellId);
     const destination = cells.find((cell) => cell?.id === request.destinationCellId);
 
@@ -68,16 +74,18 @@ export class CommandScopeService {
     }
   }
 
-  private zone(id: string): Promise<ScopedRow | null> {
+  private zone(db: Db, id: string): Promise<ScopedRow | null> {
     return this.one(
+      db,
       `SELECT id, tenant_id AS "tenantId", warehouse_id AS "warehouseId", is_active AS "isActive"
        FROM zones WHERE id = $1`,
       [id],
     );
   }
 
-  private cell(id: string): Promise<ScopedRow | null> {
+  private cell(db: Db, id: string): Promise<ScopedRow | null> {
     return this.one(
+      db,
       `SELECT c.id, c.tenant_id AS "tenantId", c.warehouse_id AS "warehouseId", c.is_active AS "isActive",
               z.type AS "zoneType", z.warehouse_id AS "zoneWarehouseId", z.is_active AS "zoneActive"
        FROM cells c JOIN zones z ON z.id = c.zone_id WHERE c.id = $1`,
@@ -85,36 +93,40 @@ export class CommandScopeService {
     );
   }
 
-  private product(id: string): Promise<ScopedRow | null> {
+  private product(db: Db, id: string): Promise<ScopedRow | null> {
     return this.one(
+      db,
       `SELECT id, tenant_id AS "tenantId", is_active AS "isActive" FROM products WHERE id = $1`,
       [id],
     );
   }
 
-  private order(id: string): Promise<ScopedRow | null> {
+  private order(db: Db, id: string): Promise<ScopedRow | null> {
     return this.one(
+      db,
       `SELECT id, tenant_id AS "tenantId", warehouse_id AS "warehouseId" FROM orders WHERE id = $1`,
       [id],
     );
   }
 
-  private item(id: string): Promise<ScopedRow | null> {
+  private item(db: Db, id: string): Promise<ScopedRow | null> {
     return this.one(
+      db,
       `SELECT id, tenant_id AS "tenantId", warehouse_id AS "warehouseId" FROM inventory_items WHERE id = $1`,
       [id],
     );
   }
 
-  private user(id: string): Promise<ScopedRow | null> {
+  private user(db: Db, id: string): Promise<ScopedRow | null> {
     return this.one(
+      db,
       `SELECT id, tenant_id AS "tenantId", is_active AS "isActive" FROM users WHERE id = $1`,
       [id],
     );
   }
 
-  private async one(sql: string, params: string[]): Promise<ScopedRow | null> {
-    const rows = await this.dataSource.query(sql, params);
+  private async one(db: Db, sql: string, params: string[]): Promise<ScopedRow | null> {
+    const rows = (await db.query(sql, params)) as unknown[];
     return (rows[0] as ScopedRow | undefined) ?? null;
   }
 }

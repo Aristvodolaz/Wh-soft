@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { EventBusService } from './event-bus.service';
+import { OutboxWorker } from './outbox-worker.service';
 
 @Module({
   imports: [
@@ -14,7 +15,7 @@ import { EventBusService } from './event-bus.service';
       ignoreErrors: false,
     }),
   ],
-  providers: [EventBusService],
-  exports: [EventBusService],
+  providers: [EventBusService, OutboxWorker],
+  exports: [EventBusService, OutboxWorker],
 })
 export class EventBusModule {}

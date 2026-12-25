@@ -5,7 +5,10 @@ export class TokenResponseDto {
   @ApiProperty({ description: 'Short-lived JWT access token' })
   accessToken: string;
 
-  @ApiProperty({ description: 'Long-lived refresh token for token rotation' })
+  @ApiProperty({
+    required: false,
+    description: 'Long-lived refresh token for rotation. Omitted for web (X-Client: web): it is set as an HttpOnly cookie.',
+  })
   refreshToken: string;
 
   @ApiProperty({ enum: Role, description: 'Authenticated user role' })

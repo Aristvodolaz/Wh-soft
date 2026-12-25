@@ -1,6 +1,35 @@
-version: '3.9'
+# On-premise installation. Copy .env.example to .env and fill it in, then: docker compose up -d --build
+# TLS: put a reverse proxy on this machine before the API. It must overwrite X-Forwarded-For.
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: 20m, max-file: '5' }
 
 services:
+  # ─────────────────────────────────────────────────────────────
+  # Migrations and the database role of the API. Runs once before each API start.
+  # ─────────────────────────────────────────────────────────────
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: runner
+    command: ['node', 'dist/infrastructure/database/scripts/deploy.js']
+    restart: 'no'
+    env_file:
+      - .env
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME:-wms_db}
+      ALLOW_REMOTE_DATABASE: 'true' # "postgres" is the container of this file
+    depends_on:
+      postgres:
+        condition: service_healthy
+    logging: *logging
+    networks:
+      - wms-network
+
   # ─────────────────────────────────────────────────────────────
   # WMS Backend API
   # ─────────────────────────────────────────────────────────────
@@ -12,21 +41,31 @@ services:
     container_name: wms-api
     restart: unless-stopped
     ports:
-      - '3030:3030'
+      # Only this machine by default. X-Forwarded-For is trusted, so do not open the port to the network.
+      - '${API_BIND:-127.0.0.1}:3030:3030'
     env_file:
       - .env
     environment:
+      APP_ENV: production
+      APP_PORT: 3030
       DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME:-wms_db}
+      DB_OWNER_USER: '' # the API must not know the owner of the tables
+      DB_OWNER_PASSWORD: ''
       REDIS_HOST: redis
+      REDIS_PORT: 6379
+      APP_TRUST_PROXY: ${APP_TRUST_PROXY:-uniquelocal} # the proxy on this machine arrives from the Docker network
     depends_on:
+      migrate:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
+    logging: *logging
     networks:
       - wms-network
-    volumes:
-      - api-logs:/app/logs
 
   # ─────────────────────────────────────────────────────────────
   # PostgreSQL 16
@@ -36,20 +75,21 @@ services:
     container_name: wms-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_USER: ${DB_USER:?set DB_USER in the environment}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in the environment}
+      POSTGRES_USER: ${DB_OWNER_USER:?set DB_OWNER_USER in .env}
+      POSTGRES_PASSWORD: ${DB_OWNER_PASSWORD:?set DB_OWNER_PASSWORD in .env}
       POSTGRES_DB: ${DB_NAME:-wms_db}
       PGDATA: /var/lib/postgresql/data/pgdata
     volumes:
       - pgdata:/var/lib/postgresql/data
     ports:
-      - '5432:5432'
+      - '127.0.0.1:5432:5432'
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U ${DB_USER} -d ${DB_NAME:-wms_db}']
+      test: ['CMD-SHELL', 'pg_isready -U ${DB_OWNER_USER} -d ${DB_NAME:-wms_db}']
       interval: 10s
       timeout: 5s
       retries: 5
       start_period: 20s
+    logging: *logging
     networks:
       - wms-network
 
@@ -66,16 +106,20 @@ services:
       --appendfsync everysec
       --maxmemory 256mb
       --maxmemory-policy allkeys-lru
+      --requirepass ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
     volumes:
       - redisdata:/data
     ports:
-      - '6379:6379'
+      - '127.0.0.1:6379:6379'
     healthcheck:
       test: ['CMD', 'redis-cli', 'ping']
       interval: 10s
       timeout: 3s
       retries: 5
       start_period: 10s
+    logging: *logging
     networks:
       - wms-network
 
@@ -87,6 +131,4 @@ volumes:
   pgdata:
     driver: local
   redisdata:
-    driver: local
-  api-logs:
     driver: local

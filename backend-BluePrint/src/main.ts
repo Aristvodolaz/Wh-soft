@@ -3,6 +3,7 @@ import { NestFactory } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
 
 import { AppModule } from './app.module';
+import { cluster, runWorkers, workerCount } from './workers';
 import { configureApp, resolveAppEnv } from './bootstrap';
 
 async function bootstrap() {
@@ -21,11 +22,15 @@ async function bootstrap() {
   // ── Graceful shutdown ────────────────────────────────────────────────────────
   app.enableShutdownHooks();
 
-  await app.listen(port, '0.0.0.0');
+  await app.listen(port, process.env.APP_HOST ?? '0.0.0.0');
   console.log(`[WMS] Backend running in ${env} mode on port ${port}`);
 }
 
-bootstrap().catch((err) => {
-  console.error('Fatal error during bootstrap:', err);
-  process.exit(1);
-});
+if (cluster.isPrimary && workerCount() > 1) {
+  runWorkers(workerCount());
+} else {
+  bootstrap().catch((err) => {
+    console.error('Fatal error during bootstrap:', err);
+    process.exit(1);
+  });
+}

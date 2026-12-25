@@ -12,7 +12,9 @@ const APP_ROLE = 'inventum_app';
 const ENVIRONMENTS = {
   // appEnv must be a value the backend accepts (development | test | production).
   development: { db: 'inventum_dev', appEnv: 'development', file: '.env.development.local' },
-  test: { db: 'inventum_test', appEnv: 'test', file: '.env.test.local' },
+  // extraDbs: approved additional names for the same environment (owner-approved 2026-12-18 for the
+  // fresh-migration verification). The database must still carry the environment marker to be used.
+  test: { db: 'inventum_test', extraDbs: ['inventum_r05_test', 'inventum_r05_upgrade_test', 'inventum_restore_test', 'inventum_restore_drill_test', 'inventum_join_test'], appEnv: 'test', file: '.env.test.local' },
   demo: { db: 'inventum_demo', appEnv: 'development', file: '.env.demo.local' },
 };
 
@@ -39,7 +41,8 @@ function checkLocalEnv(env, name) {
   if (!LOOPBACK.has(env.DB_HOST)) problems.push(`DB_HOST "${env.DB_HOST}" is not loopback`);
   if (Number(env.DB_PORT) !== PROJECT_PG_PORT) problems.push(`DB_PORT must be ${PROJECT_PG_PORT}`);
   if (env.DB_USER !== APP_ROLE) problems.push(`DB_USER must be ${APP_ROLE}`);
-  if (env.DB_NAME !== spec.db) problems.push(`DB_NAME must be ${spec.db}`);
+  const allowedDbs = [spec.db, ...(spec.extraDbs || [])];
+  if (!allowedDbs.includes(env.DB_NAME)) problems.push(`DB_NAME must be one of ${allowedDbs.join(', ')}`);
   if (!LOOPBACK.has(env.REDIS_HOST)) problems.push(`REDIS_HOST "${env.REDIS_HOST}" is not loopback`);
   if (Number(env.REDIS_PORT) !== PROJECT_REDIS_PORT) problems.push(`REDIS_PORT must be ${PROJECT_REDIS_PORT}`);
   return problems;

@@ -39,11 +39,11 @@ export class Tenant {
   @Column({ name: 'is_active', type: 'boolean', default: true })
   isActive: boolean;
 
-  @Column({ name: 'max_users', type: 'int', default: 5 })
-  maxUsers: number;
+  @Column({ name: 'max_users', type: 'int', nullable: true, default: 5 })
+  maxUsers: number | null;
 
-  @Column({ name: 'max_warehouses', type: 'int', default: 1 })
-  maxWarehouses: number;
+  @Column({ name: 'max_warehouses', type: 'int', nullable: true, default: 1 })
+  maxWarehouses: number | null;
 
   @Column({ type: 'jsonb', default: '{}' })
   settings: Record<string, unknown>;

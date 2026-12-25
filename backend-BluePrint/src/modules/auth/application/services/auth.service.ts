@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
 import { randomUUID } from 'crypto';
+import { bindTenant, runAsSystem } from '../../../../shared/database/tenant-context';
 import { JwtPayload } from '../../../../shared/decorators/current-user.decorator';
 import { AppException } from '../../../../shared/exceptions/app.exception';
 import { Role } from '../../../../shared/types/role.enum';
@@ -17,6 +18,7 @@ import {
   decideRefresh,
   digestRefreshToken,
 } from './session-policy';
+import { comparePassword, NO_PASSWORD_HASH, NO_PIN_HASH } from './password-check';
 
 interface JwtConfig {
   secret: string;
@@ -61,14 +63,17 @@ export class AuthService {
    * Called by LocalStrategy — throws AppException (→ 401) on failure.
    */
   async validateUser(email: string, password: string, tenantSlug: string): Promise<User> {
-    const tenant = await this.tenantRepository.findBySlug(tenantSlug);
+    const tenant = await runAsSystem(() => this.tenantRepository.findBySlug(tenantSlug));
     if (!tenant) {
+      await comparePassword(password, NO_PASSWORD_HASH);
       this.logger.warn('Login attempt for an unknown tenant');
       throw AppException.unauthorized('Invalid credentials');
     }
 
+    bindTenant(tenant.id);
     const user = await this.userRepository.findByEmail(email, tenant.id);
     if (!user) {
+      await comparePassword(password, NO_PASSWORD_HASH);
       this.logger.warn('Login attempt for an unknown account');
       throw AppException.unauthorized('Invalid credentials');
     }
@@ -79,14 +84,14 @@ export class AuthService {
       throw AppException.unauthorized('Password login is not available for this account');
     }
 
-    const passwordValid = await bcrypt.compare(password, user.passwordHash);
+    const passwordValid = await comparePassword(password, user.passwordHash);
     if (!passwordValid) {
-      await this.recordFailure(user);
+      await this.userRepository.recordLoginFailure(user.id, MAX_FAILED_LOGINS, LOGIN_LOCK_MS);
       this.logger.warn(`Failed password login for user ${user.id}`);
       throw AppException.unauthorized('Invalid credentials');
     }
 
-    await this.userRepository.setLoginAttempts(user.id, 0, null);
+    await this.userRepository.clearLoginAttempts(user.id);
     return user;
   }
 
@@ -96,13 +101,16 @@ export class AuthService {
    * Called by MobilePinStrategy.
    */
   async validatePin(email: string, pin: string, tenantSlug: string): Promise<User> {
-    const tenant = await this.tenantRepository.findBySlug(tenantSlug);
+    const tenant = await runAsSystem(() => this.tenantRepository.findBySlug(tenantSlug));
     if (!tenant) {
+      await comparePassword(pin, NO_PIN_HASH);
       throw AppException.unauthorized('Invalid credentials');
     }
 
+    bindTenant(tenant.id);
     const user = await this.userRepository.findByEmail(email, tenant.id);
     if (!user) {
+      await comparePassword(pin, NO_PIN_HASH);
       throw AppException.unauthorized('Invalid credentials');
     }
 
@@ -116,14 +124,14 @@ export class AuthService {
       throw AppException.unauthorized('PIN login is not configured for this account');
     }
 
-    const pinValid = await bcrypt.compare(pin, user.pinHash);
+    const pinValid = await comparePassword(pin, user.pinHash);
     if (!pinValid) {
-      await this.recordFailure(user);
+      await this.userRepository.recordLoginFailure(user.id, MAX_FAILED_LOGINS, LOGIN_LOCK_MS);
       this.logger.warn(`Failed PIN login for user ${user.id}`);
       throw AppException.unauthorized('Invalid credentials');
     }
 
-    await this.userRepository.setLoginAttempts(user.id, 0, null);
+    await this.userRepository.clearLoginAttempts(user.id);
     return user;
   }
 
@@ -218,15 +226,6 @@ export class AuthService {
     if (lockedUntil > Date.now()) {
       throw AppException.unauthorized('Too many attempts. Try again later.');
     }
-    if (lockedUntil > 0) user.failedLoginAttempts = 0;
-  }
-
-  private async recordFailure(user: User): Promise<void> {
-    const attempts = (user.failedLoginAttempts ?? 0) + 1;
-    const lockedUntil = attempts >= MAX_FAILED_LOGINS ? new Date(Date.now() + LOGIN_LOCK_MS) : null;
-    user.failedLoginAttempts = attempts;
-    user.loginLockedUntil = lockedUntil;
-    await this.userRepository.setLoginAttempts(user.id, attempts, lockedUntil);
   }
 
   private readRefreshPayload(token: string): JwtPayload {
@@ -261,6 +260,8 @@ export class AuthService {
       role: user.role,
       sid: sessionId,
       typ: 'access',
+      ...(typeof user.canWrite === 'boolean' ? { can_write: user.canWrite } : {}),
+      ...(Array.isArray(user.readWarehouseIds) ? { read_warehouses: user.readWarehouseIds } : {}),
     };
     const refreshPayload: JwtPayload = {
       ...accessPayload,

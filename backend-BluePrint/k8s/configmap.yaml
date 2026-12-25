@@ -9,6 +9,10 @@ metadata:
 data:
   APP_PORT: "3030"
   APP_ENV: "production"
+  # Address of the web application. Production starts only with explicit HTTPS origins.
+  APP_CORS_ORIGIN: "https://inventum.example.com"
+  # The ingress controller reaches the pods from the cluster network.
+  APP_TRUST_PROXY: "uniquelocal"
   DB_PORT: "5432"
   REDIS_PORT: "6379"
   DB_SSL: "true"

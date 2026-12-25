@@ -1,3 +1,4 @@
+import { mayReceive } from './event-outbox';
 import {
   deliverToTenant,
   enqueueEvent,
@@ -127,5 +128,20 @@ describe('domain outbox delivery', () => {
     expect(deliverToTenant([socket('tenant-b')], row('a2', 'tenant-a', first[1].timestamp))).toBe(
       0,
     );
+  });
+});
+
+describe('mayReceive', () => {
+  const event = (payload: Record<string, unknown>) => ({ tenantId: 't1', payload });
+
+  it('keeps events inside the organisation and inside the allowed warehouses', () => {
+    expect(mayReceive({ tenantId: 't1' }, event({}))).toBe(true);
+    expect(mayReceive({ tenantId: 't1', readWarehouses: null }, event({}))).toBe(true);
+    expect(mayReceive({ tenantId: 't2' }, event({}))).toBe(false);
+    expect(mayReceive({}, event({}))).toBe(false);
+    expect(mayReceive({ tenantId: 't1', readWarehouses: ['w1'] }, event({ warehouseId: 'w1' }))).toBe(true);
+    expect(mayReceive({ tenantId: 't1', readWarehouses: ['w1'] }, event({ warehouseId: 'w2' }))).toBe(false);
+    expect(mayReceive({ tenantId: 't1', readWarehouses: ['w1'] }, event({}))).toBe(false);
+    expect(mayReceive({ tenantId: 't1', readWarehouses: [] }, event({ warehouseId: 'w1' }))).toBe(false);
   });
 });

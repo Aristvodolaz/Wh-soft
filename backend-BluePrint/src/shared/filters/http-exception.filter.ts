@@ -40,6 +40,14 @@ export class HttpExceptionFilter implements ExceptionFilter {
       status = HttpStatus.BAD_REQUEST;
       code = exception.code;
       message = exception.message;
+    } else if ((exception as { code?: unknown } | null)?.code === 'IV001') {
+      // enforce_plan_limit() trigger: the organisation reached the count its plan allows.
+      const { message: limit, detail } = exception as { message: string; detail?: string };
+      const users = limit.includes('PLAN_USER_LIMIT');
+      status = HttpStatus.CONFLICT;
+      code = users ? 'PLAN_USER_LIMIT' : 'PLAN_WAREHOUSE_LIMIT';
+      message = `Достигнут предел тарифа: ${users ? 'активных пользователей' : 'складов'} — ${detail}. Чтобы добавить ещё, смените тариф.`;
+      details = { limit: Number(detail) };
     } else if (exception instanceof Error) {
       this.logger.error(`Unhandled error: ${exception.message}`, exception.stack);
     }
@@ -56,7 +64,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
 
     if (status >= 500) {
       this.logger.error(
-        `${request.method} ${request.url} ${status}`,
+        `${request.method} ${request.url.split('?')[0]} ${status}`,
         exception instanceof Error ? exception.stack : String(exception),
       );
     }

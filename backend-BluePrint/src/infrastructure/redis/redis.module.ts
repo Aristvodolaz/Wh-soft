@@ -15,10 +15,8 @@ import { REDIS_CLIENT } from './redis.constants';
           port: config.get<number>('REDIS_PORT', 6379),
           password: config.get<string>('REDIS_PASSWORD') || undefined,
           maxRetriesPerRequest: 3,
-          retryStrategy: (times: number) => {
-            if (times > 10) return null;
-            return Math.min(times * 100, 3000);
-          },
+          // Never give up: every request needs the rate limiter, and a closed client would stay closed until a restart.
+          retryStrategy: (times: number) => Math.min(times * 100, 3000),
           enableReadyCheck: true,
           lazyConnect: false,
         });

@@ -1,8 +1,10 @@
 import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { ConfigModule, ConfigService } from '@nestjs/config';
+import { RowChangeListener } from './row-change-listener';
 import { WmsWebSocketGateway } from './websocket.gateway';
 import { AuthModule } from '../../modules/auth/auth.module';
+import { EventBusModule } from '../event-bus/event-bus.module';
 
 @Module({
   imports: [
@@ -17,8 +19,9 @@ import { AuthModule } from '../../modules/auth/auth.module';
       }),
     }),
     AuthModule,
+    EventBusModule,
   ],
-  providers: [WmsWebSocketGateway],
+  providers: [WmsWebSocketGateway, RowChangeListener],
   exports: [WmsWebSocketGateway],
 })
 export class WebSocketModule {}
