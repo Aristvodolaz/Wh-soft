@@ -10,6 +10,7 @@ import { assertTestDatabase } from '../src/infrastructure/database/seeds/seed-po
 function fakeRedis() {
   const counters = new Map<string, number>();
   return {
+    disconnect: () => undefined,
     pipeline() {
       const ops: Array<() => unknown> = [];
       const chain = {
