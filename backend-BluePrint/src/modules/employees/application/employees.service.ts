@@ -46,6 +46,7 @@ export class EmployeesService {
         id: randomUUID(),
         tenantId: actor.tenantId,
         actorId: actor.sub,
+        allowed: actor.read_warehouses,
       }),
     );
   }

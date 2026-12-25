@@ -87,6 +87,7 @@ describePg('postgres employees', () => {
       last_name varchar(100) NOT NULL,
       role varchar(30) NOT NULL,
       is_active boolean NOT NULL DEFAULT true,
+      read_warehouse_ids uuid[],
       UNIQUE (tenant_id, email)
     )`);
     await admin.query(`CREATE TABLE user_sessions (

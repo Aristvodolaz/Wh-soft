@@ -133,6 +133,7 @@ export async function createEmployee(
     lastName: string;
     role: string;
     warehouseId: string;
+    allowed?: string[] | null;
   },
 ): Promise<EmployeeRecord> {
   assertRole(input.role);
@@ -148,8 +149,8 @@ export async function createEmployee(
   const passwordHash = await bcrypt.hash(input.password, 12);
   const pinHash = input.pin ? await bcrypt.hash(input.pin, 10) : null;
   const inserted = (await sql.query(
-    `INSERT INTO users (id, tenant_id, email, password_hash, pin_hash, first_name, last_name, role, is_active)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, true)
+    `INSERT INTO users (id, tenant_id, email, password_hash, pin_hash, first_name, last_name, role, is_active, read_warehouse_ids)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, true, $9::uuid[])
      ON CONFLICT (tenant_id, email) DO NOTHING
      RETURNING id`,
     [
@@ -161,6 +162,7 @@ export async function createEmployee(
       input.firstName,
       input.lastName,
       input.role,
+      input.allowed ?? null,
     ],
   )) as Array<{ id: string }>;
   if (!inserted.length) throw AppException.conflict('Email is already used in this tenant');
