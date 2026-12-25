@@ -7,6 +7,8 @@ import { useProducts } from '@/features/inventory/api/use-inventory'
 import { useOrders } from '@/features/orders/api/use-orders'
 import { Search, Warehouse, Package, ShoppingCart, Truck, LayoutDashboard, X } from 'lucide-react'
 import { cn } from '@/shared/lib/cn'
+import { Button } from '@/shared/ui/button'
+import { isAxiosError } from 'axios'
 
 interface CommandItem {
   id: string
@@ -24,9 +26,16 @@ export function CommandPalette() {
   const inputRef = useRef<HTMLInputElement>(null)
   const router = useRouter()
 
-  const { data: warehouses } = useWarehouses()
-  const { data: products } = useProducts()
-  const { data: orders } = useOrders()
+  const warehousesQuery = useWarehouses()
+  const productsQuery = useProducts()
+  const ordersQuery = useOrders()
+  const warehouses = warehousesQuery.data
+  const products = productsQuery.data
+  const orders = ordersQuery.data
+  // A role without access to a list (403) is normal here, not a failure to report.
+  const failed = [warehousesQuery, productsQuery, ordersQuery].filter(
+    (q) => q.isLoadingError && !(isAxiosError(q.error) && q.error.response?.status === 403),
+  )
 
   const staticItems: CommandItem[] = [
     { id: 'dashboard', label: 'Дашборд', icon: <LayoutDashboard className="h-4 w-4" />, href: '/dashboard', group: 'Навигация' },
@@ -160,6 +169,12 @@ export function CommandPalette() {
 
         {/* Results */}
         <div className="max-h-80 overflow-y-auto py-2">
+          {query.trim() !== '' && failed.length > 0 && (
+            <div role="alert" className="flex items-center justify-between gap-3 px-4 py-2 text-sm text-neutral-700 dark:text-neutral-200">
+              Поиск неполный: часть данных не загружена
+              <Button size="sm" variant="secondary" onClick={() => failed.forEach((q) => q.refetch())}>Повторить</Button>
+            </div>
+          )}
           {Object.entries(grouped).length === 0 ? (
             <p className="px-4 py-8 text-center text-sm text-neutral-400">Ничего не найдено</p>
           ) : (

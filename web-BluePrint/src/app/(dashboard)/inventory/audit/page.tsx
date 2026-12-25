@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { useState, useMemo, useEffect } from 'react'
 import { useInventory } from '@/features/inventory/api/use-inventory'
 import { inventoryApi } from '@/features/inventory/api/inventory-api'
@@ -12,6 +13,7 @@ import { Badge } from '@/shared/ui/badge'
 import { Card } from '@/shared/ui/card'
 import { TableSkeleton } from '@/shared/ui/skeleton'
 import { EmptyState } from '@/shared/ui/empty-state'
+import { QueryError } from '@/shared/ui/query-error'
 import type { InventoryItem } from '@/entities/inventory/types'
 import { ClipboardCheck, AlertTriangle, CheckCircle2, RefreshCw } from 'lucide-react'
 import toast from 'react-hot-toast'
@@ -35,9 +37,12 @@ function adjustmentFailureText(error: unknown): string {
 }
 
 export default function InventoryAuditPage() {
-  const { data: warehouses } = useWarehouses()
+  const warehousesQuery = useWarehouses()
+  const warehouses = warehousesQuery.data
   const { selectedWarehouseId, setWarehouse } = useAuthStore()
-  const { data: items, isLoading, refetch } = useInventory(selectedWarehouseId ?? '')
+  const inventoryQuery = useInventory(selectedWarehouseId ?? '')
+  const { data: items, isLoading, refetch } = inventoryQuery
+  const failed = [warehousesQuery, inventoryQuery].find((q) => q.isLoadingError)
 
   const [auditMap, setAuditMap] = useState<Record<string, AuditRow>>({})
   const [submitting, setSubmitting] = useState(false)
@@ -78,7 +83,7 @@ export default function InventoryAuditPage() {
     if (!selectedWarehouseId) return
     const toAdjust = discrepancies.filter((r) => !isNaN(Number(r.physicalCount)))
     if (!toAdjust.length) {
-      toast('Нет расхождений для корректировки', { icon: '✅' })
+      toast('Нет расхождений для корректировки')
       return
     }
 
@@ -129,7 +134,7 @@ export default function InventoryAuditPage() {
   const resetAudit = () => {
     setAuditMap({})
     setRowErrors({})
-    toast('Данные инвентаризации сброшены', { icon: '🔄' })
+    toast('Данные инвентаризации сброшены')
   }
 
   return (
@@ -137,7 +142,7 @@ export default function InventoryAuditPage() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-neutral-900 flex items-center gap-2">
+          <h1 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100 flex items-center gap-2">
             <ClipboardCheck className="h-6 w-6 text-primary-600" />
             Инвентаризация
           </h1>
@@ -157,6 +162,13 @@ export default function InventoryAuditPage() {
               ))}
             </Select>
           )}
+          <Link
+            href="/inventory/counts"
+            className="inline-flex items-center gap-1.5 h-8 px-3 text-sm font-medium rounded-md border border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50 transition-colors"
+          >
+            <ClipboardCheck className="h-4 w-4" />
+            Ведомости
+          </Link>
           <Button variant="secondary" size="sm" onClick={resetAudit}>
             <RefreshCw className="h-4 w-4" />
             Сбросить
@@ -179,7 +191,7 @@ export default function InventoryAuditPage() {
       )}
 
       {/* Summary cards */}
-      <div className="grid grid-cols-3 gap-4">
+      {!failed && <div className="grid grid-cols-3 gap-4">
         <Card className="p-4 flex items-center gap-3">
           <div className="h-9 w-9 rounded-lg bg-primary-50 flex items-center justify-center shrink-0">
             <ClipboardCheck className="h-5 w-5 text-primary-600" />
@@ -209,18 +221,20 @@ export default function InventoryAuditPage() {
             <p className="text-xs text-neutral-500">Скорректировано</p>
           </div>
         </Card>
-      </div>
+      </div>}
 
       {/* Audit table */}
       <Card>
         <div className="px-4 py-3 border-b border-neutral-100">
-          <h3 className="text-sm font-semibold text-neutral-700">Список позиций</h3>
+          <h3 className="text-sm font-semibold text-neutral-700 dark:text-neutral-200">Список позиций</h3>
           <p className="text-xs text-neutral-400 mt-0.5">
             Введите фактическое количество. Расхождения подсвечиваются автоматически.
           </p>
         </div>
 
-        {!selectedWarehouseId ? (
+        {failed ? (
+          <QueryError query={failed} />
+        ) : !selectedWarehouseId ? (
           <EmptyState title="Выберите склад" description="Выберите склад для начала инвентаризации" />
         ) : isLoading ? (
           <TableSkeleton rows={10} cols={5} />

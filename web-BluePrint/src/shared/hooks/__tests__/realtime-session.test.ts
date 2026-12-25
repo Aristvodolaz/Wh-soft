@@ -58,6 +58,17 @@ describe('RealtimeSession', () => {
     expect(box.received).toHaveLength(2)
   })
 
+  it('after a break asks for everything since it connected, even when no event had come', () => {
+    const box = harness()
+    box.session.start('token-a')
+    const replay = jest.fn(async () => [] as WireEvent[])
+    box.sockets[0].replay = replay
+    box.sockets[0].fire('connect')
+    box.sockets[0].fire('connected', { timestamp: '2026-06-01T00:00:00.000Z' })
+    box.sockets[0].fire('connect')
+    expect(replay.mock.calls).toEqual([[{ at: null, id: null }], [{ at: '2026-06-01T00:00:00.000Z', id: null }]])
+  })
+
   it('does not reconnect after logout and replaces the socket when the token changes', () => {
     const box = harness()
     box.session.start('token-a')

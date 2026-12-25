@@ -11,11 +11,7 @@ export default function LoginPage() {
       <div className="w-full max-w-md">
         {/* Logo */}
         <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-12 h-12 bg-primary-500 rounded-xl mb-4">
-            <svg viewBox="0 0 24 24" fill="white" className="w-7 h-7">
-              <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" stroke="white" strokeWidth="2" fill="none" strokeLinecap="round" strokeLinejoin="round"/>
-            </svg>
-          </div>
+          <img src="/brand/inventum-symbol.svg" alt="" width={48} height={48} className="mx-auto mb-4" />
           <h1 className="text-2xl font-bold text-neutral-900">Инвентум</h1>
           <p className="text-sm text-neutral-500 mt-1">Система управления складом</p>
         </div>

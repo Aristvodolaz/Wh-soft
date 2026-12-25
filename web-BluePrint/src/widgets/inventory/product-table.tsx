@@ -93,11 +93,13 @@ export function ProductTable({ products = [], loading, onEdit, onSelect }: Produ
     {
       key: 'id' as const,
       header: '',
-      className: 'w-16',
+      className: 'w-24',
       render: (row: Product) => (
-        <Button variant="ghost" size="icon-sm" onClick={(e) => { e.stopPropagation(); onEdit?.(row) }}>
-          <Pencil className="h-4 w-4" />
-        </Button>
+        <div className="flex items-center gap-1">
+          <Button variant="ghost" size="icon-sm" onClick={(e) => { e.stopPropagation(); onEdit?.(row) }}>
+            <Pencil className="h-4 w-4" />
+          </Button>
+        </div>
       ),
     },
   ]

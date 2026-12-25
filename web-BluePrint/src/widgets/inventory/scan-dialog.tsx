@@ -1,11 +1,13 @@
 'use client'
 
 import { useState, useRef, useEffect, useCallback } from 'react'
+import { isAxiosError } from 'axios'
 import { Modal } from '@/shared/ui/modal'
 import { Input } from '@/shared/ui/input'
 import { Button } from '@/shared/ui/button'
 import { Badge } from '@/shared/ui/badge'
 import { Skeleton } from '@/shared/ui/skeleton'
+import { QueryError } from '@/shared/ui/query-error'
 import { useScanBarcode } from '@/features/inventory/api/use-inventory'
 import { Barcode, Package, MapPin, AlertCircle, Camera } from 'lucide-react'
 import { useAuthStore } from '@/features/auth/store/auth-store'
@@ -53,7 +55,9 @@ export function ScanDialog({ open, onClose, onSelectItem }: ScanDialogProps) {
   const inputRef = useRef<HTMLInputElement>(null)
 
   const warehouseId = selectedWarehouseId ?? ''
-  const { data: result, isLoading, isError } = useScanBarcode(submitted, warehouseId)
+  const scanQuery = useScanBarcode(submitted, warehouseId)
+  const { data: result, isLoading, isError } = scanQuery
+  const notFound = isAxiosError(scanQuery.error) && scanQuery.error.response?.status === 404
 
   const handleScan = useCallback((code: string) => {
     setRawInput(code)
@@ -110,7 +114,9 @@ export function ScanDialog({ open, onClose, onSelectItem }: ScanDialogProps) {
           </div>
         )}
 
-        {isError && submitted && (
+        {isError && submitted && !notFound && <QueryError query={scanQuery} className="py-4" />}
+
+        {isError && submitted && notFound && (
           <div className="flex items-center gap-2 text-danger-600 bg-danger-50 rounded-lg p-3 text-sm">
             <AlertCircle className="h-4 w-4 shrink-0" />
             <span>Штрихкод не найден: <span className="font-mono">{submitted}</span></span>

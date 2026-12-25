@@ -16,7 +16,8 @@ export const warehouseKeys = {
   all: ['warehouses'] as const,
   detail: (id: string) => ['warehouses', id] as const,
   zones: (warehouseId: string) => ['warehouses', warehouseId, 'zones'] as const,
-  cellMap: (warehouseId: string) => ['warehouses', warehouseId, 'cell-map'] as const,
+  // Under 'inventory' so every stock event and stock mutation refreshes the map.
+  cellMap: (warehouseId: string) => ['inventory', 'cell-map', warehouseId] as const,
   cells: (warehouseId: string, zoneId: string) =>
     ['warehouses', warehouseId, 'zones', zoneId, 'cells'] as const,
 }
@@ -75,6 +76,7 @@ export function useCellMap(warehouseId: string) {
     queryKey: warehouseKeys.cellMap(warehouseId),
     queryFn: () => warehouseApi.listCellMap(warehouseId),
     enabled: !!warehouseId,
+    refetchInterval: 60_000,
   })
 }
 
@@ -105,6 +107,7 @@ export function useBulkCreateCells() {
       warehouseApi.bulkCreateCells(dto),
     onSuccess: (data, vars) => {
       qc.invalidateQueries({ queryKey: warehouseKeys.zones(vars.warehouseId) })
+      qc.invalidateQueries({ queryKey: warehouseKeys.cellMap(vars.warehouseId) })
       toast.success(`Создано ${data.created} ячеек`)
     },
     onError: () => toast.error('Ошибка создания ячеек'),

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useCallback, useMemo, useEffect } from 'react'
+import { useState, useCallback, useMemo } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { roleFromServer, type EmployeeProfile } from '@/features/employees/store/employee-store'
 import { employeesApi } from '@/features/employees/api/employees-api'
@@ -16,9 +16,11 @@ import { Select } from '@/shared/ui/select'
 import { Button } from '@/shared/ui/button'
 import { Badge } from '@/shared/ui/badge'
 import { Modal } from '@/shared/ui/modal'
-import { Skeleton } from '@/shared/ui/skeleton'
+import { Skeleton, TableSkeleton } from '@/shared/ui/skeleton'
 import { EmptyState } from '@/shared/ui/empty-state'
+import { QueryError } from '@/shared/ui/query-error'
 import { Table } from '@/shared/ui/table'
+import { AssignTaskForm } from '@/widgets/tasks/assign-task-form'
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend,
 } from 'recharts'
@@ -47,11 +49,12 @@ function kpiByTypeToRows(byType: EmployeeKpi['byType'] | undefined) {
   }))
 }
 import { Role } from '@/entities/auth/types'
-import { TaskStatus } from '@/entities/task/types'
+import { TASK_TYPE_LABELS, TaskStatus } from '@/entities/task/types'
 import type { Task } from '@/entities/task/types'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
+import { employeeSchema } from './form-schema'
 import toast from 'react-hot-toast'
 
 // ─── helpers ─────────────────────────────────────────────────────────────────
@@ -97,18 +100,6 @@ const TASK_STATUS_BADGE: Record<string, 'pending' | 'in-progress' | 'completed' 
 
 // ─── Form schema ──────────────────────────────────────────────────────────────
 
-const employeeSchema = z.object({
-  id: z.string().uuid('Введите корректный UUID'),
-  firstName: z.string().min(1, 'Обязательное поле'),
-  lastName: z.string().min(1, 'Обязательное поле'),
-  email: z.string().email('Введите email'),
-  role: z.nativeEnum(Role),
-  phone: z.string().optional(),
-  hiredAt: z.string().optional(),
-  notes: z.string().optional(),
-  isActive: z.boolean().default(true),
-  password: z.string().optional(),
-})
 type EmployeeForm = z.infer<typeof employeeSchema>
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
@@ -124,7 +115,7 @@ function EmployeeFormModal({
 }) {
   const [copied, setCopied] = useState(false)
 
-  const form = useForm<EmployeeForm>({
+  const form = useForm<z.input<typeof employeeSchema>, unknown, EmployeeForm>({
     resolver: zodResolver(employeeSchema),
     defaultValues: initial
       ? { ...initial }
@@ -281,7 +272,8 @@ function EmployeeKpiPanel({ employeeId }: { employeeId: string }) {
   const [to, setTo] = useState(toDateStr(today))
   const [submitted, setSubmitted] = useState({ from: toDateStr(monthAgo), to: toDateStr(today) })
 
-  const { data: kpi, isLoading } = useEmployeeKpi(employeeId, submitted.from, submitted.to)
+  const kpiQuery = useEmployeeKpi(employeeId, submitted.from, submitted.to)
+  const { data: kpi, isLoading } = kpiQuery
 
   const byTypeData = kpiByTypeToRows(kpi?.byType).map((t) => ({
     name: t.type,
@@ -327,6 +319,8 @@ function EmployeeKpiPanel({ employeeId }: { employeeId: string }) {
             </Card>
           ))}
         </div>
+      ) : kpiQuery.isLoadingError ? (
+        <QueryError query={kpiQuery} />
       ) : !kpi ? (
         <EmptyState
           icon={<BarChart2 className="h-10 w-10" />}
@@ -403,7 +397,8 @@ function EmployeeKpiPanel({ employeeId }: { employeeId: string }) {
 // ─── Tasks Panel ──────────────────────────────────────────────────────────────
 
 function EmployeeTasksPanel({ employeeId }: { employeeId: string }) {
-  const { data: tasks, isLoading } = useTasks()
+  const tasksQuery = useTasks()
+  const { data: tasks, isLoading } = tasksQuery
 
   const myTasks = tasks?.filter((t) => t.assignedTo === employeeId) ?? []
 
@@ -416,6 +411,8 @@ function EmployeeTasksPanel({ employeeId }: { employeeId: string }) {
       </div>
     )
   }
+
+  if (tasksQuery.isLoadingError) return <QueryError query={tasksQuery} />
 
   if (!myTasks.length) {
     return (
@@ -473,23 +470,19 @@ function QuickAssignModal({
   employee: EmployeeProfile
   onClose: () => void
 }) {
-  const { data: tasks, isLoading } = useTasks()
+  const tasksQuery = useTasks()
+  const { data: tasks, isLoading } = tasksQuery
   const assignTask = useAssignTask()
-  const [assigneeUuid, setAssigneeUuid] = useState(employee.id)
-  useEffect(() => setAssigneeUuid(employee.id), [employee.id])
+  const users = (useUsers().data ?? []).filter((u) => u.isActive)
+  const [assigneeId, setAssigneeId] = useState(employee.isActive ? employee.id : '')
 
   const pending = (tasks ?? []).filter(
     (t) => t.status === TaskStatus.PENDING && !t.assignedTo,
   )
 
   const handleAssign = async (task: Task) => {
-    const parsed = z.string().uuid().safeParse(assigneeUuid.trim())
-    if (!parsed.success) {
-      toast.error('Введите корректный UUID пользователя (users.id — учётная запись WMS).')
-      return
-    }
     try {
-      await assignTask.mutateAsync({ taskId: task.id, userId: parsed.data })
+      await assignTask.mutateAsync({ taskId: task.id, userId: assigneeId })
       onClose()
     } catch {
       // toast в useAssignTask
@@ -504,23 +497,20 @@ function QuickAssignModal({
       size="lg"
     >
       <div className="p-6 space-y-4">
-        <Input
-          label="UUID исполнителя (users.id)"
-          placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-          className="font-mono text-sm"
-          value={assigneeUuid}
-          onChange={(e) => setAssigneeUuid(e.target.value)}
-        />
-        <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-          Можно вставить любой UUID из БД <code className="font-mono">users</code>. ID из карточки
-          сотрудника подставлен по умолчанию — замените при необходимости.
-        </p>
+        <Select label="Сотрудник" required value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)}>
+          <option value="">Выберите сотрудника</option>
+          {users.map((u) => (
+            <option key={u.id} value={u.id}>{u.firstName} {u.lastName}</option>
+          ))}
+        </Select>
         {isLoading ? (
           <div className="space-y-2">
             {Array.from({ length: 3 }).map((_, i) => (
               <Skeleton key={i} className="h-12 w-full rounded" />
             ))}
           </div>
+        ) : tasksQuery.isLoadingError ? (
+          <QueryError query={tasksQuery} />
         ) : !pending.length ? (
           <EmptyState
             icon={<ClipboardList className="h-10 w-10" />}
@@ -548,7 +538,7 @@ function QuickAssignModal({
                   <Button
                     size="xs"
                     onClick={() => handleAssign(t)}
-                    disabled={assignTask.isPending}
+                    disabled={!assigneeId || assignTask.isPending}
                   >
                     <Zap className="h-3 w-3" /> Назначить
                   </Button>
@@ -567,85 +557,49 @@ function QuickAssignModal({
   )
 }
 
-/** Назначение без выбора сотрудника — только задача + UUID пользователя */
-function AssignTaskByUuidModal({ onClose }: { onClose: () => void }) {
-  const { data: tasks, isLoading } = useTasks()
-  const assignTask = useAssignTask()
-  const pending = (tasks ?? []).filter(
+/** Сначала задача, затем сотрудник её склада. */
+function AssignTaskModal({ onClose }: { onClose: () => void }) {
+  const tasksQuery = useTasks()
+  const pending = (tasksQuery.data ?? []).filter(
     (t) => t.status === TaskStatus.PENDING && !t.assignedTo,
   )
   const [taskId, setTaskId] = useState('')
-  const [userUuid, setUserUuid] = useState('')
-  useEffect(() => {
-    if (pending.length && !taskId) setTaskId(pending[0].id)
-  }, [pending, taskId])
-
-  const handleSubmit = async () => {
-    const u = z.string().uuid().safeParse(userUuid.trim())
-    if (!u.success) {
-      toast.error('Введите корректный UUID пользователя (users.id).')
-      return
-    }
-    if (!taskId) {
-      toast.error('Выберите задачу.')
-      return
-    }
-    try {
-      await assignTask.mutateAsync({ taskId, userId: u.data })
-      onClose()
-    } catch {
-      /* toast в useAssignTask */
-    }
-  }
+  const task = pending.find((t) => t.id === taskId) ?? pending[0]
 
   return (
-    <Modal open onClose={onClose} title="Назначить задачу по UUID" size="lg">
-      <div className="p-6 space-y-4">
-        <p className="text-sm text-neutral-600 dark:text-neutral-400">
-          Укажите задачу в статусе «Ожидает» и UUID зарегистрированного пользователя.
-        </p>
-        {isLoading ? (
-          <Skeleton className="h-10 w-full rounded" />
-        ) : !pending.length ? (
-          <EmptyState
-            icon={<ClipboardList className="h-10 w-10" />}
-            title="Нет задач в очереди"
-            description="Создайте задачу или дождитесь статуса «Ожидает»"
-          />
-        ) : (
-          <>
-            <Select label="Задача" value={taskId} onChange={(e) => setTaskId(e.target.value)}>
+    <Modal open onClose={onClose} title="Назначить задачу" size="lg">
+      {task ? (
+        <>
+          <div className="px-6 pt-6">
+            <Select label="Задача" value={task.id} onChange={(e) => setTaskId(e.target.value)}>
               {pending.map((t) => (
                 <option key={t.id} value={t.id}>
-                  {t.title} · {t.type}
+                  {t.title} · {TASK_TYPE_LABELS[t.type]}
                 </option>
               ))}
             </Select>
-            <Input
-              label="UUID пользователя (users.id)"
-              placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-              className="font-mono text-sm"
-              value={userUuid}
-              onChange={(e) => setUserUuid(e.target.value)}
-            />
-            <div className="flex justify-end gap-3 pt-2">
-              <Button variant="secondary" type="button" onClick={onClose}>
-                Отмена
-              </Button>
-              <Button type="button" loading={assignTask.isPending} onClick={handleSubmit}>
-                <Zap className="h-4 w-4" /> Назначить
-              </Button>
-            </div>
-          </>
-        )}
-        {!pending.length && !isLoading && (
-          <div className="flex justify-end">
-            <Button variant="secondary" onClick={onClose}>
-              Закрыть
-            </Button>
           </div>
-        )}
-      </div>
+          {/* Another warehouse has other staff, so the chosen person is dropped. */}
+          <AssignTaskForm key={task.warehouseId} task={task} onClose={onClose} />
+        </>
+      ) : (
+        <div className="p-6 space-y-4">
+          {tasksQuery.isLoading ? (
+            <Skeleton className="h-10 w-full rounded" />
+          ) : tasksQuery.isLoadingError ? (
+            <QueryError query={tasksQuery} />
+          ) : (
+            <EmptyState
+              icon={<ClipboardList className="h-10 w-10" />}
+              title="Нет задач в очереди"
+              description="Создайте задачу или дождитесь статуса «Ожидает»"
+            />
+          )}
+          <div className="flex justify-end">
+            <Button variant="secondary" onClick={onClose}>Закрыть</Button>
+          </div>
+        </div>
+      )}
     </Modal>
   )
 }
@@ -769,8 +723,10 @@ export default function EmployeesPage() {
   const searchParams = useSearchParams()
   const queryClient = useQueryClient()
   const warehouseId = useAuthStore((s) => s.selectedWarehouseId)
-  const { data: tenantUsers } = useUsers()
-  const { data: tasks } = useTasks()
+  const usersQuery = useUsers()
+  const tenantUsers = usersQuery.data
+  const tasksQuery = useTasks()
+  const tasks = tasksQuery.data
   const employees: EmployeeProfile[] = (tenantUsers ?? []).flatMap((user) => {
     if (!user.email) return []
     return [{
@@ -789,7 +745,7 @@ export default function EmployeesPage() {
   const [editEmployee, setEditEmployee] = useState<EmployeeProfile | null>(null)
   const [detailEmployee, setDetailEmployee] = useState<EmployeeProfile | null>(null)
   const [assignEmployee, setAssignEmployee] = useState<EmployeeProfile | null>(null)
-  const [uuidAssignOpen, setUuidAssignOpen] = useState(false)
+  const [assignOpen, setAssignOpen] = useState(false)
   const [deleteConfirm, setDeleteConfirm] = useState<EmployeeProfile | null>(null)
 
   // URL-driven filters
@@ -886,12 +842,15 @@ export default function EmployeesPage() {
             Сотрудники
           </h1>
           <p className="text-sm text-neutral-500 mt-0.5">
-            {filtered.length} из {employees.length} сотрудников
+            {tenantUsers && `${filtered.length} из ${employees.length} сотрудников`}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" onClick={() => setUuidAssignOpen(true)}>
-            <Zap className="h-4 w-4" /> Назначить по UUID
+          <Button variant="secondary" onClick={() => router.push('/employees/workload')}>
+            <Clock className="h-4 w-4" /> Загрузка сейчас
+          </Button>
+          <Button variant="secondary" onClick={() => setAssignOpen(true)}>
+            <Zap className="h-4 w-4" /> Назначить задачу
           </Button>
           <Button onClick={() => setShowAdd(true)}>
             <Plus className="h-4 w-4" /> Добавить сотрудника
@@ -900,7 +859,7 @@ export default function EmployeesPage() {
       </div>
 
       {/* Summary KPIs */}
-      <div className="grid grid-cols-3 gap-4">
+      {!usersQuery.isLoadingError && <div className="grid grid-cols-3 gap-4">
         <KpiCard
           title="Всего сотрудников"
           value={employees.length}
@@ -918,7 +877,7 @@ export default function EmployeesPage() {
           icon={<XCircle className="h-5 w-5 text-neutral-400" />}
           accent={employees.length - activeCount > 0 ? 'warning' : 'none'}
         />
-      </div>
+      </div>}
 
       {/* Filters */}
       <div className="flex items-end gap-3 flex-wrap">
@@ -963,8 +922,16 @@ export default function EmployeesPage() {
         )}
       </div>
 
+      {tasksQuery.isLoadingError && !usersQuery.isLoadingError && (
+        <QueryError query={tasksQuery} title="Не удалось загрузить нагрузку сотрудников" className="py-4" />
+      )}
+
       {/* Table */}
-      {!employees.length ? (
+      {usersQuery.isLoadingError ? (
+        <QueryError query={usersQuery} />
+      ) : usersQuery.isLoading ? (
+        <TableSkeleton rows={8} cols={6} />
+      ) : !employees.length ? (
         <EmptyState
           icon={<Users className="h-12 w-12" />}
           title="Нет сотрудников"
@@ -1031,6 +998,7 @@ export default function EmployeesPage() {
               key: 'workload',
               header: 'Нагрузка',
               render: (e) => {
+                if (tasksQuery.isLoadingError) return <span className="text-xs text-neutral-500">Не загружено</span>
                 const count = workloadMap[e.id] ?? 0
                 if (!count) return <span className="text-xs text-neutral-400">—</span>
                 return (
@@ -1124,8 +1092,8 @@ export default function EmployeesPage() {
         />
       )}
 
-      {uuidAssignOpen && (
-        <AssignTaskByUuidModal onClose={() => setUuidAssignOpen(false)} />
+      {assignOpen && (
+        <AssignTaskModal onClose={() => setAssignOpen(false)} />
       )}
 
       {/* Delete confirm */}

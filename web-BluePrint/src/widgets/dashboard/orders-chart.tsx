@@ -40,7 +40,7 @@ export function OrdersChart({ data, loading }: OrdersChartProps) {
   return (
     <Card>
       <CardHeader>
-        <h3 className="text-lg font-semibold text-neutral-900">Динамика заказов (7 дней)</h3>
+        <h3 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">Динамика заказов (7 дней)</h3>
       </CardHeader>
       <CardContent>
         {loading ? (
@@ -48,22 +48,22 @@ export function OrdersChart({ data, loading }: OrdersChartProps) {
         ) : (
           <ResponsiveContainer width="100%" height={224}>
             <LineChart data={chartData}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--ds-color-border-default)" />
               <XAxis
                 dataKey="name"
-                tick={{ fontSize: 12, fill: '#94A3B8' }}
+                tick={{ fontSize: 12, fill: 'var(--ds-color-text-muted)' }}
                 axisLine={false}
                 tickLine={false}
               />
               <YAxis
-                tick={{ fontSize: 12, fill: '#94A3B8' }}
+                tick={{ fontSize: 12, fill: 'var(--ds-color-text-muted)' }}
                 axisLine={false}
                 tickLine={false}
               />
               <Tooltip
                 contentStyle={{
                   borderRadius: '8px',
-                  border: '1px solid #E2E8F0',
+                  border: '1px solid var(--ds-color-border-default)',
                   fontSize: '13px',
                 }}
               />

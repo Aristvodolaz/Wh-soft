@@ -5,6 +5,7 @@ import { Card } from '@/shared/ui/card'
 import { Badge } from '@/shared/ui/badge'
 import { TableSkeleton } from '@/shared/ui/skeleton'
 import { EmptyState } from '@/shared/ui/empty-state'
+import { QueryError } from '@/shared/ui/query-error'
 import { formatDateTime } from '@/shared/lib/format'
 import { MovementType } from '@/entities/inventory/types'
 import type { MovementResponse } from '@/entities/inventory/types'
@@ -59,17 +60,20 @@ export function MovementHistory({
   limit = 50,
   title = 'История движений',
 }: MovementHistoryProps) {
-  const { data: page, isLoading } = useMovements(warehouseId, { inventoryItemId, limit })
+  const query = useMovements(warehouseId, { inventoryItemId, limit })
+  const { data: page, isLoading } = query
   const movements = page?.items
 
   return (
     <Card>
       <div className="px-4 py-3 border-b border-neutral-100">
-        <h3 className="text-sm font-semibold text-neutral-700">{title}</h3>
+        <h3 className="text-sm font-semibold text-neutral-700 dark:text-neutral-200">{title}</h3>
       </div>
 
       {isLoading ? (
         <TableSkeleton rows={6} cols={4} />
+      ) : query.isLoadingError ? (
+        <QueryError query={query} />
       ) : !movements?.length ? (
         <EmptyState title="Движений нет" description="История операций с товарами появится здесь" />
       ) : (
@@ -93,16 +97,16 @@ function MovementRow({ movement: m }: { movement: MovementResponse }) {
 
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-1.5 text-sm text-neutral-700">
-          {m.fromCellId && (
+          {m.fromCellCode && (
             <>
-              <span className="font-mono text-xs bg-neutral-100 px-1.5 py-0.5 rounded">{m.fromCellId}</span>
+              <span className="font-mono text-xs bg-neutral-100 px-1.5 py-0.5 rounded">{m.fromCellCode}</span>
               <span className="text-neutral-400">→</span>
             </>
           )}
-          {m.toCellId && (
-            <span className="font-mono text-xs bg-neutral-100 px-1.5 py-0.5 rounded">{m.toCellId}</span>
+          {m.toCellCode && (
+            <span className="font-mono text-xs bg-neutral-100 px-1.5 py-0.5 rounded">{m.toCellCode}</span>
           )}
-          {!m.fromCellId && !m.toCellId && (
+          {!m.fromCellCode && !m.toCellCode && (
             <span className="text-neutral-400 text-xs">без ячейки</span>
           )}
         </div>

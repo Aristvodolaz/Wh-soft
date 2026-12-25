@@ -52,7 +52,7 @@ export function ZoneHeatmap({ zones, occupancy }: ZoneHeatmapProps) {
         </div>
       </CardHeader>
       <CardContent>
-        <div className="grid gap-3" style={{ gridTemplateColumns: `repeat(${Math.min(zones.length, 4)}, 1fr)` }}>
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] gap-3">
           {zones.map((zone) => {
             const load = occupancy.get(zone.id)
             const pct = load?.pct ?? 0

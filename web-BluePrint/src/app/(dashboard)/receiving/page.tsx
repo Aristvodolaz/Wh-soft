@@ -10,15 +10,19 @@ import { Steps } from '@/shared/ui/steps'
 import { Button } from '@/shared/ui/button'
 import { Input } from '@/shared/ui/input'
 import { Select } from '@/shared/ui/select'
+import { QueryError } from '@/shared/ui/query-error'
 import { Card } from '@/shared/ui/card'
 import { Badge } from '@/shared/ui/badge'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
+import { addItemSchema } from './form-schema'
 import { OrderType } from '@/entities/order/types'
 import type { Order, OrderItem } from '@/entities/order/types'
-import { ordersApi } from '@/features/orders/api/orders-api'
+import { inventoryApi } from '@/features/inventory/api/inventory-api'
+import { errorMessage } from '@/features/micro/lib/format'
 import { ReceivingResult } from './receiving-result'
+import { ReceiveLine, type LineResult } from './receive-line'
 import { Truck, Package, CheckCircle, Plus, ArrowRight, ArrowLeft } from 'lucide-react'
 import toast from 'react-hot-toast'
 
@@ -42,26 +46,22 @@ const step2Schema = z.object({
 })
 type Step2Form = z.infer<typeof step2Schema>
 
-const addItemSchema = z.object({
-  productId: z.string().min(1, 'Выберите товар'),
-  requestedQuantity: z.coerce.number().min(1),
-})
 type AddItemForm = z.infer<typeof addItemSchema>
+
+const sumOf = (results: Record<string, LineResult>, key: keyof LineResult) =>
+  Object.values(results).reduce((sum, result) => sum + result[key], 0)
 
 export default function ReceivingPage() {
   const router = useRouter()
   const [step, setStep] = useState(0)
   const [order, setOrder] = useState<Order | null>(null)
   const [warehouseId, setWarehouseId] = useState('')
-  const [actualQuantity, setActualQuantity] = useState('8')
-  const [lotNumber, setLotNumber] = useState('')
-  const [expiryDate, setExpiryDate] = useState('')
-  const [receipt, setReceipt] = useState<{ expected: number; received: number; placed: number; inventoryItemId: string | null } | null>(null)
-  const [cellId, setCellId] = useState('')
-  const [receiving, setReceiving] = useState(false)
+  const [results, setResults] = useState<Record<string, LineResult>>({})
 
-  const { data: warehouses } = useWarehouses()
-  const { data: products } = useProducts()
+  const warehousesQuery = useWarehouses()
+  const warehouses = warehousesQuery.data
+  const productsQuery = useProducts()
+  const products = productsQuery.data
   const createOrder = useCreateOrder()
   const addItem = useAddOrderItem()
   const transitions = useOrderTransition()
@@ -76,7 +76,7 @@ export default function ReceivingPage() {
     defaultValues: { orderNumber: '' },
   })
 
-  const addItemForm = useForm<AddItemForm>({
+  const addItemForm = useForm<z.input<typeof addItemSchema>, unknown, AddItemForm>({
     resolver: zodResolver(addItemSchema),
     defaultValues: { requestedQuantity: 1 },
   })
@@ -117,23 +117,29 @@ export default function ReceivingPage() {
     )
   }
 
-  const onScanBarcode = (barcode: string) => {
-    const product = products?.find(
-      (p) => p.barcode === barcode || p.sku === barcode
-    )
-    if (!product) {
-      toast.error(`Товар не найден: ${barcode}`)
+  const onScanBarcode = async (barcode: string) => {
+    if (!order) return
+    // The list above holds only the first page of the catalogue, so the server looks the code up.
+    let product
+    try {
+      product = (await inventoryApi.scan(barcode, warehouseId)).product
+    } catch (error) {
+      toast.error(errorMessage(error))
       return
     }
-    if (!order) return
+    if (!product) {
+      toast.error(`Это не товар: ${barcode}`)
+      return
+    }
+    const { id: productId, name } = product
     addItem.mutate(
-      { orderId: order.id, productId: product.id, requestedQuantity: 1 },
+      { orderId: order.id, productId, requestedQuantity: 1 },
       {
         onSuccess: (newItem) => {
           setOrder((prev) =>
             prev ? { ...prev, items: [...prev.items, newItem as OrderItem] } : prev
           )
-          toast.success(`Добавлен: ${product.name}`)
+          toast.success(`Добавлен: ${name}`)
         },
       }
     )
@@ -154,7 +160,7 @@ export default function ReceivingPage() {
   return (
     <div className="p-6 space-y-6 max-w-2xl mx-auto">
       <div>
-        <h1 className="text-2xl font-bold text-neutral-900 flex items-center gap-2">
+        <h1 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100 flex items-center gap-2">
           <Truck className="h-6 w-6 text-primary-500" />
           Приёмка товаров
         </h1>
@@ -166,7 +172,8 @@ export default function ReceivingPage() {
       {/* Step 0: Select Warehouse */}
       {step === 0 && (
         <Card className="p-6 space-y-4">
-          <h2 className="font-semibold text-neutral-900">Выберите склад для приёмки</h2>
+          <h2 className="font-semibold text-neutral-900 dark:text-neutral-100">Выберите склад для приёмки</h2>
+          {warehousesQuery.isLoadingError && <QueryError query={warehousesQuery} title="Не удалось загрузить склады" className="py-4" />}
           <form onSubmit={step1Form.handleSubmit(onStep1)} className="space-y-4">
             <Select
               label="Склад"
@@ -191,7 +198,7 @@ export default function ReceivingPage() {
       {/* Step 1: Order Details */}
       {step === 1 && (
         <Card className="p-6 space-y-4">
-          <h2 className="font-semibold text-neutral-900">Данные поставки</h2>
+          <h2 className="font-semibold text-neutral-900 dark:text-neutral-100">Данные поставки</h2>
           <form onSubmit={step2Form.handleSubmit(onStep2)} className="space-y-4">
             <Input
               label="Номер поставки / накладной"
@@ -232,9 +239,11 @@ export default function ReceivingPage() {
         <div className="space-y-4">
           <Card className="p-6 space-y-4">
             <div className="flex items-center justify-between">
-              <h2 className="font-semibold text-neutral-900">Добавление товаров</h2>
+              <h2 className="font-semibold text-neutral-900 dark:text-neutral-100">Добавление товаров</h2>
               <Badge variant="pending">{order.orderNumber}</Badge>
             </div>
+
+            {productsQuery.isLoadingError && <QueryError query={productsQuery} title="Не удалось загрузить товары" className="py-4" />}
 
             <BarcodeScanner
               label="Сканер штрихкодов"
@@ -321,73 +330,34 @@ export default function ReceivingPage() {
         <Card className="p-8 text-center space-y-4">
           <CheckCircle className="h-16 w-16 text-success-500 mx-auto" />
           <div>
-            <h2 className="text-xl font-bold text-neutral-900">Поставка подтверждена</h2>
+            <h2 className="text-xl font-bold text-neutral-900 dark:text-neutral-100">Поставка подтверждена</h2>
             <p className="text-sm text-neutral-500 mt-1">
               Примите фактическое количество отдельно от подтверждения
             </p>
           </div>
           <ReceivingResult
-            expected={receipt?.expected ?? totalItems}
-            received={receipt?.received ?? 0}
-            placed={receipt?.placed ?? 0}
+            expected={totalItems}
+            received={sumOf(results, 'received')}
+            placed={sumOf(results, 'placed')}
           />
-          {order.items[0] && (
-            <div className="space-y-3 text-left">
-              <Input label="Факт" type="number" min="0" value={actualQuantity} onChange={(event) => setActualQuantity(event.target.value)} />
-              <Input label="Партия" value={lotNumber} onChange={(event) => setLotNumber(event.target.value)} />
-              <Input label="Срок" type="date" value={expiryDate} onChange={(event) => setExpiryDate(event.target.value)} />
-              <Button
-                loading={receiving}
-                onClick={async () => {
-                  const line = order.items[0]
-                  setReceiving(true)
-                  try {
-                    const result = await ordersApi.receive(order.id, line.id, {
-                      commandId: crypto.randomUUID(),
-                      warehouseId,
-                      actualQuantity: Number(actualQuantity),
-                      lotNumber: lotNumber || undefined,
-                      expiryDate: expiryDate || undefined,
-                    })
-                    setReceipt({
-                      expected: result.expected,
-                      received: result.received,
-                      placed: result.placed,
-                      inventoryItemId: result.inventoryItemId,
-                    })
-                  } catch {
-                    toast.error('Ошибка приёмки')
-                  } finally {
-                    setReceiving(false)
-                  }
-                }}
-              >
-                Принять
-              </Button>
-              <Input label="Ячейка" value={cellId} onChange={(event) => setCellId(event.target.value)} />
-              <Button
-                variant="secondary"
-                disabled={!receipt?.inventoryItemId || !cellId}
-                onClick={async () => {
-                  if (!receipt?.inventoryItemId) return
-                  const placed = await ordersApi.place(order.id, order.items[0].id, {
-                    warehouseId,
-                    inventoryItemId: receipt.inventoryItemId,
-                    cellId,
-                  })
-                  setReceipt((prev) => prev ? { ...prev, placed: placed.quantity } : prev)
-                }}
-              >
-                Разместить
-              </Button>
-            </div>
-          )}
+          <div className="space-y-4 text-left">
+            {order.items.map((item) => (
+              <ReceiveLine
+                key={item.id}
+                orderId={order.id}
+                warehouseId={warehouseId}
+                item={item}
+                onChange={(result) => setResults((prev) => ({ ...prev, [item.id]: result }))}
+              />
+            ))}
+          </div>
           <div className="flex justify-center gap-3 pt-2">
             <Button
               variant="secondary"
               onClick={() => {
                 setStep(0)
                 setOrder(null)
+                setResults({})
                 step1Form.reset()
                 step2Form.reset()
               }}

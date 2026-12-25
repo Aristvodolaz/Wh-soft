@@ -9,6 +9,32 @@ import type {
   MovementResponse,
 } from '@/entities/inventory/types'
 
+export interface MovementFilters {
+  inventoryItemId?: string
+  type?: string
+  productId?: string
+  performedBy?: string
+  zoneId?: string
+  /** Local days, YYYY-MM-DD, in `timezone`; the end day is not included. */
+  start?: string
+  end_exclusive?: string
+  timezone?: string
+  limit?: number
+  cursor?: string
+}
+
+/** A row of the movement list: the server adds the names that ids stand for. */
+export interface MovementRow extends MovementResponse {
+  sku?: string | null
+  productName?: string | null
+  fromCellCode?: string | null
+  toCellCode?: string | null
+  performerName?: string | null
+  lotNumber?: string | null
+  serialNumber?: string | null
+  expiryDate?: string | null
+}
+
 export const inventoryApi = {
   // Products
   listProducts: async (params?: { search?: string; cursor?: string; limit?: number }): Promise<{ items: Product[]; nextCursor: string | null }> => {
@@ -42,8 +68,8 @@ export const inventoryApi = {
     return data
   },
 
-  scan: async (barcode: string, warehouseId: string): Promise<ScanResult> => {
-    const { data } = await apiClient.get<ScanResult>('/inventory/scan', {
+  scan: async (barcode: string, warehouseId: string): Promise<ScanResult & { cellId?: string }> => {
+    const { data } = await apiClient.get<ScanResult & { cellId?: string }>('/inventory/scan', {
       params: { barcode, warehouseId },
     })
     return data
@@ -68,9 +94,9 @@ export const inventoryApi = {
 
   listMovements: async (
     warehouseId: string,
-    params?: { inventoryItemId?: string; limit?: number; cursor?: string },
-  ): Promise<{ items: MovementResponse[]; nextCursor: string | null }> => {
-    const { data } = await apiClient.get<{ items: MovementResponse[]; nextCursor: string | null }>(
+    params?: MovementFilters,
+  ): Promise<{ items: MovementRow[]; nextCursor: string | null }> => {
+    const { data } = await apiClient.get<{ items: MovementRow[]; nextCursor: string | null }>(
       '/inventory/movements',
       { params: { warehouseId, ...params } },
     )

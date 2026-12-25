@@ -1,7 +1,7 @@
 'use client'
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { platformApi, type CreateOrganizationBody } from './platform-api'
+import { platformApi, type CreateOrganizationBody, type SubscriptionAction } from './platform-api'
 
 export const platformKeys = {
   me: ['platform', 'me'] as const,
@@ -45,5 +45,22 @@ export function useInviteAdministrator() {
         firstName: args.firstName,
         lastName: args.lastName,
       }),
+  })
+}
+
+export function useOrganizationHistory(id: string | null) {
+  return useQuery({
+    queryKey: ['platform', 'history', id],
+    queryFn: () => platformApi.history(id as string),
+    enabled: id !== null,
+  })
+}
+
+export function useSubscriptionAction() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (args: { id: string; action: SubscriptionAction; reason: string; idempotencyKey: string }) =>
+      platformApi.subscriptionAction(args.id, args.action, args.reason, args.idempotencyKey),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['platform'] }),
   })
 }

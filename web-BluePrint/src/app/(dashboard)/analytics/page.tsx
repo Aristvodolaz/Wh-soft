@@ -3,10 +3,11 @@
 import { useEffect } from 'react'
 import { useAuthStore } from '@/features/auth/store/auth-store'
 import { useWarehouses } from '@/features/warehouses/api/use-warehouses'
-import { useOrdersAnalytics, useInventoryAnalytics, useTasksAnalytics, useUtilization } from '@/features/analytics/api/use-analytics'
+import { useOrdersAnalytics, useInventoryAnalytics, useTasksAnalytics, useUtilization, usePerformance } from '@/features/analytics/api/use-analytics'
 import { Card, CardHeader, CardContent } from '@/shared/ui/card'
 import { KpiCard } from '@/shared/ui/kpi-card'
 import { Select } from '@/shared/ui/select'
+import { QueryError } from '@/shared/ui/query-error'
 import { Skeleton } from '@/shared/ui/skeleton'
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
@@ -15,12 +16,17 @@ import {
   FunnelChart, Funnel, LabelList,
 } from 'recharts'
 import { formatPercent } from '@/shared/lib/format'
-import { TrendingUp, AlertTriangle } from 'lucide-react'
+import { TrendingUp, AlertTriangle, } from 'lucide-react'
+import { Button } from '@/shared/ui/button'
+import { useReplenishmentForecast } from '@/features/optimization/api/use-demand'
+import { useSlottingPlan } from '@/features/optimization/api/use-slotting'
+import { AbcClasses, PerformancePanels } from '@/widgets/dashboard/performance-panels'
 
 const TASK_COLORS = ['#3B82F6', '#22C55E', '#F59E0B', '#EF4444', '#94A3B8', '#06B6D4']
 
 export default function AnalyticsPage() {
-  const { data: warehouses } = useWarehouses()
+  const warehousesQuery = useWarehouses()
+  const warehouses = warehousesQuery.data
   const { selectedWarehouseId, setWarehouse } = useAuthStore()
 
   useEffect(() => {
@@ -30,10 +36,18 @@ export default function AnalyticsPage() {
   }, [warehouses, selectedWarehouseId, setWarehouse])
 
   const warehouseId = selectedWarehouseId ?? ''
-  const { data: orders, isLoading: ordersLoading } = useOrdersAnalytics(warehouseId)
-  const { data: inventory, isLoading: invLoading } = useInventoryAnalytics(warehouseId)
-  const { data: tasks, isLoading: tasksLoading } = useTasksAnalytics(warehouseId)
-  const { data: util, isLoading: utilLoading } = useUtilization(warehouseId)
+  const ordersQuery = useOrdersAnalytics(warehouseId)
+  const { data: orders, isLoading: ordersLoading } = ordersQuery
+  const inventoryQuery = useInventoryAnalytics(warehouseId)
+  const { data: inventory, isLoading: invLoading } = inventoryQuery
+  const tasksQuery = useTasksAnalytics(warehouseId)
+  const { data: tasks, isLoading: tasksLoading } = tasksQuery
+  const utilQuery = useUtilization(warehouseId)
+  const { data: util, isLoading: utilLoading } = utilQuery
+  const kpiFailed = [inventoryQuery, utilQuery].find((q) => q.isLoadingError)
+  const performance = usePerformance(warehouseId)
+  const forecast = useReplenishmentForecast(warehouseId)
+  const slotting = useSlottingPlan(warehouseId)
 
   const orderStatusData = orders
     ? [
@@ -77,28 +91,36 @@ export default function AnalyticsPage() {
       ]
     : []
 
-  const abcPctC = Math.round(((inventory?.lowStockCount ?? 0) / Math.max(inventory?.totalSkus ?? 1, 1)) * 100)
-  const abcPctA = Math.max(5, 100 - abcPctC - 15)
+  if (warehousesQuery.isLoadingError) {
+    return (
+      <div className="p-6 space-y-6">
+        <h1 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100">Аналитика</h1>
+        <QueryError query={warehousesQuery} title="Не удалось загрузить склады" />
+      </div>
+    )
+  }
 
   return (
     <div className="p-6 space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100">Аналитика</h1>
-        {warehouses && warehouses.length > 0 && (
-          <Select
-            value={selectedWarehouseId ?? ''}
-            onChange={(e) => setWarehouse(e.target.value)}
-            className="w-52"
-          >
-            {warehouses.map((w) => (
-              <option key={w.id} value={w.id}>{w.name}</option>
-            ))}
-          </Select>
-        )}
+        <div className="flex items-center gap-2">
+          {warehouses && warehouses.length > 0 && (
+            <Select
+              value={selectedWarehouseId ?? ''}
+              onChange={(e) => setWarehouse(e.target.value)}
+              className="w-52"
+            >
+              {warehouses.map((w) => (
+                <option key={w.id} value={w.id}>{w.name}</option>
+              ))}
+            </Select>
+          )}
+        </div>
       </div>
 
       {/* KPI row */}
-      <div className="grid grid-cols-4 gap-4">
+      {kpiFailed ? <QueryError query={kpiFailed} /> : <div className="grid grid-cols-4 gap-4">
         <KpiCard title="Всего SKU" value={inventory?.totalSkus ?? 0} loading={invLoading}
           icon={<TrendingUp className="h-5 w-5" />} />
         <KpiCard title="Единиц на складе" value={inventory?.totalUnits ?? 0} loading={invLoading} />
@@ -108,17 +130,27 @@ export default function AnalyticsPage() {
         <KpiCard title="Заполненность" value={util ? formatPercent(util.utilizationPct) : '—'}
           accent={util && util.utilizationPct > 85 ? 'danger' : util && util.utilizationPct > 70 ? 'warning' : 'none'}
           loading={utilLoading} />
-      </div>
+      </div>}
+
+      <PerformancePanels
+        data={performance.data}
+        failed={performance.isError}
+        onRetry={() => performance.refetch()}
+        forecast={forecast.isError ? null : forecast.data}
+        plan={slotting.isError ? null : slotting.data}
+      />
 
       {/* Charts row */}
       <div className="grid grid-cols-2 gap-6">
         <Card>
           <CardHeader>
-            <h3 className="text-lg font-semibold text-neutral-900">Заказы по статусам</h3>
+            <h3 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">Заказы по статусам</h3>
           </CardHeader>
           <CardContent>
             {ordersLoading ? (
               <Skeleton className="h-56 w-full rounded" />
+            ) : ordersQuery.isLoadingError ? (
+              <QueryError query={ordersQuery} />
             ) : (
               <ResponsiveContainer width="100%" height={224}>
                 <BarChart data={orderStatusData}>
@@ -135,11 +167,13 @@ export default function AnalyticsPage() {
 
         <Card>
           <CardHeader>
-            <h3 className="text-lg font-semibold text-neutral-900">Задачи сегодня</h3>
+            <h3 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">Задачи сегодня</h3>
           </CardHeader>
           <CardContent>
             {tasksLoading ? (
               <Skeleton className="h-56 w-full rounded" />
+            ) : tasksQuery.isLoadingError ? (
+              <QueryError query={tasksQuery} />
             ) : (
               <ResponsiveContainer width="100%" height={224}>
                 <PieChart>
@@ -170,7 +204,7 @@ export default function AnalyticsPage() {
         <Card>
           <CardHeader><h3 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">Воронка заказов</h3></CardHeader>
           <CardContent>
-            {ordersLoading ? <Skeleton className="h-48 w-full rounded" /> : funnelData.length > 0 ? (
+            {ordersLoading ? <Skeleton className="h-48 w-full rounded" /> : ordersQuery.isLoadingError ? <QueryError query={ordersQuery} /> : funnelData.length > 0 ? (
               <ResponsiveContainer width="100%" height={192}>
                 <FunnelChart>
                   <Tooltip />
@@ -186,7 +220,7 @@ export default function AnalyticsPage() {
         <Card>
           <CardHeader><h3 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">Эффективность задач</h3></CardHeader>
           <CardContent>
-            {tasksLoading ? <Skeleton className="h-48 w-full rounded" /> : radarData.length > 0 ? (
+            {tasksLoading ? <Skeleton className="h-48 w-full rounded" /> : tasksQuery.isLoadingError ? <QueryError query={tasksQuery} /> : radarData.length > 0 ? (
               <ResponsiveContainer width="100%" height={192}>
                 <RadarChart data={radarData}>
                   <PolarGrid />
@@ -235,32 +269,7 @@ export default function AnalyticsPage() {
         </Card>
       )}
 
-      {/* ABC Analysis */}
-      <Card>
-        <CardHeader><h3 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">ABC-анализ запасов</h3></CardHeader>
-        <CardContent>
-          {invLoading ? <Skeleton className="h-24 w-full rounded" /> : (
-            <div className="grid grid-cols-3 gap-6">
-              {[
-                { label: 'A — Приоритет', desc: 'Высокооборотные товары (top 20% = 80% оборота)', color: 'bg-success-500', pct: abcPctA },
-                { label: 'B — Средние', desc: 'Стабильный спрос', color: 'bg-warning-500', pct: 15 },
-                { label: 'C — Резерв', desc: 'Низкооборотные / низкий остаток', color: 'bg-danger-400', pct: abcPctC },
-              ].map((item) => (
-                <div key={item.label} className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm font-semibold text-neutral-700 dark:text-neutral-300">{item.label}</span>
-                    <span className="text-sm font-bold text-neutral-900 dark:text-neutral-100">{item.pct}%</span>
-                  </div>
-                  <div className="h-2 bg-neutral-100 dark:bg-neutral-700 rounded-full overflow-hidden">
-                    <div className={'h-full rounded-full ' + item.color} style={{ width: item.pct + '%' }} />
-                  </div>
-                  <p className="text-xs text-neutral-400">{item.desc}</p>
-                </div>
-              ))}
-            </div>
-          )}
-        </CardContent>
-      </Card>
+      <AbcClasses plan={slotting.data} failed={slotting.isError} />
     </div>
   )
 }

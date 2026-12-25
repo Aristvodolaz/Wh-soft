@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useAuthStore } from '@/features/auth/store/auth-store'
 import { useInventory, useMoveInventory } from '@/features/inventory/api/use-inventory'
 import { useWarehouses } from '@/features/warehouses/api/use-warehouses'
@@ -8,6 +8,7 @@ import { Card } from '@/shared/ui/card'
 import { Table } from '@/shared/ui/table'
 import { TableSkeleton } from '@/shared/ui/skeleton'
 import { EmptyState } from '@/shared/ui/empty-state'
+import { QueryError } from '@/shared/ui/query-error'
 import { Button } from '@/shared/ui/button'
 import { Input } from '@/shared/ui/input'
 import { Modal } from '@/shared/ui/modal'
@@ -15,26 +16,20 @@ import { Select } from '@/shared/ui/select'
 import { SearchInput } from '@/shared/ui/search-input'
 import type { InventoryItem } from '@/entities/inventory/types'
 import { MovementType } from '@/entities/inventory/types'
-import { AlertTriangle, ArrowLeftRight, Barcode, ClipboardCheck } from 'lucide-react'
+import { AlertTriangle, ArrowLeftRight, Barcode, ClipboardCheck, History } from 'lucide-react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
+import { moveSchema } from './form-schema'
 import Link from 'next/link'
 import { ScanDialog } from '@/widgets/inventory/scan-dialog'
 import { MovementHistory } from '@/widgets/inventory/movement-history'
 
-const moveSchema = z.object({
-  inventoryItemId: z.string().min(1, 'Укажите позицию'),
-  fromCellId: z.string().optional(),
-  toCellId: z.string().optional(),
-  type: z.nativeEnum(MovementType).default(MovementType.TRANSFER),
-  quantity: z.coerce.number().min(1),
-  notes: z.string().optional(),
-})
 type MoveForm = z.infer<typeof moveSchema>
 
 export default function InventoryPage() {
-  const { data: warehouses } = useWarehouses()
+  const warehousesQuery = useWarehouses()
+  const warehouses = warehousesQuery.data
   const { selectedWarehouseId, setWarehouse } = useAuthStore()
   const [search, setSearch] = useState('')
   const [scanOpen, setScanOpen] = useState(false)
@@ -42,8 +37,13 @@ export default function InventoryPage() {
   const [selectedItem, setSelectedItem] = useState<InventoryItem | null>(null)
 
   const moveInventory = useMoveInventory()
+  // One id per opened form: pressing again after a lost answer does not move the goods twice.
+  const moveCommand = useRef('')
+  useEffect(() => {
+    if (moveOpen) moveCommand.current = crypto.randomUUID()
+  }, [moveOpen])
 
-  const moveForm = useForm<MoveForm>({
+  const moveForm = useForm<z.input<typeof moveSchema>, unknown, MoveForm>({
     resolver: zodResolver(moveSchema),
     defaultValues: { quantity: 1, type: MovementType.TRANSFER },
   })
@@ -55,7 +55,9 @@ export default function InventoryPage() {
   }, [warehouses, selectedWarehouseId, setWarehouse])
 
   const warehouseId = selectedWarehouseId ?? ''
-  const { data: items, isLoading } = useInventory(warehouseId)
+  const inventoryQuery = useInventory(warehouseId)
+  const { data: items, isLoading } = inventoryQuery
+  const failed = [warehousesQuery, inventoryQuery].find((q) => q.isLoadingError)
 
   const filtered = (items ?? []).filter((item) => {
     if (!search) return true
@@ -63,14 +65,14 @@ export default function InventoryPage() {
     return (
       item.product?.name?.toLowerCase().includes(q) ||
       item.product?.sku?.toLowerCase().includes(q) ||
-      item.cellId?.toLowerCase().includes(q) ||
+      item.cell?.code.toLowerCase().includes(q) ||
       false
     )
   })
 
   const onMove = (data: MoveForm) => {
     moveInventory.mutate(
-      { ...data, warehouseId },
+      { ...data, warehouseId, commandId: moveCommand.current },
       { onSuccess: () => { setMoveOpen(false); moveForm.reset(); setSelectedItem(null) } },
     )
   }
@@ -99,7 +101,7 @@ export default function InventoryPage() {
       key: 'cellId' as const,
       header: 'Ячейка',
       render: (row: InventoryItem) => (
-        <span className="font-mono-sku text-sm">{row.cellId ?? '—'}</span>
+        <span className="font-mono-sku text-sm">{row.cell?.code ?? '—'}</span>
       ),
     },
     {
@@ -156,12 +158,19 @@ export default function InventoryPage() {
     <div className="p-6 space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-neutral-900">Остатки</h1>
+          <h1 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100">Остатки</h1>
           <p className="text-sm text-neutral-500 mt-0.5">
-            {filtered.length} позиций на складе
+            {!failed && `${filtered.length} позиций на складе`}
           </p>
         </div>
         <div className="flex items-center gap-3">
+          <Link
+            href="/inventory/movements"
+            className="inline-flex items-center gap-1.5 h-8 px-3 text-sm font-medium rounded-md border border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50 transition-colors"
+          >
+            <History className="h-4 w-4" />
+            Движения
+          </Link>
           <Link
             href="/inventory/audit"
             className="inline-flex items-center gap-1.5 h-8 px-3 text-sm font-medium rounded-md border border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50 transition-colors"
@@ -200,7 +209,9 @@ export default function InventoryPage() {
             className="max-w-sm"
           />
         </div>
-        {isLoading ? (
+        {failed ? (
+          <QueryError query={failed} />
+        ) : isLoading ? (
           <TableSkeleton rows={10} cols={7} />
         ) : !filtered.length ? (
           <EmptyState title="Нет остатков" description="На выбранном складе нет товаров" />

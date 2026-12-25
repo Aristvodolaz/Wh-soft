@@ -9,7 +9,7 @@ export default function SettingsPage() {
   return (
     <div className="p-6 space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-neutral-900">Настройки</h1>
+        <h1 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100">Настройки</h1>
       </div>
       <Card>
         <EmptyState

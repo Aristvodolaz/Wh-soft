@@ -18,13 +18,10 @@ export interface MobilePinLoginDto {
   tenantSlug: string
 }
 
-export interface RefreshTokenDto {
-  refreshToken: string
-}
-
 export interface TokenResponse {
   accessToken: string
-  refreshToken: string
+  /** Android only. Web gets the refresh token as an HttpOnly cookie, never in JSON (R-02). */
+  refreshToken?: string
   role: Role
   expiresIn: number
 }

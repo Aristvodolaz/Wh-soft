@@ -3,13 +3,13 @@
 import { useCallback, useEffect } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
+import { CheckCircle2, ClipboardList, Package } from 'lucide-react'
 import { useAuthStore } from '@/features/auth/store/auth-store'
 import { getOfflineSession, openOfflineSession, stopOfflineSession } from '@/shared/lib/offline/offline-session'
 import { Sidebar } from './sidebar'
 import { Topbar } from './topbar'
 import { OfflineBanner } from '@/shared/ui/offline-banner'
 import { CommandPalette } from '@/shared/ui/command-palette'
-import { useThemeStore } from '@/shared/store/theme-store'
 import { useWmsWebSocket } from '@/shared/hooks/use-websocket'
 import type { WmsEvent } from '@/shared/hooks/use-websocket'
 
@@ -18,7 +18,6 @@ interface AppLayoutProps {
 }
 
 export function AppLayout({ children }: AppLayoutProps) {
-  const theme = useThemeStore((s) => s.theme)
   const user = useAuthStore((s) => s.user)
   const warehouseId = useAuthStore((s) => s.selectedWarehouseId)
   const qc = useQueryClient()
@@ -27,7 +26,7 @@ export function AppLayout({ children }: AppLayoutProps) {
     switch (e.type) {
       case 'task.assigned':
         qc.invalidateQueries({ queryKey: ['tasks'] })
-        toast('Задача назначена', { icon: '📋' })
+        toast('Задача назначена', { icon: <ClipboardList aria-hidden="true" className="h-4 w-4" /> })
         break
       case 'task.started':
         qc.invalidateQueries({ queryKey: ['tasks'] })
@@ -47,17 +46,25 @@ export function AppLayout({ children }: AppLayoutProps) {
       case 'order.created':
       case 'order.shipped':
         qc.invalidateQueries({ queryKey: ['orders'] })
-        toast('Статус заказа изменён', { icon: '📦' })
+        toast('Статус заказа изменён', { icon: <Package aria-hidden="true" className="h-4 w-4" /> })
         break
       case 'order.item_added':
         qc.invalidateQueries({ queryKey: ['orders'] })
         break
       case 'inventory.moved':
+      case 'inventory.changed':
         qc.invalidateQueries({ queryKey: ['inventory'] })
+        break
+      // Any write, also from terminals and automatic tasks, which publish no event of their own.
+      case 'tasks.changed':
+        qc.invalidateQueries({ queryKey: ['tasks'] })
+        break
+      case 'orders.changed':
+        qc.invalidateQueries({ queryKey: ['orders'] })
         break
       case 'inventory.received':
         qc.invalidateQueries({ queryKey: ['inventory'] })
-        toast('Товар принят на склад', { icon: '✅' })
+        toast('Товар принят на склад', { icon: <CheckCircle2 aria-hidden="true" className="h-4 w-4" /> })
         break
       case 'warehouse.utilization_updated':
         qc.invalidateQueries({ queryKey: ['dashboard'] })
@@ -83,12 +90,6 @@ export function AppLayout({ children }: AppLayoutProps) {
       if (getOfflineSession() === session) stopOfflineSession()
     }
   }, [user?.sub, user?.tenantId, warehouseId])
-
-  useEffect(() => {
-    const root = document.documentElement
-    if (theme === 'dark') root.classList.add('dark')
-    else root.classList.remove('dark')
-  }, [theme])
 
   return (
     <div className="flex h-screen overflow-hidden bg-neutral-50 dark:bg-neutral-900">

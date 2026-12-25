@@ -28,7 +28,10 @@ export const ordersApi = {
   },
 
   create: async (dto: CreateOrderDto): Promise<Order> => {
-    const { data } = await apiClient.post<Order>('/orders', dto)
+    // An empty form field is «not filled in»; the server refuses '' as a number, e-mail or date.
+    const filled = Object.fromEntries(Object.entries(dto).filter(([, value]) => value !== ''))
+    if (dto.expectedAt) filled.expectedAt = new Date(dto.expectedAt).toISOString()
+    const { data } = await apiClient.post<Order>('/orders', filled)
     return data
   },
 
@@ -65,11 +68,6 @@ export const ordersApi = {
     return data
   },
 
-  markPicked: async (id: string): Promise<Order> => {
-    const { data } = await apiClient.post<Order>(`/orders/${id}/mark-picked`)
-    return data
-  },
-
   pick: async (
     orderId: string,
     dto: {
@@ -84,11 +82,6 @@ export const ordersApi = {
   ) => {
     const { data } = await apiClient.post(`/orders/${orderId}/picks`, dto)
     return data as { pickedTotal: number; quantity: number }
-  },
-
-  ship: async (orderId: string): Promise<Order> => {
-    const { data } = await apiClient.post<Order>(`/orders/${orderId}/ship`, {})
-    return data
   },
 
   shipPicked: async (orderId: string, dto: { commandId: string; allowPartial?: boolean }) => {

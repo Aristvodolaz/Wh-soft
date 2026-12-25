@@ -2,11 +2,12 @@
 
 import Link from 'next/link'
 import { useState } from 'react'
-import { PackagePlus } from 'lucide-react'
-import { Button, Card, CardContent, CardHeader, EmptyState, ErrorState, ProductListItem, SearchInput, Skeleton, StockLevel } from '@/shared/ui'
+import { FileSpreadsheet, PackagePlus } from 'lucide-react'
+import { Button, Card, CardContent, CardHeader, EmptyState, ErrorState, ProductListItem, QueryError, SearchInput, Skeleton, StockLevel } from '@/shared/ui'
 import { useHistory, useProducts } from '../api/use-micro'
 import type { MicroProduct } from '../api/micro-api'
 import { formatDateTime, operationLabel, signedQuantity, STATUS_LABEL, UNIT_LABEL } from '../lib/format'
+import { exportProductsXlsx } from '../lib/export-xlsx'
 import { linkButtonClass, linkButtonSecondaryClass, PageHeader } from './page-header'
 
 function Details({ product }: { product: MicroProduct }) {
@@ -40,6 +41,8 @@ function Details({ product }: { product: MicroProduct }) {
         <h3 className="mt-2 font-medium">Последние операции</h3>
         {history.isLoading ? (
           <Skeleton className="h-12 w-full" />
+        ) : history.isLoadingError ? (
+          <QueryError query={history} className="py-4" />
         ) : recent.length === 0 ? (
           <p className="text-[color:var(--ds-color-text-secondary)]">Операций нет</p>
         ) : (
@@ -62,6 +65,20 @@ export function InventoryScreen() {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const { data, isLoading, isError, refetch } = useProducts(search)
   const selected = data?.items.find((p) => p.id === selectedId) ?? null
+  const [exporting, setExporting] = useState(false)
+  const [exportError, setExportError] = useState<string | null>(null)
+
+  const exportAll = async () => {
+    setExporting(true)
+    setExportError(null)
+    try {
+      await exportProductsXlsx()
+    } catch {
+      setExportError('Не удалось выгрузить файл. Попробуйте ещё раз.')
+    } finally {
+      setExporting(false)
+    }
+  }
 
   return (
     <>
@@ -69,11 +86,17 @@ export function InventoryScreen() {
         title="Товары"
         description="Остатки и статус по каждому товару"
         actions={
-          <Link href="/micro/inventory/new" className={linkButtonClass}>
-            <PackagePlus aria-hidden="true" className="h-4 w-4" /> Создать товар
-          </Link>
+          <>
+            <button type="button" onClick={exportAll} disabled={exporting} className={linkButtonSecondaryClass}>
+              <FileSpreadsheet aria-hidden="true" className="h-4 w-4" /> {exporting ? 'Выгрузка…' : 'Выгрузить XLSX'}
+            </button>
+            <Link href="/micro/inventory/new" className={linkButtonClass}>
+              <PackagePlus aria-hidden="true" className="h-4 w-4" /> Создать товар
+            </Link>
+          </>
         }
       />
+      {exportError && <p role="alert" className="mb-3 text-sm text-[color:var(--ds-color-text-danger,#B91C1C)]">{exportError}</p>}
       <SearchInput value={search} onChange={setSearch} placeholder="Поиск по названию, артикулу или штрихкоду" className="mb-4 max-w-md" />
       {isError ? (
         <ErrorState action={<Button variant="secondary" onClick={() => refetch()}>Повторить</Button>} />

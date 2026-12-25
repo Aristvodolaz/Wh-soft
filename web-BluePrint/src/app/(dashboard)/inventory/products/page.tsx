@@ -7,11 +7,13 @@ import { Button } from '@/shared/ui/button'
 import { Modal } from '@/shared/ui/modal'
 import { Input } from '@/shared/ui/input'
 import { Select } from '@/shared/ui/select'
+import { QueryError } from '@/shared/ui/query-error'
 import { Drawer } from '@/shared/ui/drawer'
 import { Badge } from '@/shared/ui/badge'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
+import { createSchema } from './form-schema'
 import { Plus, Upload, FileText, AlertTriangle, Check } from 'lucide-react'
 import type { Product } from '@/entities/inventory/types'
 import { ProductUnit } from '@/entities/inventory/types'
@@ -19,16 +21,6 @@ import { formatDate } from '@/shared/lib/format'
 import Papa from 'papaparse'
 import toast from 'react-hot-toast'
 
-const createSchema = z.object({
-  sku: z.string().min(1, 'Обязательное поле').max(100),
-  name: z.string().min(1, 'Обязательное поле').max(255),
-  description: z.string().optional(),
-  barcode: z.string().optional(),
-  unit: z.nativeEnum(ProductUnit).default(ProductUnit.PIECE),
-  minStockLevel: z.coerce.number().min(0).optional(),
-  maxStockLevel: z.coerce.number().min(0).optional(),
-  weight: z.coerce.number().min(0).optional(),
-})
 
 type CreateForm = z.infer<typeof createSchema>
 
@@ -44,7 +36,8 @@ interface CsvRow {
 }
 
 export default function ProductsPage() {
-  const { data: products, isLoading } = useProducts()
+  const productsQuery = useProducts()
+  const { data: products, isLoading } = productsQuery
   const createProduct = useCreateProduct()
   const [createOpen, setCreateOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
@@ -58,7 +51,7 @@ export default function ProductsPage() {
     handleSubmit,
     reset,
     formState: { errors },
-  } = useForm<CreateForm>({ resolver: zodResolver(createSchema) })
+  } = useForm<z.input<typeof createSchema>, unknown, CreateForm>({ resolver: zodResolver(createSchema) })
 
   const onSubmit = (data: CreateForm) => {
     createProduct.mutate(data, {
@@ -130,9 +123,9 @@ export default function ProductsPage() {
     <div className="p-6 space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-neutral-900">Товары</h1>
+          <h1 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100">Товары</h1>
           <p className="text-sm text-neutral-500 mt-0.5">
-            {products?.length ?? 0} товаров в каталоге
+            {!productsQuery.isLoadingError && `${products?.length ?? 0} товаров в каталоге`}
           </p>
         </div>
         <div className="flex gap-2">
@@ -147,11 +140,15 @@ export default function ProductsPage() {
         </div>
       </div>
 
-      <ProductTable
-        products={products}
-        loading={isLoading}
-        onSelect={setSelected}
-      />
+      {productsQuery.isLoadingError ? (
+        <QueryError query={productsQuery} />
+      ) : (
+        <ProductTable
+          products={products}
+          loading={isLoading}
+          onSelect={setSelected}
+        />
+      )}
 
       {/* Create Modal */}
       <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Новый товар" size="lg">

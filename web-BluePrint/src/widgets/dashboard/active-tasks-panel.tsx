@@ -4,6 +4,7 @@ import { Card, CardHeader, CardContent } from '@/shared/ui/card'
 import { Badge } from '@/shared/ui/badge'
 import { Skeleton } from '@/shared/ui/skeleton'
 import { EmptyState } from '@/shared/ui/empty-state'
+import { QueryError } from '@/shared/ui/query-error'
 import { useTasks } from '@/features/tasks/api/use-tasks'
 import { useAuthStore } from '@/features/auth/store/auth-store'
 import { TASK_TYPE_LABELS, TaskStatus } from '@/entities/task/types'
@@ -13,15 +14,16 @@ import { formatDate } from '@/shared/lib/format'
 
 export function ActiveTasksPanel() {
   const warehouseId = useAuthStore((s) => s.selectedWarehouseId) ?? ''
-  const { data: tasks, isLoading } = useTasks({
+  const query = useTasks({
     warehouseId,
     status: TaskStatus.IN_PROGRESS,
   })
+  const { data: tasks, isLoading } = query
 
   return (
     <Card className="h-full flex flex-col">
       <CardHeader className="flex items-center justify-between">
-        <h3 className="text-lg font-semibold text-neutral-900">Активные задачи</h3>
+        <h3 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">Активные задачи</h3>
         <Link href="/tasks" className="text-sm text-primary-600 hover:underline">
           Все задачи
         </Link>
@@ -37,6 +39,8 @@ export function ActiveTasksPanel() {
               </div>
             ))}
           </div>
+        ) : query.isLoadingError ? (
+          <QueryError query={query} />
         ) : !tasks?.length ? (
           <EmptyState
             icon={<ClipboardList className="h-8 w-8" />}

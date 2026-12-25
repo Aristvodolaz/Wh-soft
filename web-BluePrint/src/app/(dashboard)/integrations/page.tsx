@@ -1,214 +1,184 @@
 'use client'
 
-import { useState } from 'react'
-import { Card } from '@/shared/ui/card'
-import { Button } from '@/shared/ui/button'
-import { Input } from '@/shared/ui/input'
+import { useState, type FormEvent } from 'react'
+import { Ban, CheckCircle, Copy, KeyRound, Plug } from 'lucide-react'
+import { apiClient } from '@/shared/api'
+import { formatDateTime } from '@/shared/lib/format'
 import { Badge } from '@/shared/ui/badge'
-import { cn } from '@/shared/lib/cn'
-import { Save, RefreshCw, CheckCircle, XCircle, Plug } from 'lucide-react'
-import { CONNECTOR_NOT_LINKED, webhookTargetAllowed } from '@/features/integrations/webhook-guard'
-import toast from 'react-hot-toast'
+import { Button } from '@/shared/ui/button'
+import { Card } from '@/shared/ui/card'
+import { Input } from '@/shared/ui/input'
+import { Modal } from '@/shared/ui/modal'
+import { Select } from '@/shared/ui/select'
+import { Table } from '@/shared/ui/table'
+import {
+  useCreateIntegrationKey,
+  useIntegrationKeys,
+  useRevokeIntegrationKey,
+  type IntegrationKey,
+} from '@/features/integrations/api/use-integration-keys'
 
-interface IntegrationConfig {
-  id: string
-  name: string
-  description: string
-  logoText: string
-  logoColor: string
-  webhookUrl: string
-  enabled: boolean
-  lastSync?: string
-}
+const ENDPOINTS = [
+  ['PUT', 'products', 'создать или обновить товары'],
+  ['POST', 'orders', 'передать заказ на отгрузку или приёмку'],
+  ['GET', 'orders', 'получить изменения заказов'],
+  ['GET', 'stock', 'получить остатки'],
+] as const
 
-const INITIAL_CONFIGS: IntegrationConfig[] = [
-  {
-    id: 'wildberries',
-    name: 'Wildberries',
-    description: 'Синхронизация заказов и остатков с WB. Получение уведомлений о новых заказах.',
-    logoText: 'WB',
-    logoColor: 'bg-purple-600',
-    webhookUrl: '',
-    enabled: false,
-    lastSync: undefined,
-  },
-  {
-    id: 'ozon',
-    name: 'Ozon',
-    description: 'Интеграция с маркетплейсом Ozon: заказы, остатки, обновление статусов.',
-    logoText: 'OZ',
-    logoColor: 'bg-blue-500',
-    webhookUrl: '',
-    enabled: false,
-    lastSync: undefined,
-  },
-  {
-    id: '1c',
-    name: '1С:Предприятие',
-    description: 'Обмен данными с 1С: товары, заказы, движения. Синхронизация в реальном времени.',
-    logoText: '1С',
-    logoColor: 'bg-orange-500',
-    webhookUrl: '',
-    enabled: false,
-    lastSync: undefined,
-  },
-  {
-    id: 'cdek',
-    name: 'СДЭК',
-    description: 'Отслеживание доставки, создание накладных, печать этикеток.',
-    logoText: 'СД',
-    logoColor: 'bg-green-600',
-    webhookUrl: '',
-    enabled: false,
-    lastSync: undefined,
-  },
-]
-
-function IntegrationCard({
-  config,
-  onChange,
-}: {
-  config: IntegrationConfig
-  onChange: (id: string, patch: Partial<IntegrationConfig>) => void
-}) {
-  const [editing, setEditing] = useState(false)
-  const [urlDraft, setUrlDraft] = useState(config.webhookUrl)
-
-  const handleSave = () => {
-    onChange(config.id, { webhookUrl: urlDraft, enabled: urlDraft.length > 0 })
-    setEditing(false)
-    toast.success(`${config.name}: настройки сохранены`)
-  }
-
-  const handleTest = () => {
-    const check = webhookTargetAllowed(config.webhookUrl)
-    if (!check.ok) {
-      toast.error(check.reason)
-      return
-    }
-    toast.error(CONNECTOR_NOT_LINKED)
-  }
-
-  return (
-    <Card className="p-5 space-y-4">
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div
-            className={cn(
-              'w-10 h-10 rounded-lg flex items-center justify-center text-white font-bold text-sm shrink-0',
-              config.logoColor
-            )}
-          >
-            {config.logoText}
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h3 className="font-semibold text-neutral-900">{config.name}</h3>
-              {config.enabled ? (
-                <Badge variant="active"><CheckCircle className="h-3 w-3 mr-1" />Включено</Badge>
-              ) : (
-                <Badge variant="cancelled"><XCircle className="h-3 w-3 mr-1" />Не подключено</Badge>
-              )}
-            </div>
-            <p className="text-xs text-neutral-500 mt-0.5">{config.description}</p>
-          </div>
-        </div>
-      </div>
-
-      {config.lastSync && (
-        <p className="text-xs text-neutral-400">
-          Последняя синхронизация: {new Date(config.lastSync).toLocaleString('ru-RU')}
-        </p>
-      )}
-
-      {editing ? (
-        <div className="space-y-3">
-          <Input
-            label="Webhook URL"
-            placeholder="https://your-server.com/webhook/..."
-            value={urlDraft}
-            onChange={(e) => setUrlDraft(e.target.value)}
-          />
-          <div className="flex gap-2">
-            <Button size="sm" onClick={handleSave}>
-              <Save className="h-3.5 w-3.5 mr-1" /> Сохранить
-            </Button>
-            <Button size="sm" variant="secondary" onClick={() => { setEditing(false); setUrlDraft(config.webhookUrl) }}>
-              Отмена
-            </Button>
-          </div>
-        </div>
-      ) : (
-        <div className="flex gap-2">
-          <Button size="sm" variant="secondary" onClick={() => setEditing(true)}>
-            Настроить
-          </Button>
-          {config.enabled && (
-            <Button size="sm" variant="secondary" onClick={handleTest}>
-              <RefreshCw className="h-3.5 w-3.5 mr-1" /> Тест
-            </Button>
-          )}
-          {config.enabled && (
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() => onChange(config.id, { enabled: false, webhookUrl: '' })}
-            >
-              <XCircle className="h-3.5 w-3.5 mr-1" /> Отключить
-            </Button>
-          )}
-        </div>
-      )}
-    </Card>
-  )
-}
+const serverMessage = (error: unknown) =>
+  (error as { response?: { data?: { message?: string } } } | null)?.response?.data?.message ?? 'Не удалось выполнить запрос. Повторите позже.'
 
 export default function IntegrationsPage() {
-  const [configs, setConfigs] = useState<IntegrationConfig[]>(INITIAL_CONFIGS)
+  const keys = useIntegrationKeys()
+  const create = useCreateIntegrationKey()
+  const revoke = useRevokeIntegrationKey()
+  const [name, setName] = useState('')
+  const [access, setAccess] = useState('read')
+  const [issued, setIssued] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
+  const [revoking, setRevoking] = useState<IntegrationKey | null>(null)
 
-  const handleChange = (id: string, patch: Partial<IntegrationConfig>) => {
-    setConfigs((prev) =>
-      prev.map((c) => (c.id === id ? { ...c, ...patch } : c))
-    )
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    try {
+      const result = await create.mutateAsync({ name: name.trim(), canWrite: access === 'write' })
+      setIssued(result.key)
+      setCopied(false)
+      setName('')
+    } catch {
+      // shown under the form
+    }
   }
 
-  const activeCount = configs.filter((c) => c.enabled).length
+  const copy = async () => {
+    if (!issued) return
+    try {
+      await navigator.clipboard.writeText(issued)
+      setCopied(true)
+    } catch {
+      setCopied(false) // the field stays selectable
+    }
+  }
+
+  const confirmRevoke = async () => {
+    if (!revoking) return
+    try {
+      await revoke.mutateAsync(revoking.id)
+      setRevoking(null)
+    } catch {
+      // shown in the dialog
+    }
+  }
 
   return (
     <div className="p-6 space-y-6">
-      <div className="flex items-start justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-neutral-900 flex items-center gap-2">
-            <Plug className="h-6 w-6 text-primary-500" />
-            Интеграции
-          </h1>
-          <p className="text-sm text-neutral-500 mt-0.5">
-            {activeCount > 0 ? `${activeCount} активных интеграций` : 'Подключение внешних систем'}
-          </p>
-        </div>
+      <div>
+        <h1 className="text-2xl font-bold text-neutral-900 dark:text-neutral-50 flex items-center gap-2">
+          <Plug aria-hidden="true" className="h-6 w-6 text-primary-500" />
+          Интеграции
+        </h1>
+        <p className="text-sm text-neutral-600 dark:text-neutral-400 mt-0.5">
+          Обмен с учётной системой или магазином через открытый API
+        </p>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        {configs.map((config) => (
-          <IntegrationCard
-            key={config.id}
-            config={config}
-            onChange={handleChange}
-          />
-        ))}
-      </div>
+      <Card className="p-5 space-y-4">
+        <h2 className="flex items-center gap-2 font-semibold text-neutral-900 dark:text-neutral-50">
+          <KeyRound aria-hidden="true" className="h-4 w-4" />
+          Ключи API
+        </h2>
+        <form onSubmit={submit} className="flex flex-wrap items-end gap-3">
+          <Input label="Название" placeholder="Например: 1С бухгалтерия" value={name} onChange={(e) => setName(e.target.value)} required minLength={2} maxLength={100} />
+          <Select label="Доступ" value={access} onChange={(e) => setAccess(e.target.value)}>
+            <option value="read">Только чтение</option>
+            <option value="write">Чтение и запись</option>
+          </Select>
+          <Button type="submit" disabled={create.isPending || name.trim().length < 2}>Создать ключ</Button>
+        </form>
+        {create.isError && <p role="alert" className="text-sm text-danger-700 dark:text-danger-400">{serverMessage(create.error)}</p>}
+        <Table<IntegrationKey>
+          caption="Ключи API"
+          data={keys.data ?? []}
+          loading={keys.isPending}
+          error={keys.isError ? serverMessage(keys.error) : undefined}
+          errorAction={<Button size="sm" variant="secondary" onClick={() => keys.refetch()}>Повторить</Button>}
+          emptyMessage="Ключей пока нет"
+          keyExtractor={(k) => k.id}
+          columns={[
+            { key: 'name', header: 'Название' },
+            { key: 'keyPrefix', header: 'Начало ключа', render: (k) => <code className="font-mono-sku text-xs">{k.keyPrefix}…</code> },
+            { key: 'canWrite', header: 'Доступ', render: (k) => (k.canWrite ? 'Чтение и запись' : 'Только чтение') },
+            { key: 'lastUsedAt', header: 'Последний запрос', render: (k) => (k.lastUsedAt ? formatDateTime(k.lastUsedAt) : 'Не было') },
+            {
+              key: 'revokedAt',
+              header: 'Состояние',
+              render: (k) =>
+                k.revokedAt ? (
+                  <Badge variant="cancelled"><Ban aria-hidden="true" className="h-3 w-3 mr-1" />Отозван</Badge>
+                ) : (
+                  <Badge variant="active"><CheckCircle aria-hidden="true" className="h-3 w-3 mr-1" />Действует</Badge>
+                ),
+            },
+            {
+              key: 'actions',
+              header: '',
+              render: (k) =>
+                !k.revokedAt && (
+                  <Button size="sm" variant="secondary" aria-label={`Отозвать ключ ${k.name}`} onClick={() => { revoke.reset(); setRevoking(k) }}>
+                    Отозвать
+                  </Button>
+                ),
+            },
+          ]}
+        />
+      </Card>
 
-      <Card className="p-4 bg-neutral-50 border-neutral-200">
-        <p className="text-sm text-neutral-600">
-          <span className="font-semibold">API документация:</span>{' '}
-          Для настройки интеграций используйте Webhook URL вашей системы.
-          Все события отправляются в формате JSON через POST-запросы.
-          Поддерживаемые события: <code className="font-mono-sku text-xs bg-neutral-200 px-1 rounded">order.created</code>,{' '}
-          <code className="font-mono-sku text-xs bg-neutral-200 px-1 rounded">order.shipped</code>,{' '}
-          <code className="font-mono-sku text-xs bg-neutral-200 px-1 rounded">inventory.moved</code>,{' '}
-          <code className="font-mono-sku text-xs bg-neutral-200 px-1 rounded">task.completed</code>
+      <Card className="p-5 space-y-3 text-sm text-neutral-700 dark:text-neutral-300">
+        <h2 className="font-semibold text-neutral-900 dark:text-neutral-50">Что доступно по ключу</h2>
+        <p>
+          Адрес: <code className="font-mono-sku text-xs break-all">{apiClient.defaults.baseURL}/integration</code>. Ключ передаётся в заголовке{' '}
+          <code className="font-mono-sku text-xs">X-API-Key</code>.
+        </p>
+        <ul className="space-y-1">
+          {ENDPOINTS.map(([method, path, text]) => (
+            <li key={method + path}>
+              <code className="font-mono-sku text-xs">{method} /{path}</code> — {text}
+            </li>
+          ))}
+        </ul>
+        <p>
+          Готовых коннекторов к 1С, Wildberries, Ozon и СДЭК нет. Обмен с ними настраивает интегратор через этот API.
         </p>
       </Card>
+
+      <Modal open={issued !== null} onClose={() => setIssued(null)} title="Новый ключ API">
+        <div className="p-6 space-y-4">
+          <p className="text-sm text-warning-700 dark:text-warning-400">
+            Ключ показан один раз. Скопируйте его и сохраните в настройках внешней системы.
+          </p>
+          <Input label="Ключ" value={issued ?? ''} readOnly onFocus={(e) => e.currentTarget.select()} />
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={copy}>
+              <Copy aria-hidden="true" className="h-4 w-4 mr-1" />
+              {copied ? 'Скопировано' : 'Скопировать'}
+            </Button>
+            <Button onClick={() => setIssued(null)}>Готово</Button>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal open={revoking !== null} onClose={() => setRevoking(null)} title="Отозвать ключ?">
+        <div className="p-6 space-y-4">
+          <p className="text-sm text-neutral-700 dark:text-neutral-300">
+            Система с ключом «{revoking?.name}» сразу потеряет доступ. Вернуть отозванный ключ нельзя, можно создать новый.
+          </p>
+          {revoke.isError && <p role="alert" className="text-sm text-danger-700 dark:text-danger-400">{serverMessage(revoke.error)}</p>}
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setRevoking(null)}>Отмена</Button>
+            <Button variant="danger" onClick={confirmRevoke} disabled={revoke.isPending}>Отозвать</Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   )
 }

@@ -1,6 +1,7 @@
 'use client'
 
-import { useState } from 'react'
+import { useParams } from 'next/navigation'
+import { useRef, useState } from 'react'
 import { useOrder, useOrderTransition, useAddOrderItem, useRemoveOrderItem } from '@/features/orders/api/use-orders'
 import { useProducts } from '@/features/inventory/api/use-inventory'
 import { Badge } from '@/shared/ui/badge'
@@ -11,6 +12,7 @@ import { Input } from '@/shared/ui/input'
 import { Select } from '@/shared/ui/select'
 import { FullPageSpinner } from '@/shared/ui/spinner'
 import { EmptyState } from '@/shared/ui/empty-state'
+import { QueryError } from '@/shared/ui/query-error'
 import { ORDER_STATUS_LABELS, OrderStatus } from '@/entities/order/types'
 import { formatDateTime } from '@/shared/lib/format'
 import Link from 'next/link'
@@ -18,6 +20,7 @@ import { ArrowLeft, Plus, Trash2 } from 'lucide-react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
+import { addItemSchema } from './form-schema'
 
 const STATUS_BADGE: Record<OrderStatus, 'active' | 'pending' | 'in-progress' | 'completed' | 'cancelled' | 'draft'> = {
   [OrderStatus.DRAFT]: 'draft',
@@ -32,23 +35,22 @@ const STATUS_BADGE: Record<OrderStatus, 'active' | 'pending' | 'in-progress' | '
   [OrderStatus.RETURNED]: 'cancelled',
 }
 
-const addItemSchema = z.object({
-  productId: z.string().min(1, 'Выберите товар'),
-  requestedQuantity: z.coerce.number().min(1),
-  unitPrice: z.coerce.number().min(0).optional(),
-})
 type AddItemForm = z.infer<typeof addItemSchema>
 
-export default function OrderDetailPage({ params }: { params: { id: string } }) {
-  const { id } = params
-  const { data: order, isLoading } = useOrder(id)
-  const { data: products } = useProducts()
+export default function OrderDetailPage() {
+  const { id } = useParams<{ id: string }>()
+  const orderQuery = useOrder(id)
+  const { data: order, isLoading } = orderQuery
+  const productsQuery = useProducts()
+  const products = productsQuery.data
   const transitions = useOrderTransition()
   const addItem = useAddOrderItem()
   const removeItem = useRemoveOrderItem()
   const [addItemOpen, setAddItemOpen] = useState(false)
+  // Kept until the shipment succeeds: a repeat after a lost answer must not ship the goods twice.
+  const shipCommand = useRef<string | null>(null)
 
-  const { register, handleSubmit, reset, formState: { errors } } = useForm<AddItemForm>({
+  const { register, handleSubmit, reset, formState: { errors } } = useForm<z.input<typeof addItemSchema>, unknown, AddItemForm>({
     resolver: zodResolver(addItemSchema),
     defaultValues: { requestedQuantity: 1 },
   })
@@ -60,10 +62,21 @@ export default function OrderDetailPage({ params }: { params: { id: string } }) 
   }
 
   if (isLoading) return <FullPageSpinner />
+  if (orderQuery.isLoadingError) return <QueryError query={orderQuery} title="Не удалось загрузить заказ" />
   if (!order) return <div className="p-6"><EmptyState title="Заказ не найден" /></div>
 
   const isPending = Object.values(transitions).some((m) => m.isPending)
   const isDraft = order.status === OrderStatus.DRAFT
+  const isInbound = order.type === 'INBOUND'
+  const pickedUnits = order.items?.reduce((sum, item) => sum + (item.pickedQuantity ?? 0), 0) ?? 0
+
+  const ship = (allowPartial: boolean) => {
+    shipCommand.current ??= crypto.randomUUID()
+    transitions.ship.mutate(
+      { id: order.id, commandId: shipCommand.current, allowPartial },
+      { onSuccess: () => { shipCommand.current = null } },
+    )
+  }
 
   return (
     <div className="p-6 space-y-6">
@@ -75,7 +88,7 @@ export default function OrderDetailPage({ params }: { params: { id: string } }) 
       <div className="flex items-start justify-between">
         <div>
           <div className="flex items-center gap-3">
-            <h1 className="text-2xl font-bold text-neutral-900">
+            <h1 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100">
               {order.orderNumber || `Заказ #${order.id.slice(0, 8)}`}
             </h1>
             <Badge variant={STATUS_BADGE[order.status]}>
@@ -90,14 +103,22 @@ export default function OrderDetailPage({ params }: { params: { id: string } }) 
               Подтвердить
             </Button>
           )}
-          {order.status === OrderStatus.CONFIRMED && (
+          {order.status === OrderStatus.CONFIRMED && !isInbound && (
             <Button size="sm" onClick={() => transitions.startPicking.mutate(order.id)} loading={isPending}>
               Начать сборку
             </Button>
           )}
           {order.status === OrderStatus.IN_PICKING && (
-            <Button size="sm" variant="success" onClick={() => transitions.markPicked.mutate(order.id)} loading={isPending}>
-              Сборка завершена
+            <Link
+              href={`/orders/${order.id}/picking`}
+              className="inline-flex h-8 items-center rounded-md bg-primary-500 px-3 text-sm font-medium text-white hover:bg-primary-600"
+            >
+              Лист сборки
+            </Link>
+          )}
+          {order.status === OrderStatus.IN_PICKING && pickedUnits > 0 && (
+            <Button size="sm" variant="secondary" onClick={() => ship(true)} loading={isPending}>
+              Отгрузить собранное
             </Button>
           )}
           {order.status === OrderStatus.PICKED && (
@@ -110,8 +131,8 @@ export default function OrderDetailPage({ params }: { params: { id: string } }) 
               Упаковка завершена
             </Button>
           )}
-          {order.status === OrderStatus.PACKED && (
-            <Button size="sm" onClick={() => transitions.ship.mutate(order.id)} loading={isPending}>
+          {(order.status === OrderStatus.PICKED || order.status === OrderStatus.PACKED) && (
+            <Button size="sm" onClick={() => ship(false)} loading={isPending}>
               Отгрузить
             </Button>
           )}
@@ -216,6 +237,7 @@ export default function OrderDetailPage({ params }: { params: { id: string } }) 
 
       <Modal open={addItemOpen} onClose={() => setAddItemOpen(false)} title="Добавить позицию">
         <form onSubmit={handleSubmit(onAddItem)} className="p-6 space-y-4">
+          {productsQuery.isLoadingError && <QueryError query={productsQuery} title="Не удалось загрузить товары" className="py-4" />}
           <Select label="Товар" required error={errors.productId?.message} {...register('productId')}>
             <option value="">Выберите товар</option>
             {products?.map((p) => (
@@ -229,14 +251,6 @@ export default function OrderDetailPage({ params }: { params: { id: string } }) 
             error={errors.requestedQuantity?.message}
             required
             {...register('requestedQuantity')}
-          />
-          <Input
-            label="Цена за единицу"
-            type="number"
-            min="0"
-            step="0.01"
-            placeholder="0.00"
-            {...register('unitPrice')}
           />
           <div className="flex justify-end gap-3 pt-2">
             <Button variant="secondary" type="button" onClick={() => setAddItemOpen(false)}>

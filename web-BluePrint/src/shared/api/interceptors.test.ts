@@ -1,5 +1,5 @@
 import axios, { AxiosError, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios'
-import { installRefreshInterceptor } from './interceptors'
+import { installRefreshInterceptor, postRefresh, singleFlight } from './interceptors'
 
 function asResponse(config: InternalAxiosRequestConfig, status: number, data: unknown): AxiosResponse {
   return { data, status, statusText: String(status), headers: {}, config }
@@ -18,29 +18,19 @@ function header(config: InternalAxiosRequestConfig): string {
 }
 
 describe('refresh interceptor', () => {
-  function clients() {
+  function clients(refresh: () => Promise<string>) {
     const client = axios.create()
-    const refresh = axios.create()
-    const saveTokens = jest.fn()
     const clearSession = jest.fn()
-    installRefreshInterceptor(client, refresh, {
-      readRefreshToken: () => 'old-refresh',
-      saveTokens,
-      clearSession,
-    })
-    return { client, refresh, saveTokens, clearSession }
+    installRefreshInterceptor(client, { refresh, clearSession })
+    return { client, clearSession }
   }
 
-  it('turns 20 simultaneous 401 responses into one refresh', async () => {
-    const { client, refresh, saveTokens } = clients()
+  it('turns 20 simultaneous 401 responses into one refresh and retries each request once', async () => {
     let refreshCalls = 0
-    refresh.defaults.adapter = async (config) => {
+    const { client } = clients(async () => {
       refreshCalls += 1
-      return asResponse(config, 200, {
-        success: true,
-        data: { accessToken: 'new-access', refreshToken: 'new-refresh', role: 'WORKER', expiresIn: 3600 },
-      })
-    }
+      return 'new-access'
+    })
     client.defaults.adapter = async (config) => {
       if (header(config) === 'Bearer new-access') return asResponse(config, 200, { ok: true })
       throw httpError(config, 401)
@@ -48,16 +38,13 @@ describe('refresh interceptor', () => {
 
     const results = await Promise.all(Array.from({ length: 20 }, () => client.get('/items')))
     expect(refreshCalls).toBe(1)
-    expect(saveTokens).toHaveBeenCalledTimes(1)
-    expect(saveTokens).toHaveBeenCalledWith('new-access', 'new-refresh')
     expect(results).toHaveLength(20)
   })
 
-  it('rejects every waiter when refresh fails', async () => {
-    const { client, refresh, clearSession } = clients()
-    refresh.defaults.adapter = async (config) => {
-      throw httpError(config, 401)
-    }
+  it('rejects every waiter and clears the session once when refresh fails', async () => {
+    const { client, clearSession } = clients(async () => {
+      throw new Error('refresh failed')
+    })
     client.defaults.adapter = async (config) => {
       throw httpError(config, 401)
     }
@@ -68,17 +55,83 @@ describe('refresh interceptor', () => {
   })
 
   it('does not refresh a failed login', async () => {
-    const { client, refresh } = clients()
-    let refreshCalls = 0
-    refresh.defaults.adapter = async () => {
-      refreshCalls += 1
-      throw new Error('refresh should not run')
-    }
+    const refresh = jest.fn(async () => 'x')
+    const { client } = clients(refresh)
     client.defaults.adapter = async (config) => {
       throw httpError(config, 401)
     }
 
     await expect(client.post('/auth/login', {})).rejects.toBeTruthy()
-    expect(refreshCalls).toBe(0)
+    expect(refresh).not.toHaveBeenCalled()
+  })
+
+  it('does not retry a request twice when the retried request is 401 again', async () => {
+    const refresh = jest.fn(async () => 'new-access')
+    const { client } = clients(refresh)
+    let calls = 0
+    client.defaults.adapter = async (config) => {
+      calls += 1
+      throw httpError(config, 401)
+    }
+    await expect(client.get('/items')).rejects.toBeTruthy()
+    expect(refresh).toHaveBeenCalledTimes(1)
+    expect(calls).toBe(2)
+  })
+})
+
+describe('postRefresh (cookie mode)', () => {
+  it('sends no token from script: the cookie and X-Client: web go out, the access token comes back', async () => {
+    const refresh = axios.create({ headers: { 'X-Client': 'web' }, withCredentials: true })
+    let seen: InternalAxiosRequestConfig | undefined
+    refresh.defaults.adapter = async (config) => {
+      seen = config
+      return asResponse(config, 200, { success: true, data: { accessToken: 'fresh', role: 'WORKER', expiresIn: 900 } })
+    }
+    await expect(postRefresh(refresh)).resolves.toBe('fresh')
+    expect(seen?.withCredentials).toBe(true)
+    expect(seen?.headers?.['X-Client']).toBe('web')
+    expect(header(seen as InternalAxiosRequestConfig)).toBe('')
+  })
+
+  it('retries once after a lost rotation race when Web Locks are unavailable', async () => {
+    jest.useFakeTimers()
+    try {
+      const refresh = axios.create()
+      let calls = 0
+      refresh.defaults.adapter = async (config) => {
+        calls += 1
+        if (calls === 1) throw httpError(config, 401)
+        return asResponse(config, 200, { data: { accessToken: 'winner' } })
+      }
+      const pending = postRefresh(refresh)
+      await jest.advanceTimersByTimeAsync(300)
+      await expect(pending).resolves.toBe('winner')
+      expect(calls).toBe(2)
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it('serialises refreshes across tabs through a Web Lock when available', async () => {
+    const request = jest.fn((_name: string, cb: () => Promise<string>) => cb())
+    Object.defineProperty(navigator, 'locks', { value: { request }, configurable: true })
+    try {
+      const refresh = axios.create()
+      refresh.defaults.adapter = async (config) => asResponse(config, 200, { accessToken: 'locked' })
+      await expect(postRefresh(refresh)).resolves.toBe('locked')
+      expect(request).toHaveBeenCalledWith('wms-auth-refresh', expect.any(Function))
+    } finally {
+      delete (navigator as unknown as { locks?: unknown }).locks
+    }
+  })
+})
+
+describe('singleFlight', () => {
+  it('shares one in-flight promise and starts a new one after it settles', async () => {
+    let calls = 0
+    const run = singleFlight(async () => ++calls)
+    const [a, b] = await Promise.all([run(), run()])
+    expect([a, b]).toEqual([1, 1])
+    await expect(run()).resolves.toBe(2)
   })
 })

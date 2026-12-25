@@ -8,6 +8,7 @@ import { Badge } from '@/shared/ui/badge'
 import { Button } from '@/shared/ui/button'
 import { TableSkeleton } from '@/shared/ui/skeleton'
 import { EmptyState } from '@/shared/ui/empty-state'
+import { QueryError } from '@/shared/ui/query-error'
 import { TaskStatus, TaskPriority, TASK_STATUS_LABELS, TASK_TYPE_LABELS, TASK_PRIORITY_LABELS } from '@/entities/task/types'
 import type { Task } from '@/entities/task/types'
 import { formatDateTime } from '@/shared/lib/format'
@@ -32,7 +33,8 @@ const PRIORITY_COLORS: Record<TaskPriority, string> = {
 
 export default function MyTasksPage() {
   const online = useOnline()
-  const { data: tasks, isLoading } = useMyTasks()
+  const tasksQuery = useMyTasks()
+  const { data: tasks, isLoading } = tasksQuery
   const transitions = useTaskTransition()
 
   const active = (tasks ?? []).filter((t) =>
@@ -43,9 +45,9 @@ export default function MyTasksPage() {
   return (
     <div className="p-6 space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-neutral-900">Мои задачи</h1>
+        <h1 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100">Мои задачи</h1>
         <p className="text-sm text-neutral-500 mt-0.5">
-          {active.length} активных · {pending.length} ожидающих
+          {!tasksQuery.isLoadingError && `${active.length} активных · ${pending.length} ожидающих`}
         </p>
       </div>
 
@@ -53,6 +55,8 @@ export default function MyTasksPage() {
 
       {online && isLoading ? (
         <Card><TableSkeleton rows={5} cols={4} /></Card>
+      ) : online && tasksQuery.isLoadingError ? (
+        <QueryError query={tasksQuery} />
       ) : online && !tasks?.length ? (
         <EmptyState
           title="Нет задач"
@@ -72,7 +76,7 @@ export default function MyTasksPage() {
                       {TASK_PRIORITY_LABELS[task.priority]}
                     </span>
                   </div>
-                  <h3 className="font-semibold text-neutral-900">{task.title}</h3>
+                  <h3 className="font-semibold text-neutral-900 dark:text-neutral-100">{task.title}</h3>
                   <p className="text-xs text-neutral-400 mt-0.5">{TASK_TYPE_LABELS[task.type]}</p>
                   {task.dueAt && (
                     <p className="text-xs text-neutral-500 mt-1">

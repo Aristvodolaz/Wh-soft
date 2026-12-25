@@ -7,51 +7,90 @@ import type { TokenResponse } from '@/entities/auth/types'
 
 const AUTH_PATHS = ['/auth/login', '/auth/refresh', '/auth/mobile-pin', '/auth/logout']
 
+/** Refresh goes out with the HttpOnly cookie and the CSRF header the API requires in cookie mode. */
 export const refreshClient = axios.create({
   baseURL: env.apiUrl,
-  headers: { 'Content-Type': 'application/json' },
+  headers: { 'Content-Type': 'application/json', 'X-Client': 'web' },
+  withCredentials: true,
   timeout: 15000,
 })
-
-type Waiter = { resolve: (token: string) => void; reject: (error: unknown) => void }
 
 function isAuthPath(url?: string): boolean {
   if (!url) return false
   return AUTH_PATHS.some((path) => url.includes(path))
 }
 
-function unwrapTokenResponse(body: unknown): TokenResponse {
-  if (body && typeof body === 'object' && 'data' in body) {
-    const data = (body as { data?: TokenResponse }).data
-    if (data && typeof data.accessToken === 'string' && typeof data.refreshToken === 'string') return data
-  }
-  return body as TokenResponse
+function unwrapAccessToken(body: unknown): string {
+  const data = body && typeof body === 'object' && 'data' in body ? (body as { data?: unknown }).data : body
+  const token = (data as Partial<TokenResponse> | undefined)?.accessToken
+  if (typeof token !== 'string' || !token) throw new Error('Refresh response has no access token')
+  return token
 }
 
+/** Coalesce concurrent calls into one in-flight promise (one refresh per tab at a time). */
+export function singleFlight<T>(fn: () => Promise<T>): () => Promise<T> {
+  let inflight: Promise<T> | null = null
+  return () => {
+    inflight ??= fn().finally(() => {
+      inflight = null
+    })
+    return inflight
+  }
+}
+
+type LockManagerLike = { request: <T>(name: string, cb: () => Promise<T>) => Promise<T> }
+
+function webLocks(): LockManagerLike | null {
+  if (typeof navigator === 'undefined') return null
+  return (navigator as unknown as { locks?: LockManagerLike }).locks ?? null
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/**
+ * Exchange the refresh cookie for a new access token.
+ * Tabs share one cookie, so two tabs refreshing at once would present the same token and one would lose
+ * the rotation race. A Web Lock makes refreshes run one after another across tabs; without Web Locks,
+ * one retry after the winner's Set-Cookie has landed covers the race (REFRESH_RACE_GRACE_MS on the server).
+ */
+export async function postRefresh(client: AxiosInstance = refreshClient): Promise<string> {
+  const call = async () => unwrapAccessToken((await client.post('/auth/refresh', {})).data)
+  const locks = webLocks()
+  if (locks) return locks.request('wms-auth-refresh', call)
+  try {
+    return await call()
+  } catch (error) {
+    if ((error as { response?: { status?: number } }).response?.status !== 401) throw error
+    await sleep(300)
+    return call()
+  }
+}
+
+/** The one refresh path of this tab: startup, 401 retry and cross-tab sign-in all go through it. */
+export const refreshAccessToken = singleFlight(async () => {
+  const token = await postRefresh()
+  useAuthStore.getState().setTokens(token)
+  return token
+})
+
 interface RefreshHooks {
-  readRefreshToken: () => string | null
-  saveTokens: (accessToken: string, refreshToken: string) => void
+  /** Returns a new access token or rejects. Must not go through `client`. */
+  refresh: () => Promise<string>
   clearSession: () => void
   redirectToLogin?: () => void
 }
 
-/** Attach 401 refresh handling. The refresh client must not use this interceptor. */
-export function installRefreshInterceptor(
-  client: AxiosInstance,
-  refresh: AxiosInstance,
-  hooks: RefreshHooks,
-): void {
-  let isRefreshing = false
-  let waiters: Waiter[] = []
-
-  const settle = (error: unknown, token?: string) => {
-    const pending = waiters
-    waiters = []
-    for (const waiter of pending) {
-      if (token) waiter.resolve(token)
-      else waiter.reject(error)
+/** Attach 401 refresh handling: one refresh for any number of parallel 401s, then one retry per request. */
+export function installRefreshInterceptor(client: AxiosInstance, hooks: RefreshHooks): void {
+  const refreshOnce = singleFlight(async () => {
+    try {
+      return await hooks.refresh()
+    } catch (refreshError) {
+      hooks.clearSession()
+      hooks.redirectToLogin?.()
+      throw refreshError
     }
-  }
+  })
 
   client.interceptors.response.use(
     (response) => {
@@ -77,42 +116,10 @@ export function installRefreshInterceptor(
       ) {
         return Promise.reject(error)
       }
-
-      if (isRefreshing) {
-        return new Promise((resolve, reject) => {
-          waiters.push({
-            resolve: (token: string) => {
-              originalRequest.headers.Authorization = `Bearer ${token}`
-              resolve(client(originalRequest))
-            },
-            reject,
-          })
-        })
-      }
-
       originalRequest._retry = true
-      isRefreshing = true
-      try {
-        const refreshToken = hooks.readRefreshToken()
-        if (!refreshToken) throw new Error('No refresh token')
-        const { data } = await refresh.post(
-          '/auth/refresh',
-          {},
-          { headers: { Authorization: `Bearer ${refreshToken}` } },
-        )
-        const tokens = unwrapTokenResponse(data)
-        hooks.saveTokens(tokens.accessToken, tokens.refreshToken)
-        settle(null, tokens.accessToken)
-        originalRequest.headers.Authorization = `Bearer ${tokens.accessToken}`
-        return client(originalRequest)
-      } catch (refreshError) {
-        settle(refreshError)
-        hooks.clearSession()
-        hooks.redirectToLogin?.()
-        return Promise.reject(refreshError)
-      } finally {
-        isRefreshing = false
-      }
+      const token = await refreshOnce()
+      originalRequest.headers.Authorization = `Bearer ${token}`
+      return client(originalRequest)
     },
   )
 }
@@ -125,10 +132,10 @@ apiClient.interceptors.request.use((config) => {
   return config
 })
 
-installRefreshInterceptor(apiClient, refreshClient, {
-  readRefreshToken: () => storage.getRefreshToken(),
-  saveTokens: (accessToken, refreshToken) => useAuthStore.getState().setTokens(accessToken, refreshToken),
-  clearSession: () => useAuthStore.getState().logout(),
+installRefreshInterceptor(apiClient, {
+  refresh: refreshAccessToken,
+  // This tab only: a failed refresh here must not sign out other tabs that may still be valid.
+  clearSession: () => useAuthStore.getState().logout({ broadcast: false }),
   redirectToLogin: () => {
     if (typeof window !== 'undefined') window.location.href = '/login'
   },

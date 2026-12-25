@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react'
 import { useState } from 'react'
 import { Boxes, ClipboardList, Package, Plus, Settings, Trash2, Warehouse } from 'lucide-react'
-import { Badge, Button, Card, CardContent, CardHeader, DataTable, EmptyState, ErrorState, IconButton, Input, InventoryOperationForm, Navigation, ProductCard, ProductListItem, QuantityInput, SearchInput, Select, Skeleton, Spinner, StatusIndicator, StockLevel, type ProductSummary } from '@/shared/ui'
+import { Badge, Button, Card, CardContent, CardHeader, DataTable, EmptyState, ErrorState, IconButton, Input, InventoryOperationForm, Navigation, ProductCard, ProductListItem, QuantityInput, QueryError, SearchInput, Select, Skeleton, Spinner, StatusIndicator, StockLevel, type ProductSummary } from '@/shared/ui'
 
 const meta = { title: 'Components/Catalogue' } satisfies Meta
 export default meta
@@ -75,6 +75,7 @@ export const Feedback: Story = {
       <div className="grid gap-4 md:grid-cols-2">
         <Card><EmptyState title="No products" description="Receive goods to see them here." action={<Button size="sm">Receive</Button>} /></Card>
         <Card><ErrorState description="The server did not answer." action={<Button size="sm" variant="secondary">Retry</Button>} /></Card>
+        <Card><QueryError query={{ error: new Error('network'), refetch: () => undefined }} /></Card>
       </div>
     </>
   ),

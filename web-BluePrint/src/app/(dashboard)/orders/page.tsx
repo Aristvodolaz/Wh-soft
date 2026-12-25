@@ -10,30 +10,26 @@ import { Button } from '@/shared/ui/button'
 import { Modal } from '@/shared/ui/modal'
 import { Input } from '@/shared/ui/input'
 import { Select } from '@/shared/ui/select'
+import { QueryError } from '@/shared/ui/query-error'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { Plus, Filter, X } from 'lucide-react'
+import { createSchema } from './form-schema'
+import { Plus, Filter, Truck, X } from 'lucide-react'
 import { OrderType, OrderStatus, ORDER_STATUS_LABELS } from '@/entities/order/types'
 
-const createSchema = z.object({
-  warehouseId: z.string().min(1),
-  type: z.nativeEnum(OrderType).default(OrderType.OUTBOUND),
-  orderNumber: z.string().optional(),
-  customerName: z.string().optional(),
-  customerEmail: z.string().email().optional().or(z.literal('')),
-  notes: z.string().optional(),
-  priority: z.coerce.number().min(1).max(10).default(5),
-})
 
 type CreateForm = z.infer<typeof createSchema>
 
 export default function OrdersPage() {
   const router = useRouter()
   const searchParams = useSearchParams()
-  const { data: warehouses } = useWarehouses()
+  const warehousesQuery = useWarehouses()
+  const warehouses = warehousesQuery.data
   const { selectedWarehouseId, setWarehouse } = useAuthStore()
-  const { data: orders, isLoading } = useOrders({ warehouseId: selectedWarehouseId ?? undefined })
+  const ordersQuery = useOrders({ warehouseId: selectedWarehouseId ?? undefined })
+  const { data: orders, isLoading } = ordersQuery
+  const failed = [warehousesQuery, ordersQuery].find((q) => q.isLoadingError)
   const createOrder = useCreateOrder()
   const [createOpen, setCreateOpen] = useState(false)
 
@@ -66,7 +62,7 @@ export default function OrdersPage() {
     handleSubmit,
     reset,
     formState: {},
-  } = useForm<CreateForm>({
+  } = useForm<z.input<typeof createSchema>, unknown, CreateForm>({
     resolver: zodResolver(createSchema),
     defaultValues: {
       warehouseId: selectedWarehouseId ?? '',
@@ -88,9 +84,9 @@ export default function OrdersPage() {
     <div className="p-6 space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-neutral-900">Заказы</h1>
+          <h1 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100">Заказы</h1>
           <p className="text-sm text-neutral-500 mt-0.5">
-            {filtered.length} из {orders?.length ?? 0} заказов
+            {!failed && `${filtered.length} из ${orders?.length ?? 0} заказов`}
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -105,6 +101,10 @@ export default function OrdersPage() {
               ))}
             </Select>
           )}
+          <Button variant="secondary" onClick={() => router.push('/orders/loading')}>
+            <Truck aria-hidden className="h-4 w-4" />
+            Погрузка машины
+          </Button>
           <Button onClick={() => setCreateOpen(true)}>
             <Plus className="h-4 w-4" />
             Создать заказ
@@ -142,7 +142,7 @@ export default function OrdersPage() {
         )}
       </div>
 
-      <OrdersTable orders={filtered} loading={isLoading} />
+      {failed ? <QueryError query={failed} /> : <OrdersTable orders={filtered} loading={isLoading} />}
 
       <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Новый заказ">
         <form onSubmit={handleSubmit(onSubmit)} className="p-6 space-y-4">

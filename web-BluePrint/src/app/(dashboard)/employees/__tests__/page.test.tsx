@@ -1,7 +1,8 @@
 import React from 'react'
-import { screen, fireEvent, waitFor } from '@testing-library/react'
+import { screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { render } from '../../../../__tests__/test-utils'
 import EmployeesPage from '../page'
+import { useAssignTask, useTasks } from '@/features/tasks/api/use-tasks'
 import { useUsers } from '@/features/users/api/use-users'
 import { employeesApi } from '@/features/employees/api/employees-api'
 import { useAuthStore } from '@/features/auth/store/auth-store'
@@ -47,6 +48,12 @@ jest.mock('@/features/analytics/api/use-analytics', () => ({
 jest.mock('@/features/tasks/api/use-tasks', () => ({
   useTasks: jest.fn(() => ({ data: [], isLoading: false })),
   useAssignTask: jest.fn(() => ({ mutate: jest.fn(), isPending: false })),
+}))
+
+jest.mock('@/features/employees/api/use-workload', () => ({
+  useWorkload: jest.fn((warehouseId: string) => ({
+    data: { staff: [{ userId: `staff-${warehouseId}`, name: `Кладовщик ${warehouseId}` }] },
+  })),
 }))
 
 jest.mock('@/features/users/api/use-users', () => ({
@@ -247,6 +254,40 @@ describe('EmployeesPage', () => {
     await waitFor(() => {
       const headings = screen.getAllByText('Иван Иванов')
       expect(headings.length).toBeGreaterThan(1)
+    })
+  })
+
+  describe('task assignment', () => {
+    const task = (id: string, warehouseId: string) => ({ id, warehouseId, title: `Задача ${id}`, type: 'PICK', status: 'PENDING', priority: 'NORMAL' })
+    const mutate = jest.fn()
+    const mutateAsync = jest.fn().mockResolvedValue(undefined)
+    beforeEach(() => {
+      show([sampleEmployee, { ...sampleEmployee, id: 'id-2', firstName: 'Пётр', lastName: 'Петров', email: 'p@x.com' }])
+      jest.mocked(useTasks).mockReturnValue({ data: [task('t1', 'w1'), task('t2', 'w2')] } as never)
+      jest.mocked(useAssignTask).mockReturnValue({ mutate, mutateAsync, isPending: false } as never)
+    })
+
+    it('picks a task, then a person from the warehouse of that task', () => {
+      render(<EmployeesPage />)
+      fireEvent.click(screen.getByText('Назначить задачу'))
+      const dialog = within(screen.getByRole('dialog'))
+      expect(dialog.getByRole('option', { name: 'Кладовщик w1' })).toBeInTheDocument()
+      fireEvent.change(dialog.getByLabelText('Задача'), { target: { value: 't2' } })
+      expect(dialog.queryByRole('option', { name: 'Кладовщик w1' })).toBeNull()
+      fireEvent.change(dialog.getByLabelText(/Сотрудник/), { target: { value: 'staff-w2' } })
+      fireEvent.click(dialog.getByRole('button', { name: 'Назначить' }))
+      expect(mutate).toHaveBeenCalledWith({ taskId: 't2', userId: 'staff-w2' }, expect.anything())
+    })
+
+    it('opens from a row with that person chosen and lets another be picked', async () => {
+      render(<EmployeesPage />)
+      fireEvent.click(screen.getAllByTitle('Назначить задачу')[0])
+      const dialog = within(screen.getByRole('dialog'))
+      const person = dialog.getByLabelText(/Сотрудник/)
+      expect(person).toHaveValue(sampleEmployee.id)
+      fireEvent.change(person, { target: { value: 'id-2' } })
+      fireEvent.click(dialog.getAllByRole('button', { name: 'Назначить' })[0])
+      await waitFor(() => expect(mutateAsync).toHaveBeenCalledWith({ taskId: 't1', userId: 'id-2' }))
     })
   })
 })

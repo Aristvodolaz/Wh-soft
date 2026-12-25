@@ -19,6 +19,9 @@ export type WmsEventType =
   | 'order.item_added'
   | 'inventory.moved'
   | 'inventory.received'
+  | 'inventory.changed'
+  | 'tasks.changed'
+  | 'orders.changed'
   | 'warehouse.utilization_updated'
   | 'ping'
 
@@ -54,7 +57,20 @@ let activeToken: string | null = null
 function sharedSession(): RealtimeSession {
   session ??= new RealtimeSession(
     (url, opts) => {
-      const socket = io(url, { auth: opts.auth, reconnection: false, transports: ['websocket'] })
+      const socket = io(url, { ...opts, transports: ['websocket'] })
+      let dropped = false
+      socket.on('disconnect', () => {
+        globalStatus = 'disconnected'
+        dropped = true
+      })
+      socket.on('connect', () => {
+        // These messages are not kept on the server: after a break read the data again.
+        if (!dropped) return
+        for (const type of ['inventory.changed', 'tasks.changed', 'orders.changed'] as const) {
+          const resync: WmsEvent = { type, payload: {}, tenantId: '', timestamp: '' }
+          listeners.forEach((fn) => fn(resync))
+        }
+      })
       return {
         on(event, cb) {
           socket.on(event, (payload?: unknown) => {

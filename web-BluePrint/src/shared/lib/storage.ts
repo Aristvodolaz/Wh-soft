@@ -1,30 +1,31 @@
-const KEYS = {
-  ACCESS_TOKEN: 'wms_access_token',
-  REFRESH_TOKEN: 'wms_refresh_token',
-} as const
+/** Keys from before R-02. Read only to delete them once. */
+const LEGACY_KEYS = ['wms_access_token', 'wms_refresh_token', 'wms-auth'] as const
+
+let accessToken: string | null = null
 
 /**
- * Tokens stay in localStorage, not cookies.
- * XSS can read them. CSRF does not send them: the API uses the Authorization header,
- * which the browser does not attach on a cross-site request.
+ * The access token lives only in page memory; nothing secret is written to localStorage or sessionStorage.
+ * The refresh token is an HttpOnly cookie on /api/v1/auth that scripts cannot read (R-02).
+ * A reload loses the access token; the session bootstrap gets a new one by a silent refresh.
  */
 export const storage = {
-  getAccessToken: (): string | null => {
-    if (typeof window === 'undefined') return null
-    return localStorage.getItem(KEYS.ACCESS_TOKEN)
-  },
-  setAccessToken: (token: string) => {
-    localStorage.setItem(KEYS.ACCESS_TOKEN, token)
-  },
-  getRefreshToken: (): string | null => {
-    if (typeof window === 'undefined') return null
-    return localStorage.getItem(KEYS.REFRESH_TOKEN)
-  },
-  setRefreshToken: (token: string) => {
-    localStorage.setItem(KEYS.REFRESH_TOKEN, token)
+  getAccessToken: (): string | null => accessToken,
+  setAccessToken: (token: string | null) => {
+    accessToken = token
   },
   clearTokens: () => {
-    localStorage.removeItem(KEYS.ACCESS_TOKEN)
-    localStorage.removeItem(KEYS.REFRESH_TOKEN)
+    accessToken = null
+  },
+  /** Remove tokens that older builds stored in Web Storage. Safe to call more than once. */
+  clearLegacyTokens: () => {
+    if (typeof window === 'undefined') return
+    for (const key of LEGACY_KEYS) {
+      try {
+        window.localStorage.removeItem(key)
+        window.sessionStorage.removeItem(key)
+      } catch {
+        // Storage can be blocked (privacy mode); nothing to clean then.
+      }
+    }
   },
 }

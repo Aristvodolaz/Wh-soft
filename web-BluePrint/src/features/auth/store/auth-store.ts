@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import type { UserPayload, Role } from '@/entities/auth/types'
 import { storage } from '@/shared/lib/storage'
+import { postAuthEvent } from '@/shared/lib/auth-channel'
 import { runOfflineLogout } from '@/shared/lib/offline/offline-logout'
 import { useEmployeeStore } from '@/features/employees/store/employee-store'
 
@@ -14,17 +15,21 @@ export function registerAuthQueryClient(client: QueryCache): void {
 }
 
 interface AuthState {
+  /** In memory only. The refresh token is an HttpOnly cookie this code never sees (R-02). */
   accessToken: string | null
-  refreshToken: string | null
   user: UserPayload | null
   selectedWarehouseId: string | null
+  /** True once the startup silent refresh has finished, whatever its result. Layouts wait for it. */
+  ready: boolean
 }
 
 interface AuthActions {
-  setTokens: (accessToken: string, refreshToken: string) => void
+  setTokens: (accessToken: string) => void
   setUser: (user: UserPayload) => void
   setWarehouse: (warehouseId: string) => void
-  logout: () => void
+  markReady: () => void
+  /** broadcast=false: sign out this tab only (another tab already signed out, or a refresh failed here). */
+  logout: (options?: { broadcast?: boolean }) => void
   isAuthenticated: () => boolean
   hasRole: (role: Role) => boolean
 }
@@ -51,28 +56,31 @@ export const useAuthStore = create<AuthStore>()(
     (set, get) => ({
       // State
       accessToken: null,
-      refreshToken: null,
       user: null,
       selectedWarehouseId: null,
+      ready: false,
 
       // Actions
-      setTokens: (accessToken, refreshToken) => {
+      setTokens: (accessToken) => {
         storage.setAccessToken(accessToken)
-        storage.setRefreshToken(refreshToken)
         const user = decodeJwt(accessToken)
-        set({ accessToken, refreshToken, user })
+        set({ accessToken, user })
+        postAuthEvent({ type: 'session' })
       },
+
+      markReady: () => set({ ready: true }),
 
       setUser: (user) => set({ user }),
 
       setWarehouse: (warehouseId) => set({ selectedWarehouseId: warehouseId }),
 
-      logout: () => {
+      logout: (options) => {
         runOfflineLogout()
         storage.clearTokens()
         useEmployeeStore.getState().clearEmployees()
         queryCache?.clear()
-        set({ accessToken: null, refreshToken: null, user: null, selectedWarehouseId: null })
+        set({ accessToken: null, user: null, selectedWarehouseId: null })
+        if (options?.broadcast !== false) postAuthEvent({ type: 'logout' })
       },
 
       isAuthenticated: () => {
@@ -89,13 +97,9 @@ export const useAuthStore = create<AuthStore>()(
       },
     }),
     {
-      name: 'wms-auth',
-      partialize: (state) => ({
-        accessToken: state.accessToken,
-        refreshToken: state.refreshToken,
-        user: state.user,
-        selectedWarehouseId: state.selectedWarehouseId,
-      }),
+      // Non-secret preferences only. A new key: the old 'wms-auth' held tokens and is deleted at startup.
+      name: 'wms-prefs',
+      partialize: (state) => ({ selectedWarehouseId: state.selectedWarehouseId }),
     }
   )
 )

@@ -93,6 +93,8 @@ export interface ScanResult {
 // --- Move Inventory ---
 
 export interface MoveInventoryDto {
+  /** Same id on a repeat: the server moves the goods once. */
+  commandId?: string
   inventoryItemId: string
   warehouseId: string
   fromCellId?: string
@@ -112,6 +114,8 @@ export interface MovementResponse {
   quantity: number
   fromCellId?: string
   toCellId?: string
+  fromCellCode?: string | null
+  toCellCode?: string | null
   reference?: string
   notes?: string
   createdAt: string

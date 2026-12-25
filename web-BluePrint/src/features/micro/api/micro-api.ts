@@ -47,6 +47,7 @@ export interface CreateMicroProductInput {
   unit?: MicroUnit
   openingBalance: number
   lowStockThreshold?: number
+  zoneId?: string
 }
 
 export interface StockCommandInput {
@@ -54,6 +55,55 @@ export interface StockCommandInput {
   productId: string
   quantity: number
   note?: string
+  zoneId?: string
+}
+
+export interface MicroCell {
+  code: string
+  rack: number
+  level: number
+  position: number
+}
+
+export interface AddRacksInput {
+  zoneId: string
+  racks: number
+  levels: number
+  cellsPerLevel: number
+}
+
+export interface MicroZone {
+  racks: number
+  cells: number
+  id: string
+  code: string
+  name: string
+  products: number
+  quantity: number
+}
+
+export type AbcClass = 'A' | 'B' | 'C'
+export type XyzClass = 'X' | 'Y' | 'Z'
+
+export interface AbcXyzItem {
+  productId: string
+  name: string
+  sku: string
+  total: number
+  weeklyAverage: number
+  share: number
+  cumulativeShare: number
+  abc: AbcClass
+  cv: number
+  xyz: XyzClass
+}
+
+export interface AbcXyzResult {
+  weeks: number
+  total: number
+  items: AbcXyzItem[]
+  counts: Record<AbcClass, number>
+  stability: Record<XyzClass, number>
 }
 
 export interface CommandResult {
@@ -93,4 +143,17 @@ export const microApi = {
 
   capabilities: async (): Promise<OrganizationCapabilities> =>
     (await apiClient.get<OrganizationCapabilities>('/organization/capabilities')).data,
+
+  listZones: async (): Promise<{ items: MicroZone[] }> => (await apiClient.get<{ items: MicroZone[] }>('/micro/zones')).data,
+
+  createZone: async (input: { name: string; code: string }): Promise<MicroZone> =>
+    (await apiClient.post<MicroZone>('/micro/zones', input)).data,
+
+  listCells: async (zoneId: string): Promise<{ items: MicroCell[] }> =>
+    (await apiClient.get<{ items: MicroCell[] }>(`/micro/zones/${zoneId}/cells`)).data,
+
+  addRacks: async ({ zoneId, ...body }: AddRacksInput): Promise<{ created: number; firstCode: string; lastCode: string }> =>
+    (await apiClient.post<{ created: number; firstCode: string; lastCode: string }>(`/micro/zones/${zoneId}/racks`, body)).data,
+
+  abcXyz: async (): Promise<AbcXyzResult> => (await apiClient.get<AbcXyzResult>('/micro/analysis/abc-xyz')).data,
 }

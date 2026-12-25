@@ -1,5 +1,5 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { inventoryApi } from './inventory-api'
+import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { inventoryApi, type MovementFilters } from './inventory-api'
 import type { UpdateProductDto, MoveInventoryDto } from '@/entities/inventory/types'
 import toast from 'react-hot-toast'
 
@@ -78,6 +78,17 @@ export function useScanBarcode(barcode: string, warehouseId: string) {
     queryKey: inventoryKeys.scan(barcode, warehouseId),
     queryFn: () => inventoryApi.scan(barcode, warehouseId),
     enabled: !!barcode && !!warehouseId,
+  })
+}
+
+/** The whole history under the filters, loaded page by page. */
+export function useMovementPages(warehouseId: string, filters: MovementFilters) {
+  return useInfiniteQuery({
+    queryKey: [...inventoryKeys.movements(warehouseId), 'pages', filters],
+    queryFn: ({ pageParam }) => inventoryApi.listMovements(warehouseId, { ...filters, limit: 50, cursor: pageParam }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (page) => page.nextCursor ?? undefined,
+    enabled: !!warehouseId,
   })
 }
 

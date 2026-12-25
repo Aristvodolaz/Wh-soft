@@ -3,8 +3,8 @@
 import { Suspense, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { CheckCircle2 } from 'lucide-react'
-import { Button, ErrorState, Input, Select, Skeleton } from '@/shared/ui'
-import { useIssue, useProducts, useReceive } from '../api/use-micro'
+import { Button, ErrorState, Input, QueryError, Select, Skeleton } from '@/shared/ui'
+import { useIssue, useProducts, useReceive, useZones } from '../api/use-micro'
 import type { CommandResult } from '../api/micro-api'
 import { errorMessage, FRACTIONAL_NOTICE, ISSUE_REASONS, newIdempotencyKey, parseWholeNumber, UNIT_LABEL } from '../lib/format'
 import { PageHeader } from './page-header'
@@ -19,12 +19,15 @@ function Operations() {
   const [quantity, setQuantity] = useState('1')
   const [comment, setComment] = useState('')
   const [reason, setReason] = useState('')
+  const [zoneId, setZoneId] = useState('')
   const [step, setStep] = useState<Step>('edit')
   const [touched, setTouched] = useState(false)
   const [result, setResult] = useState<CommandResult | null>(null)
   const key = useRef(newIdempotencyKey())
 
   const products = useProducts('')
+  const zones = useZones()
+  const zone = zones.data?.items.find((z) => z.id === zoneId)
   const receive = useReceive()
   const issue = useIssue()
   const command = mode === 'receive' ? receive : issue
@@ -51,7 +54,7 @@ function Operations() {
     if (!product || qty === null) return
     const note = mode === 'issue' ? [reason, comment.trim()].filter(Boolean).join(': ') : comment.trim()
     try {
-      setResult(await command.mutateAsync({ idempotencyKey: key.current, productId: product.id, quantity: qty, note: note || undefined }))
+      setResult(await command.mutateAsync({ idempotencyKey: key.current, productId: product.id, quantity: qty, note: note || undefined, zoneId: zoneId || undefined }))
       setStep('done')
     } catch {
       // Stay on the confirmation step. Pressing confirm again reuses the key, so it cannot apply twice.
@@ -99,6 +102,15 @@ function Operations() {
               ))}
             </Select>
           )}
+          {zones.isLoadingError && <QueryError query={zones} title="Не удалось загрузить зоны" className="py-4" />}
+          {(zones.data?.items.length ?? 0) > 0 && (
+            <Select label="Зона" value={zoneId} onChange={(e) => setZoneId(e.target.value)} helperText={mode === 'issue' ? 'Без выбора — со склада, где больше остатка' : 'Без выбора — общая зона'}>
+              <option value="">{mode === 'issue' ? 'Любая зона' : 'Общая зона'}</option>
+              {zones.data?.items.map((z) => (
+                <option key={z.id} value={z.id}>{z.name} · {z.code}</option>
+              ))}
+            </Select>
+          )}
           <Input label="Комментарий (необязательно)" value={comment} onChange={(e) => setComment(e.target.value)} maxLength={200} />
           <Button type="submit" size="lg">Проверить</Button>
         </form>
@@ -108,6 +120,7 @@ function Operations() {
             <strong>{verb}:</strong> {product.name} ({product.sku}), {qty} {unit}.{' '}
             {mode === 'receive' ? `Остаток станет ${product.quantity + qty}.` : `Остаток станет ${product.quantity - qty}.`}
           </p>
+          {zone && <p className="text-sm">Зона: {zone.name} ({zone.code})</p>}
           {mode === 'issue' && <p className="text-sm">Причина: {reason}</p>}
           {command.isError && <ErrorState className="py-2" title="Операция не выполнена" description={errorMessage(command.error)} />}
           <div className="flex gap-2">

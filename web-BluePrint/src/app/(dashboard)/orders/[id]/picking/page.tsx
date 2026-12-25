@@ -1,11 +1,12 @@
 'use client'
 
+import { useParams } from 'next/navigation'
 import { useState } from 'react'
-import { useOrder, useOrderTransition } from '@/features/orders/api/use-orders'
+import { useOrder } from '@/features/orders/api/use-orders'
 import { FullPageSpinner } from '@/shared/ui/spinner'
 import { EmptyState } from '@/shared/ui/empty-state'
+import { QueryError } from '@/shared/ui/query-error'
 import { Badge } from '@/shared/ui/badge'
-import { Button } from '@/shared/ui/button'
 import { Card } from '@/shared/ui/card'
 import { BarcodeScanner } from '@/widgets/inventory/barcode-scanner'
 import Link from 'next/link'
@@ -13,16 +14,18 @@ import { ArrowLeft, Package, CheckCircle } from 'lucide-react'
 import { OrderStatus, ORDER_STATUS_LABELS } from '@/entities/order/types'
 import { ordersApi } from '@/features/orders/api/orders-api'
 import { PickProgress } from './pick-progress'
+import { errorMessage } from '@/features/micro/lib/format'
 import toast from 'react-hot-toast'
 import { cn } from '@/shared/lib/cn'
 
-export default function PickingPage({ params }: { params: { id: string } }) {
-  const { id } = params
-  const { data: order, isLoading, refetch } = useOrder(id)
-  const transitions = useOrderTransition()
+export default function PickingPage() {
+  const { id } = useParams<{ id: string }>()
+  const orderQuery = useOrder(id)
+  const { data: order, isLoading, refetch } = orderQuery
   const [scanError, setScanError] = useState<string | null>(null)
 
   if (isLoading) return <FullPageSpinner />
+  if (orderQuery.isLoadingError) return <QueryError query={orderQuery} title="Не удалось загрузить заказ" />
   if (!order) return <div className="p-6"><EmptyState title="Заказ не найден" /></div>
 
   const items = order.items ?? []
@@ -32,7 +35,10 @@ export default function PickingPage({ params }: { params: { id: string } }) {
 
   const onScan = async (barcode: string) => {
     const code = barcode.trim()
-    const item = items.find((line) => line.product?.sku === code || line.product?.barcode === code)
+    // A GS1 code carries an EAN-13 with a leading zero. A product on two lines goes to the one still open.
+    const ean = /^0\d{13}$/.test(code) ? code.slice(1) : code
+    const matching = items.filter((line) => line.product && [line.product.sku, line.product.barcode].some((v) => v === code || v === ean))
+    const item = matching.find((line) => (line.pickedQuantity ?? 0) < line.requestedQuantity) ?? matching[0]
     if (!item) {
       const message = `Товар не найден в заказе: ${barcode}`
       setScanError(message)
@@ -49,15 +55,11 @@ export default function PickingPage({ params }: { params: { id: string } }) {
       setScanError(null)
       await refetch()
       toast.success(`Собрано: ${item.product?.name ?? code}`)
-    } catch {
-      const message = `Ошибка сканирования: ${barcode}`
+    } catch (error) {
+      const message = errorMessage(error)
       setScanError(message)
       toast.error(message)
     }
-  }
-
-  const onMarkPicked = () => {
-    transitions.markPicked.mutate(order.id)
   }
 
   const progress = totalCount > 0 ? Math.round((pickedCount / totalCount) * 100) : 0
@@ -76,7 +78,7 @@ export default function PickingPage({ params }: { params: { id: string } }) {
 
       <div className="flex items-start justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-neutral-900">Лист сборки</h1>
+          <h1 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100">Лист сборки</h1>
           <p className="text-sm text-neutral-500 mt-0.5">
             {order.orderNumber} · {order.customerName ?? 'Нет получателя'}
           </p>
@@ -162,18 +164,10 @@ export default function PickingPage({ params }: { params: { id: string } }) {
         </div>
       )}
 
-      {/* Action */}
-      {order.status === OrderStatus.IN_PICKING && (
-        <div className="flex justify-end pt-2">
-          <Button
-            onClick={onMarkPicked}
-            disabled={!allPicked}
-            loading={transitions.markPicked.isPending}
-          >
-            <CheckCircle className="h-4 w-4 mr-1" />
-            Завершить сборку ({pickedCount}/{totalCount})
-          </Button>
-        </div>
+      {allPicked && (
+        <p className="text-sm text-success-700 dark:text-success-400">
+          Собрано полностью. Создано задание на отгрузку.
+        </p>
       )}
     </div>
   )

@@ -1,17 +1,43 @@
 'use client'
 
+import { useState } from 'react'
+import { FileSpreadsheet } from 'lucide-react'
 import { Button, EmptyState, ErrorState, Skeleton } from '@/shared/ui'
 import { useHistory } from '../api/use-micro'
 import { formatDateTime, operationLabel, signedQuantity } from '../lib/format'
-import { PageHeader } from './page-header'
+import { exportOperationsXlsx } from '../lib/export-xlsx'
+import { linkButtonSecondaryClass, PageHeader } from './page-header'
 
 export function HistoryScreen() {
   const { data, isLoading, isError, refetch, hasNextPage, fetchNextPage, isFetchingNextPage } = useHistory()
   const rows = data?.pages.flatMap((p) => p.items) ?? []
+  const [exporting, setExporting] = useState(false)
+  const [exportError, setExportError] = useState<string | null>(null)
+
+  const exportAll = async () => {
+    setExporting(true)
+    setExportError(null)
+    try {
+      await exportOperationsXlsx()
+    } catch {
+      setExportError('Не удалось выгрузить файл. Попробуйте ещё раз.')
+    } finally {
+      setExporting(false)
+    }
+  }
 
   return (
     <>
-      <PageHeader title="История" description="Все проведённые операции, новые сверху" />
+      <PageHeader
+        title="История"
+        description="Все проведённые операции, новые сверху"
+        actions={
+          <button type="button" onClick={exportAll} disabled={exporting} className={linkButtonSecondaryClass}>
+            <FileSpreadsheet aria-hidden="true" className="h-4 w-4" /> {exporting ? 'Выгрузка…' : 'Выгрузить XLSX'}
+          </button>
+        }
+      />
+      {exportError && <p role="alert" className="mb-3 text-sm">{exportError}</p>}
       {isLoading ? (
         <Skeleton className="h-40 w-full" />
       ) : isError ? (

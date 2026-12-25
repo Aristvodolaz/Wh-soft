@@ -4,9 +4,10 @@ import { useState, type FormEvent } from 'react'
 import { Button } from '@/shared/ui/button'
 import { Input } from '@/shared/ui/input'
 import { Select } from '@/shared/ui/select'
-import { Badge } from '@/shared/ui/badge'
+import { SubscriptionStatus, type SubscriptionState } from '@/shared/ui'
 import { Modal } from '@/shared/ui/modal'
 import { Table } from '@/shared/ui/table'
+import { SubscriptionDialog } from './subscription-dialog'
 import { Pagination } from '@/shared/ui/pagination'
 import { SearchInput } from '@/shared/ui/search-input'
 import { formatDate } from '@/shared/lib/format'
@@ -20,8 +21,6 @@ import {
 import {
   PROFILE_LABELS,
   INDUSTRY_LABELS,
-  SUBSCRIPTION_LABELS,
-  SUBSCRIPTION_BADGE,
   can,
   newProvisioningKey,
 } from '../lib/labels'
@@ -40,6 +39,7 @@ export function OrganizationsScreen({ me }: { me: PlatformMe }) {
   const [page, setPage] = useState(1)
   const [creating, setCreating] = useState(false)
   const [inviteFor, setInviteFor] = useState<OrganizationRow | null>(null)
+  const [subscriptionFor, setSubscriptionFor] = useState<OrganizationRow | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
 
   const list = useOrganizations({ page, pageSize: PAGE_SIZE, search })
@@ -47,6 +47,8 @@ export function OrganizationsScreen({ me }: { me: PlatformMe }) {
   const canCreate = can(me.permissions, 'ORGANIZATIONS_CREATE')
   const canActivate = can(me.permissions, 'ORGANIZATIONS_ACTIVATE')
   const canInvite = can(me.permissions, 'INVITATIONS_CREATE')
+  const canSubscriptions = can(me.permissions, 'SUBSCRIPTIONS_MANAGE')
+  const canTrials = can(me.permissions, 'TRIALS_MANAGE')
 
   const rows = list.data?.items ?? []
 
@@ -115,11 +117,8 @@ export function OrganizationsScreen({ me }: { me: PlatformMe }) {
           {
             key: 'subscriptionStatus',
             header: 'Подписка',
-            render: (r) => (
-              <Badge variant={SUBSCRIPTION_BADGE[r.subscriptionStatus] ?? 'default'}>
-                {SUBSCRIPTION_LABELS[r.subscriptionStatus] ?? r.subscriptionStatus}
-              </Badge>
-            ),
+            // Shared status chip: icon + text, same as the client sees in MICRO.
+            render: (r) => <SubscriptionStatus status={r.effectiveSubscriptionStatus as SubscriptionState} />,
           },
           {
             key: 'isActive',
@@ -142,6 +141,11 @@ export function OrganizationsScreen({ me }: { me: PlatformMe }) {
                     Активировать
                   </Button>
                 )}
+                {r.activatedAt && (canSubscriptions || canTrials) && (
+                  <Button size="sm" variant="secondary" onClick={() => setSubscriptionFor(r)}>
+                    Подписка
+                  </Button>
+                )}
                 {r.activatedAt && canInvite && (
                   <Button size="sm" variant="secondary" onClick={() => setInviteFor(r)}>
                     Пригласить администратора
@@ -159,6 +163,8 @@ export function OrganizationsScreen({ me }: { me: PlatformMe }) {
 
       <CreateOrganizationDialog open={creating} onClose={() => setCreating(false)} />
       <InviteDialog organization={inviteFor} onClose={() => setInviteFor(null)} />
+      {/* Fresh row from the refetched list, so the dialog shows the state after an action, not the snapshot from opening. */}
+      <SubscriptionDialog organization={subscriptionFor && (rows.find((r) => r.id === subscriptionFor.id) ?? subscriptionFor)} permissions={me.permissions} onClose={() => setSubscriptionFor(null)} />
     </section>
   )
 }
@@ -193,7 +199,7 @@ function CreateOrganizationDialog({ open, onClose }: { open: boolean; onClose: (
 
   return (
     <Modal open={open} onClose={onClose} title="Новая организация">
-      <form onSubmit={submit} className="space-y-4">
+      <form onSubmit={submit} className="p-6 space-y-4">
         <Input label="Название" value={form.name} onChange={set('name')} required minLength={2} maxLength={255} />
         <Input
           label="Код (латиница, цифры и дефисы)"
@@ -265,7 +271,7 @@ function InviteDialog({ organization, onClose }: { organization: OrganizationRow
   return (
     <Modal open={organization !== null} onClose={close} title={organization ? `Администратор: ${organization.name}` : ''}>
       {token ? (
-        <div className="space-y-4">
+        <div className="p-6 space-y-4">
           <p className="text-sm text-warning-700 dark:text-warning-400">
             Токен показан один раз. Передайте его администратору организации по безопасному каналу. Повторно его увидеть нельзя.
           </p>
@@ -276,7 +282,7 @@ function InviteDialog({ organization, onClose }: { organization: OrganizationRow
           </div>
         </div>
       ) : (
-        <form onSubmit={submit} className="space-y-4">
+        <form onSubmit={submit} className="p-6 space-y-4">
           <Input label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
           <Input label="Имя" value={firstName} onChange={(e) => setFirstName(e.target.value)} required maxLength={100} />
           <Input label="Фамилия" value={lastName} onChange={(e) => setLastName(e.target.value)} required maxLength={100} />

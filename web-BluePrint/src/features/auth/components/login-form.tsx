@@ -21,13 +21,20 @@ const loginSchema = z.object({
 
 type LoginFormData = z.infer<typeof loginSchema>
 
-/** MICRO tenants land on their own workspace; everything else keeps the dashboard. */
-export async function resolvePostLoginPath(): Promise<string> {
+/** Platform operator organisation (backend PLATFORM_OPERATOR_SLUG). Navigation only: /admin is guarded by the server. */
+const PLATFORM_OPERATOR_SLUG = 'inventum-platform'
+
+/** Platform operators land on /admin, MICRO tenants on their own workspace; everything else keeps the dashboard. */
+export async function resolvePostLoginPath(tenantSlug?: string): Promise<string> {
+  if (tenantSlug === PLATFORM_OPERATOR_SLUG) return '/admin'
   try {
     const caps = await microApi.capabilities()
     return caps.operationalProfile === 'MICRO' ? '/micro' : '/dashboard'
-  } catch {
-    return '/dashboard';
+  } catch (error) {
+    // A suspended company is refused even capabilities; the MICRO shell explains the block instead of an empty dashboard.
+    // shortcut: the profile is unknown here, so a suspended BUSINESS/WMS tenant also lands on /micro; add the profile to the refusal if those go live.
+    const code = (error as { response?: { data?: { code?: string } } })?.response?.data?.code
+    return code?.startsWith('SUBSCRIPTION_') ? '/micro' : '/dashboard'
   }
 }
 
@@ -45,10 +52,10 @@ export function LoginForm() {
 
   const { mutate: login, isPending } = useMutation({
     mutationFn: authApi.login,
-    onSuccess: async (data) => {
-      setTokens(data.accessToken, data.refreshToken)
+    onSuccess: async (data, variables) => {
+      setTokens(data.accessToken)
       toast.success('Добро пожаловать!')
-      router.push(await resolvePostLoginPath())
+      router.push(await resolvePostLoginPath(variables.tenantSlug))
     },
     onError: (error: unknown) => {
       const status = (error as { response?: { status?: number } })?.response?.status
@@ -67,7 +74,7 @@ export function LoginForm() {
   }
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+    <form method="post" onSubmit={handleSubmit(onSubmit)} className="space-y-4">
       <Input
         label="Организация"
         placeholder="company-slug"

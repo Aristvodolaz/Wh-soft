@@ -49,8 +49,19 @@ export function formatDateTime(iso: string): string {
   return new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(iso))
 }
 
+/** Subscription refusals (SubscriptionGuard codes) get a plain Russian explanation instead of the server's English text. */
+export function subscriptionErrorText(code: string, status?: string): string {
+  if (code !== 'SUBSCRIPTION_READ_ONLY') return 'Доступ компании ограничен администратором платформы. Обратитесь в поддержку.'
+  return status === 'EXPIRED'
+    ? 'Срок подписки или пробного периода истёк: изменения недоступны. Просмотр и экспорт работают.'
+    : 'Включён режим «Только чтение»: изменения недоступны. Просмотр и экспорт работают.'
+}
+
 export function errorMessage(error: unknown): string {
-  const data = (error as { response?: { data?: { message?: string | string[] } } })?.response?.data
+  const data = (error as {
+    response?: { data?: { message?: string | string[]; code?: string; details?: { subscriptionStatus?: string } } }
+  })?.response?.data
+  if (data?.code?.startsWith('SUBSCRIPTION_')) return subscriptionErrorText(data.code, data.details?.subscriptionStatus)
   const message = Array.isArray(data?.message) ? data?.message.join('; ') : data?.message
   return message || (error instanceof Error ? error.message : 'Не удалось выполнить операцию')
 }

@@ -12,6 +12,9 @@ import { isAxiosError } from 'axios'
 function assignTaskErrorMessage(err: unknown): string {
   if (!isAxiosError(err)) return 'Ошибка назначения'
   const status = err.response?.status
+  if (status === 422 && JSON.stringify(err.response?.data).includes('not assigned to this warehouse')) {
+    return 'Сотрудник не привязан к складу этой задачи.'
+  }
   if (status === 422) {
     return 'Задачу можно назначить только в статусе «Ожидает».'
   }

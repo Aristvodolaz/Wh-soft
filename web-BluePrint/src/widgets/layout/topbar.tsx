@@ -15,13 +15,19 @@ export function Topbar() {
   const { user, logout } = useAuthStore()
   const [userMenuOpen, setUserMenuOpen] = useState(false)
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
     const token = storage.getAccessToken()
     logout()
     if (token) {
-      void apiClient
-        .post('/auth/logout', {}, { headers: { Authorization: `Bearer ${token}` } })
-        .catch(() => undefined)
+      try {
+        await apiClient.post(
+          '/auth/logout',
+          {},
+          { headers: { Authorization: `Bearer ${token}` }, timeout: 2000 }
+        )
+      } catch {
+        // Proceed with client logout even if network call fails
+      }
     }
     toast.success('Вы вышли из системы')
     router.push('/login')
@@ -36,15 +42,15 @@ export function Topbar() {
     : 'WM'
 
   return (
-    <header className="h-14 bg-white dark:bg-neutral-800 border-b border-neutral-200 dark:border-neutral-700 flex items-center justify-between px-4 shrink-0">
+    <header className="h-14 bg-white dark:bg-neutral-800 border-b border-neutral-200 dark:border-neutral-700 flex items-center justify-between gap-2 px-2 sm:px-4 shrink-0">
       {/* Left — search trigger */}
       <button
         onClick={handleSearchClick}
-        className="flex items-center gap-2 h-9 px-3 rounded-md text-sm text-neutral-400 dark:text-neutral-500 bg-neutral-100 dark:bg-neutral-700 hover:bg-neutral-200 dark:hover:bg-neutral-600 transition-colors w-56"
+        className="flex items-center gap-2 h-9 px-3 rounded-md text-sm text-neutral-400 dark:text-neutral-500 bg-neutral-100 dark:bg-neutral-700 hover:bg-neutral-200 dark:hover:bg-neutral-600 transition-colors w-56 min-w-0 shrink"
       >
         <Search className="h-4 w-4 shrink-0" />
         <span className="flex-1 text-left">Поиск...</span>
-        <kbd className="text-xs bg-neutral-200 dark:bg-neutral-600 text-neutral-500 dark:text-neutral-400 px-1.5 py-0.5 rounded font-mono-sku">⌘K</kbd>
+        <kbd className="hidden sm:inline text-xs bg-neutral-200 dark:bg-neutral-600 text-neutral-500 dark:text-neutral-400 px-1.5 py-0.5 rounded font-mono-sku">⌘K</kbd>
       </button>
 
       {/* Right */}
@@ -60,12 +66,12 @@ export function Topbar() {
         <div className="relative">
           <button
             onClick={() => setUserMenuOpen(!userMenuOpen)}
-            className="flex items-center gap-2 h-9 px-3 rounded-md text-sm text-neutral-700 dark:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-700 transition-colors"
+            className="flex items-center gap-2 h-9 px-1 sm:px-3 rounded-md text-sm text-neutral-700 dark:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-700 transition-colors"
           >
             <div className="w-6 h-6 bg-primary-100 text-primary-700 rounded-full flex items-center justify-center text-xs font-semibold">
               {initials}
             </div>
-            <span className="font-medium">{user?.email?.split('@')[0] ?? 'User'}</span>
+            <span className="hidden sm:inline font-medium">{user?.email?.split('@')[0] ?? 'User'}</span>
             <ChevronDown className="h-4 w-4 text-neutral-400" />
           </button>
 

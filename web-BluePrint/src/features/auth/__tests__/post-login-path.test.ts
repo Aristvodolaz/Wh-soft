@@ -25,6 +25,16 @@ describe('resolvePostLoginPath', () => {
     await expect(resolvePostLoginPath()).resolves.toBe('/dashboard')
   })
 
+  it('sends the platform operator organisation to /admin without asking for capabilities', async () => {
+    await expect(resolvePostLoginPath('inventum-platform')).resolves.toBe('/admin')
+    expect(capabilities).not.toHaveBeenCalled()
+  })
+
+  it('sends a company refused by the subscription guard to /micro, where the block is explained', async () => {
+    capabilities.mockRejectedValue({ response: { status: 403, data: { code: 'SUBSCRIPTION_SUSPENDED' } } })
+    await expect(resolvePostLoginPath()).resolves.toBe('/micro')
+  })
+
   it('falls back to the dashboard when capabilities cannot be read', async () => {
     capabilities.mockRejectedValue(new Error('network'))
     await expect(resolvePostLoginPath()).resolves.toBe('/dashboard')

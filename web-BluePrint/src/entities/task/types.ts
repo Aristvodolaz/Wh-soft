@@ -8,6 +8,8 @@ export enum TaskType {
   COUNT = 'COUNT',
   INSPECT = 'INSPECT',
   REPLENISH = 'REPLENISH',
+  LOAD = 'LOAD',
+  SHIP = 'SHIP',
 }
 
 export enum TaskStatus {
@@ -104,4 +106,6 @@ export const TASK_TYPE_LABELS: Record<TaskType, string> = {
   [TaskType.COUNT]: 'Инвентаризация',
   [TaskType.INSPECT]: 'Проверка',
   [TaskType.REPLENISH]: 'Пополнение',
+  [TaskType.LOAD]: 'Погрузка',
+  [TaskType.SHIP]: 'Отгрузка',
 }

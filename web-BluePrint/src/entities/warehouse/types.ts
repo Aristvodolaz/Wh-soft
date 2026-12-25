@@ -115,4 +115,10 @@ export interface CellMapItem {
   itemCount: number
   productCount: number
   totalQuantity: number
+  aisle: string | null
+  bay: string | null
+  level: string | null
+  position: string | null
+  /** % of the cell's tighter limit; null when a limit or a product measurement is missing. */
+  fillPct: number | null
 }

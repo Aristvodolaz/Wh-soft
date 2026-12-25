@@ -1,6 +1,6 @@
 'use client'
 
-import { ErrorState, Skeleton } from '@/shared/ui'
+import { QueryError, Skeleton } from '@/shared/ui'
 import { ThemeToggle } from '@/shared/ui/theme-toggle'
 import { useCapabilities, useSummary } from '../api/use-micro'
 import { formatDateTime } from '../lib/format'
@@ -19,12 +19,13 @@ const SUBSCRIPTION_LABEL: Record<string, string> = {
 export function SettingsScreen() {
   const org = useSummary()
   const caps = useCapabilities()
+  const failed = [org, caps].find((q) => q.isError)
 
   return (
     <>
       <PageHeader title="Настройки" />
-      {org.isError || caps.isError ? (
-        <ErrorState />
+      {failed ? (
+        <QueryError query={failed} />
       ) : org.isLoading || caps.isLoading || !caps.data ? (
         <Skeleton className="h-32 max-w-lg" />
       ) : (

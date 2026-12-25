@@ -35,6 +35,33 @@ export interface WarehouseUtilization {
   utilizationPct: number
 }
 
+export interface ModuleTasks {
+  open: number
+  completed: number
+  avgMinutes: number | null
+}
+
+/** Last 30 days; `open` is now. */
+export interface Performance {
+  pickAccuracyPct: number | null
+  picksCompleted: number
+  picksFailed: number
+  shippedDay: number
+  shippedMonth: number
+  medianOrderHours: number | null
+  replenishment: ModuleTasks
+  slotting: ModuleTasks & { savedTravelM: number }
+  loading: ModuleTasks & { avgVolumePct: number | null }
+}
+
+export type ReportKind = 'stock' | 'movements' | 'orders' | 'employees' | 'kpi'
+
+export interface Report {
+  title: string
+  header: string[]
+  rows: Array<Array<string | number | null>>
+}
+
 export interface DashboardData {
   warehouseId: string
   generatedAt: string

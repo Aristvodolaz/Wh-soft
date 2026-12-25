@@ -19,12 +19,12 @@ export interface RealtimeSocket {
 
 export type ConnectFn = (
   url: string,
-  opts: { auth: { token: string }; reconnection: false },
+  opts: { auth: { token: string }; reconnection: true },
 ) => RealtimeSocket
 
 /**
  * One Socket.IO connection for the signed-in user.
- * Logout disconnects and does not reconnect. A new token replaces the socket.
+ * A dropped connection comes back by itself. Logout disconnects and does not reconnect. A new token replaces the socket.
  * Events already seen, including those loaded after a reconnect, are delivered once.
  */
 export class RealtimeSession {
@@ -46,10 +46,14 @@ export class RealtimeSession {
     this.stopped = false
     this.token = token
     this.socket?.disconnect()
-    const socket = this.connect(this.url, { auth: { token }, reconnection: false })
+    const socket = this.connect(this.url, { auth: { token }, reconnection: true })
     this.socket = socket
     socket.on('connect', () => {
       void this.pull()
+    })
+    // Server time of the connection: the point to catch up from when no event has come yet.
+    socket.on('connected', (payload) => {
+      this.lastAt ??= (payload as { timestamp?: string } | undefined)?.timestamp ?? null
     })
     socket.on('event', (payload) => {
       if (payload && typeof payload === 'object') this.take(payload as WireEvent)

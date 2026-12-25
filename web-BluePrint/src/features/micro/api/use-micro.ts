@@ -9,6 +9,8 @@ export const microKeys = {
   products: (search: string) => ['micro', 'products', search] as const,
   history: (productId?: string) => ['micro', 'history', productId ?? 'all'] as const,
   capabilities: ['micro', 'capabilities'] as const,
+  zones: ['micro', 'zones'] as const,
+  analysis: ['micro', 'analysis'] as const,
 }
 
 export const useSummary = () => useQuery({ queryKey: microKeys.summary, queryFn: microApi.summary })
@@ -26,10 +28,28 @@ export const useHistory = (productId?: string) =>
 
 export const useCapabilities = () => useQuery({ queryKey: microKeys.capabilities, queryFn: microApi.capabilities })
 
+export const useZones = () => useQuery({ queryKey: microKeys.zones, queryFn: microApi.listZones })
+
+export const useAbcXyz = () => useQuery({ queryKey: microKeys.analysis, queryFn: microApi.abcXyz })
+
 /** Every stock command refreshes balances, summary and history from the server. */
 function useCommand<I, O>(fn: (input: I) => Promise<O>) {
   const qc = useQueryClient()
   return useMutation({ mutationFn: fn, onSuccess: () => qc.invalidateQueries({ queryKey: microKeys.all }) })
+}
+
+export const useCreateZone = () => {
+  const qc = useQueryClient()
+  return useMutation({ mutationFn: microApi.createZone, onSuccess: () => qc.invalidateQueries({ queryKey: microKeys.zones }) })
+}
+
+export const useCells = (zoneId: string) =>
+  useQuery({ queryKey: [...microKeys.zones, zoneId, 'cells'], queryFn: () => microApi.listCells(zoneId) })
+
+/** Invalidating the zones key also refreshes the zone's cells. */
+export const useAddRacks = () => {
+  const qc = useQueryClient()
+  return useMutation({ mutationFn: microApi.addRacks, onSuccess: () => qc.invalidateQueries({ queryKey: microKeys.zones }) })
 }
 
 export const useCreateProduct = () => useCommand(microApi.createProduct)

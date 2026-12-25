@@ -1,6 +1,8 @@
 'use client'
 
+import { useParams } from 'next/navigation'
 import { useState, useEffect, useRef } from 'react'
+import toast from 'react-hot-toast'
 import {
   useWarehouse, useZones, useCellMap, useCreateZone, useBulkCreateCells, useCells,
 } from '@/features/warehouses/api/use-warehouses'
@@ -21,9 +23,14 @@ import { BarcodeLabel } from '@/widgets/inventory/barcode-label'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
+import { bulkCellsSchema } from './form-schema'
 import QRCode from 'qrcode'
 import { ZoneHeatmap } from '@/widgets/warehouse/zone-heatmap'
 import { zoneOccupancy } from '@/widgets/warehouse/zone-occupancy'
+import { CellMap } from '@/widgets/warehouse/cell-map'
+import { Warehouse3D } from '@/widgets/warehouse/warehouse-3d'
+import { ErrorState } from '@/shared/ui/error-state'
+import { QueryError } from '@/shared/ui/query-error'
 
 const ZONE_TYPE_LABELS: Record<ZoneType, string> = {
   [ZoneType.STORAGE]: 'Хранение',
@@ -42,12 +49,6 @@ const createZoneSchema = z.object({
 })
 type CreateZoneForm = z.infer<typeof createZoneSchema>
 
-const bulkCellsSchema = z.object({
-  template: z.string().min(1, 'Обязательное поле').default('A-{row}-{rack}-{shelf}'),
-  rows: z.coerce.number().min(1).max(100),
-  racks: z.coerce.number().min(1).max(100),
-  shelves: z.coerce.number().min(1).max(50),
-})
 type BulkCellsForm = z.infer<typeof bulkCellsSchema>
 
 // ─── QR Modal ─────────────────────────────────────────────────────────────────
@@ -297,22 +298,15 @@ function ZonePrintButton({
   onPrint: (cells: Cell[]) => void
 }) {
   const [enabled, setEnabled] = useState(false)
-  const { data: cells, isFetching } = useCells(warehouseId, zone.id)
+  const { data: cells, isFetching, refetch } = useCells(warehouseId, zone.id)
 
-  // When cells load after user clicked, trigger print modal
-  useEffect(() => {
-    if (enabled && cells && cells.length > 0 && !isFetching) {
-      onPrint(cells)
-      setEnabled(false)
-    }
-  }, [enabled, cells, isFetching, onPrint])
-
-  const handleClick = () => {
-    if (cells && cells.length > 0) {
-      onPrint(cells)
-    } else {
-      setEnabled(true)
-    }
+  const handleClick = async () => {
+    if (cells?.length) return onPrint(cells)
+    setEnabled(true)
+    const loaded = await refetch()
+    setEnabled(false)
+    if (loaded.data?.length) onPrint(loaded.data)
+    else toast.error(loaded.isError ? 'Не удалось загрузить ячейки. Нажмите «ШК» ещё раз' : 'В этой зоне нет ячеек')
   }
 
   return (
@@ -331,11 +325,13 @@ function ZonePrintButton({
 
 // ─── Main page ─────────────────────────────────────────────────────────────────
 
-export default function WarehousePage({ params }: { params: { id: string } }) {
-  const { id } = params
-  const { data: warehouse, isLoading: wLoading } = useWarehouse(id)
-  const { data: zones, isLoading: zLoading } = useZones(id)
-  const { data: cellMap } = useCellMap(id)
+export default function WarehousePage() {
+  const { id } = useParams<{ id: string }>()
+  const warehouseQuery = useWarehouse(id)
+  const { data: warehouse, isLoading: wLoading } = warehouseQuery
+  const zonesQuery = useZones(id)
+  const { data: zones, isLoading: zLoading } = zonesQuery
+  const { data: cellMap, isError: cellMapFailed, refetch: refetchCellMap } = useCellMap(id)
   const createZone = useCreateZone()
   const bulkCreateCells = useBulkCreateCells()
 
@@ -349,7 +345,7 @@ export default function WarehousePage({ params }: { params: { id: string } }) {
     defaultValues: { type: ZoneType.STORAGE },
   })
 
-  const cellsForm = useForm<BulkCellsForm>({
+  const cellsForm = useForm<z.input<typeof bulkCellsSchema>, unknown, BulkCellsForm>({
     resolver: zodResolver(bulkCellsSchema),
     defaultValues: { template: 'A-{row}-{rack}-{shelf}', rows: 10, racks: 6, shelves: 4 },
   })
@@ -388,9 +384,10 @@ export default function WarehousePage({ params }: { params: { id: string } }) {
   }
 
   if (wLoading) return <FullPageSpinner />
+  if (warehouseQuery.isLoadingError) return <QueryError query={warehouseQuery} title="Не удалось загрузить склад" />
   if (!warehouse) return <div className="p-6"><EmptyState title="Склад не найден" /></div>
 
-  const totalCells = cellsForm.watch('rows') * cellsForm.watch('racks') * cellsForm.watch('shelves')
+  const totalCells = Number(cellsForm.watch('rows')) * Number(cellsForm.watch('racks')) * Number(cellsForm.watch('shelves'))
 
   return (
     <div className="p-6 space-y-6">
@@ -403,7 +400,7 @@ export default function WarehousePage({ params }: { params: { id: string } }) {
       <div className="flex items-start justify-between">
         <div>
           <div className="flex items-center gap-3">
-            <h1 className="text-2xl font-bold text-neutral-900">{warehouse.name}</h1>
+            <h1 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100">{warehouse.name}</h1>
             <Badge variant={warehouse.isActive ? 'active' : 'cancelled'}>
               {warehouse.isActive ? 'Активен' : 'Неактивен'}
             </Badge>
@@ -427,7 +424,7 @@ export default function WarehousePage({ params }: { params: { id: string } }) {
       {/* Zones */}
       <div>
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-lg font-semibold text-neutral-900">
+          <h2 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">
             Зоны склада {!zLoading && zones && `(${zones.length})`}
           </h2>
           <Button size="sm" onClick={() => setZoneOpen(true)}>
@@ -445,6 +442,8 @@ export default function WarehousePage({ params }: { params: { id: string } }) {
               </Card>
             ))}
           </div>
+        ) : zonesQuery.isLoadingError ? (
+          <QueryError query={zonesQuery} title="Не удалось загрузить зоны" />
         ) : !zones?.length ? (
           <EmptyState title="Нет зон" description="Добавьте зоны для организации склада" />
         ) : (
@@ -452,7 +451,7 @@ export default function WarehousePage({ params }: { params: { id: string } }) {
             {zones.map((zone) => (
               <Card key={zone.id} className="p-4">
                 <div className="flex items-center justify-between mb-2">
-                  <h3 className="font-semibold text-neutral-900">{zone.name}</h3>
+                  <h3 className="font-semibold text-neutral-900 dark:text-neutral-100">{zone.name}</h3>
                   <Badge variant={zone.isActive ? 'active' : 'cancelled'} dot={false}>
                     {ZONE_TYPE_LABELS[zone.type] ?? zone.type}
                   </Badge>
@@ -490,10 +489,21 @@ export default function WarehousePage({ params }: { params: { id: string } }) {
         )}
       </div>
 
-      {/* Zone Heatmap */}
-      {zones && zones.length > 0 && (
-        <ZoneHeatmap zones={zones} occupancy={zoneOccupancy(cellMap ?? [])} />
-      )}
+      {/* Live occupancy */}
+      {zones && zones.length > 0 && (cellMap ? (
+        <>
+          <ZoneHeatmap zones={zones} occupancy={zoneOccupancy(cellMap)} />
+          <Warehouse3D zones={zones} cells={cellMap} />
+          <CellMap zones={zones} cells={cellMap} />
+        </>
+      ) : cellMapFailed ? (
+        <ErrorState
+          title="Не удалось загрузить карту ячеек"
+          action={<Button variant="secondary" onClick={() => refetchCellMap()}>Повторить</Button>}
+        />
+      ) : (
+        <Skeleton className="h-48 w-full" />
+      ))}
 
       {/* Create Zone Modal */}
       <Modal open={zoneOpen} onClose={() => setZoneOpen(false)} title="Новая зона">

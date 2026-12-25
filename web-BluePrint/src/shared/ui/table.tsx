@@ -50,7 +50,8 @@ export function Table<T>({
   if (error) return <ErrorState className={className} description={error} action={errorAction} />
   if (loading) return <div className={className} role="status" aria-label="Загрузка"><TableSkeleton rows={5} cols={columns.length} /></div>
   return (
-    <div className={cn('overflow-x-auto', className)}>
+    // relative: the sr-only caption is absolute and would otherwise stretch the document.
+    <div className={cn('relative overflow-x-auto', className)}>
       <table className="w-full text-sm">
         {caption && <caption className="sr-only">{caption}</caption>}
         <thead>

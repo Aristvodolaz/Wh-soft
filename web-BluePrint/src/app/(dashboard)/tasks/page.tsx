@@ -3,52 +3,42 @@
 import { useState, useCallback } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import {
-  useTasks, useTaskTransition, useCreateTask, useAssignTask, useAutoAssign, useClaimTask,
+  useTasks, useTaskTransition, useCreateTask, useAutoAssign, useClaimTask,
 } from '@/features/tasks/api/use-tasks'
 import { useWarehouses } from '@/features/warehouses/api/use-warehouses'
 import { useAuthStore } from '@/features/auth/store/auth-store'
 import { TasksTable } from '@/widgets/tasks/tasks-table'
+import { AssignTaskForm } from '@/widgets/tasks/assign-task-form'
 import { Button } from '@/shared/ui/button'
 import { Modal } from '@/shared/ui/modal'
 import { Input } from '@/shared/ui/input'
 import { Select } from '@/shared/ui/select'
+import { QueryError } from '@/shared/ui/query-error'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { Plus, Zap, UserCheck, Filter, X } from 'lucide-react'
+import { createSchema } from './form-schema'
+import { Plus, Zap, Filter, X } from 'lucide-react'
 import {
   TaskType, TaskPriority, TaskStatus,
   TASK_TYPE_LABELS, TASK_PRIORITY_LABELS, TASK_STATUS_LABELS,
 } from '@/entities/task/types'
 import type { Task } from '@/entities/task/types'
 
-const createSchema = z.object({
-  warehouseId: z.string().min(1),
-  type: z.nativeEnum(TaskType),
-  title: z.string().min(1, 'Обязательное поле'),
-  priority: z.nativeEnum(TaskPriority).default(TaskPriority.NORMAL),
-  description: z.string().optional(),
-  dueAt: z.string().optional(),
-})
 type CreateForm = z.infer<typeof createSchema>
 
-const assignSchema = z.object({
-  userId: z
-    .string()
-    .min(1, 'Введите UUID')
-    .uuid('Нужен корректный UUID пользователя (users.id), например из БД или профиля'),
-})
-type AssignForm = z.infer<typeof assignSchema>
 
 export default function TasksPage() {
   const router = useRouter()
   const searchParams = useSearchParams()
-  const { data: warehouses } = useWarehouses()
+  const warehousesQuery = useWarehouses()
+  const warehouses = warehousesQuery.data
   const { selectedWarehouseId, setWarehouse } = useAuthStore()
-  const { data: tasks, isLoading } = useTasks({ warehouseId: selectedWarehouseId ?? undefined })
+  const tasksQuery = useTasks({ warehouseId: selectedWarehouseId ?? undefined })
+  const { data: tasks, isLoading } = tasksQuery
+  const failed = [warehousesQuery, tasksQuery].find((q) => q.isLoadingError)
   const transitions = useTaskTransition()
   const createTask = useCreateTask()
-  const assignTask = useAssignTask()
   const autoAssign = useAutoAssign()
   const claimTask = useClaimTask()
   const [createOpen, setCreateOpen] = useState(false)
@@ -76,7 +66,7 @@ export default function TasksPage() {
     return true
   })
 
-  const createForm = useForm<CreateForm>({
+  const createForm = useForm<z.input<typeof createSchema>, unknown, CreateForm>({
     resolver: zodResolver(createSchema),
     defaultValues: {
       warehouseId: selectedWarehouseId ?? '',
@@ -85,29 +75,17 @@ export default function TasksPage() {
     },
   })
 
-  const assignForm = useForm<AssignForm>({
-    resolver: zodResolver(assignSchema),
-  })
-
   const onSubmit = (data: CreateForm) => {
     createTask.mutate(data, { onSuccess: () => { setCreateOpen(false); createForm.reset() } })
-  }
-
-  const onAssign = (data: AssignForm) => {
-    if (!assignTarget) return
-    assignTask.mutate(
-      { taskId: assignTarget.id, userId: data.userId },
-      { onSuccess: () => { setAssignTarget(null); assignForm.reset() } },
-    )
   }
 
   return (
     <div className="p-6 space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-neutral-900">Задачи</h1>
+          <h1 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100">Задачи</h1>
           <p className="text-sm text-neutral-500 mt-0.5">
-            {filtered.length} из {tasks?.length ?? 0} задач
+            {!failed && `${filtered.length} из ${tasks?.length ?? 0} задач`}
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -181,15 +159,19 @@ export default function TasksPage() {
         )}
       </div>
 
-      <TasksTable
-        tasks={filtered}
-        loading={isLoading}
-        onStart={(t: Task) => transitions.start.mutate(t.id)}
-        onComplete={(t: Task) => transitions.complete.mutate({ id: t.id })}
-        onCancel={(t: Task) => transitions.cancel.mutate(t.id)}
-        onAssign={(t: Task) => setAssignTarget(t)}
-        onClaim={(t: Task) => claimTask.mutate(t.id)}
-      />
+      {failed ? (
+        <QueryError query={failed} />
+      ) : (
+        <TasksTable
+          tasks={filtered}
+          loading={isLoading}
+          onStart={(t: Task) => transitions.start.mutate(t.id)}
+          onComplete={(t: Task) => transitions.complete.mutate({ id: t.id })}
+          onCancel={(t: Task) => transitions.cancel.mutate(t.id)}
+          onAssign={(t: Task) => setAssignTarget(t)}
+          onClaim={(t: Task) => claimTask.mutate(t.id)}
+        />
+      )}
 
       {/* Create Task Modal */}
       <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Новая задача">
@@ -230,31 +212,10 @@ export default function TasksPage() {
       {/* Assign Task Modal */}
       <Modal
         open={!!assignTarget}
-        onClose={() => { setAssignTarget(null); assignForm.reset() }}
+        onClose={() => setAssignTarget(null)}
         title={`Назначить — ${assignTarget?.title ?? ''}`}
       >
-        <form onSubmit={assignForm.handleSubmit(onAssign)} className="p-6 space-y-4">
-          <Input
-            label="UUID пользователя (users.id)"
-            placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-            className="font-mono text-sm"
-            error={assignForm.formState.errors.userId?.message}
-            required
-            {...assignForm.register('userId')}
-          />
-          <p className="text-xs text-neutral-500">
-            Тот же UUID, что у учётной записи для входа в WMS (таблица users).
-          </p>
-          <div className="flex justify-end gap-3 pt-2">
-            <Button variant="secondary" type="button" onClick={() => { setAssignTarget(null); assignForm.reset() }}>
-              Отмена
-            </Button>
-            <Button type="submit" loading={assignTask.isPending}>
-              <UserCheck className="h-4 w-4" />
-              Назначить
-            </Button>
-          </div>
-        </form>
+        {assignTarget && <AssignTaskForm key={assignTarget.id} task={assignTarget} onClose={() => setAssignTarget(null)} />}
       </Modal>
     </div>
   )

@@ -6,6 +6,9 @@ import type {
   TasksSummary,
   WarehouseUtilization,
   EmployeeKpi,
+  Performance,
+  Report,
+  ReportKind,
 } from '@/entities/analytics/types'
 
 export const analyticsApi = {
@@ -41,6 +44,18 @@ export const analyticsApi = {
     const { data } = await apiClient.get<WarehouseUtilization>('/analytics/utilization', {
       params: { warehouseId },
     })
+    return data
+  },
+
+  performance: async (warehouseId: string): Promise<Performance> => {
+    const { data } = await apiClient.get<Performance>('/analytics/performance', {
+      params: { warehouseId },
+    })
+    return data
+  },
+
+  report: async (kind: ReportKind, params: { warehouseId: string; from?: string; to?: string }): Promise<Report> => {
+    const { data } = await apiClient.get<Report>(`/analytics/reports/${kind}`, { params, timeout: 60_000 })
     return data
   },
 

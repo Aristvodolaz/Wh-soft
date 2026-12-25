@@ -6,6 +6,7 @@ import type {
   OrderType,
   OrderStatus,
 } from '@/entities/order/types'
+import { errorMessage } from '@/features/micro/lib/format'
 import toast from 'react-hot-toast'
 
 export const orderKeys = {
@@ -71,18 +72,12 @@ export function useOrderTransition() {
       invalidate(id)
       toast.success('Заказ подтверждён')
     },
-    onError: () => toast.error('Ошибка перехода статуса'),
+    onError: (error) => toast.error(errorMessage(error)),
   })
 
   const startPicking = useMutation({
     mutationFn: ordersApi.startPicking,
     onSuccess: (_, id) => { invalidate(id); toast.success('Начата сборка') },
-    onError: () => toast.error('Ошибка'),
-  })
-
-  const markPicked = useMutation({
-    mutationFn: ordersApi.markPicked,
-    onSuccess: (_, id) => { invalidate(id); toast.success('Сборка завершена') },
     onError: () => toast.error('Ошибка'),
   })
 
@@ -99,9 +94,13 @@ export function useOrderTransition() {
   })
 
   const ship = useMutation({
-    mutationFn: ordersApi.ship,
-    onSuccess: (_, id) => { invalidate(id); toast.success('Заказ отгружен') },
-    onError: () => toast.error('Ошибка'),
+    mutationFn: ({ id, ...dto }: { id: string; commandId: string; allowPartial?: boolean }) =>
+      ordersApi.shipPicked(id, dto),
+    onSuccess: (result, { id }) => {
+      invalidate(id)
+      toast.success(result.status === 'SHIPPED' ? 'Заказ отгружен' : `Отгружено единиц: ${result.deducted}`)
+    },
+    onError: (error) => toast.error(errorMessage(error)),
   })
 
   const deliver = useMutation({
@@ -116,7 +115,7 @@ export function useOrderTransition() {
     onError: () => toast.error('Ошибка'),
   })
 
-  return { confirm, startPicking, markPicked, startPacking, markPacked, ship, deliver, cancel }
+  return { confirm, startPicking, startPacking, markPacked, ship, deliver, cancel }
 }
 
 export function useAddOrderItem() {
