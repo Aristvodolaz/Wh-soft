@@ -13,7 +13,11 @@ export class InventoryItemRepository {
     private readonly dataSource: DataSource,
   ) {}
 
-  async findPage(warehouseId: string, tenantId: string, query: ListQuery): Promise<InventoryItem[]> {
+  async findPage(
+    warehouseId: string,
+    tenantId: string,
+    query: ListQuery,
+  ): Promise<InventoryItem[]> {
     const qb = this.repo
       .createQueryBuilder('item')
       .leftJoinAndSelect('item.product', 'product')

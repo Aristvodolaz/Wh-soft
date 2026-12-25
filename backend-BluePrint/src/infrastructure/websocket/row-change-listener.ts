@@ -55,7 +55,9 @@ export class RowChangeListener implements OnModuleInit, OnModuleDestroy {
     if (this.stopped) return;
     this.retry = null;
     // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const { Client } = require('pg') as { Client: new (config: Record<string, unknown>) => PgListener };
+    const { Client } = require('pg') as {
+      Client: new (config: Record<string, unknown>) => PgListener;
+    };
     const o = this.dataSource.options as unknown as Record<string, unknown>;
     const client = new Client({
       host: o.host,
@@ -71,7 +73,9 @@ export class RowChangeListener implements OnModuleInit, OnModuleDestroy {
     const again = (error?: Error) => {
       if (this.stopped || this.client !== client) return;
       this.client = null;
-      this.logger.warn(`change listener is down, retry in ${RETRY_MS} ms: ${error?.message ?? 'connection closed'}`);
+      this.logger.warn(
+        `change listener is down, retry in ${RETRY_MS} ms: ${error?.message ?? 'connection closed'}`,
+      );
       void client.end().catch(() => undefined);
       this.retry = setTimeout(() => void this.listen(), RETRY_MS);
       this.retry.unref?.();

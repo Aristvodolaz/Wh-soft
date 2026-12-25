@@ -1,4 +1,13 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Post, Query, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, JwtPayload } from '../../../../shared/decorators/current-user.decorator';
@@ -34,8 +43,13 @@ export class SyncController {
   @Get('pull')
   @WarehouseSelfScoped()
   @Roles(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER, Role.WORKER)
-  @ApiOperation({ summary: 'Дельта-загрузка в локальную БД терминала: мои задачи + каталог для сканирования' })
-  pull(@CurrentUser() user: JwtPayload, @Query() q: PullQueryDto): Promise<Record<string, unknown>> {
+  @ApiOperation({
+    summary: 'Дельта-загрузка в локальную БД терминала: мои задачи + каталог для сканирования',
+  })
+  pull(
+    @CurrentUser() user: JwtPayload,
+    @Query() q: PullQueryDto,
+  ): Promise<Record<string, unknown>> {
     return this.sync.pull(user, q);
   }
 }

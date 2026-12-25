@@ -71,7 +71,9 @@ export class ScanResultDto {
   @ApiPropertyOptional({ type: [InventoryItemResponseDto] })
   inventoryItems?: InventoryItemResponseDto[];
 
-  @ApiPropertyOptional({ description: 'Cell id when matchType is CELL (needed to complete receive/put-away tasks).' })
+  @ApiPropertyOptional({
+    description: 'Cell id when matchType is CELL (needed to complete receive/put-away tasks).',
+  })
   cellId?: string;
 
   @ApiPropertyOptional({ description: 'Cell code when matchType is CELL.' })
@@ -97,7 +99,8 @@ export class MovementResponseDto {
   @ApiPropertyOptional() reference: string | null;
   @ApiPropertyOptional() notes: string | null;
   @ApiPropertyOptional() performedBy: string | null;
-  @ApiPropertyOptional({ description: 'Employee name. Only in the movement list.' }) performerName?: string | null;
+  @ApiPropertyOptional({ description: 'Employee name. Only in the movement list.' })
+  performerName?: string | null;
   @ApiPropertyOptional() sku?: string | null;
   @ApiPropertyOptional() productName?: string | null;
   @ApiPropertyOptional() fromCellCode?: string | null;

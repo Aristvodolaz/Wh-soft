@@ -57,7 +57,12 @@ export async function createOrderTasks(
 /** Closes, reduces or adds order tasks after a command changed the order. Caller holds the order row lock. */
 export async function syncOrderTasks(
   sql: Sql,
-  input: { tenantId: string; orderId: string; performedBy: string | null; inventoryItemId?: string | null },
+  input: {
+    tenantId: string;
+    orderId: string;
+    performedBy: string | null;
+    inventoryItemId?: string | null;
+  },
 ): Promise<void> {
   const [order] = (await sql.query(`SELECT status FROM orders WHERE id = $1 AND tenant_id = $2`, [
     input.orderId,
@@ -98,7 +103,9 @@ export async function syncOrderTasks(
       [input.tenantId, input.orderId, line.id],
     );
     // The pick was taken from this lot, so its own task goes first.
-    picks.sort((a, b) => Number(b.item === input.inventoryItemId) - Number(a.item === input.inventoryItemId));
+    picks.sort(
+      (a, b) => Number(b.item === input.inventoryItemId) - Number(a.item === input.inventoryItemId),
+    );
     await reduceTasks(sql, input, picks, Number(line.left_to_pick));
   }
 
@@ -108,7 +115,10 @@ export async function syncOrderTasks(
     [input.tenantId, input.orderId],
   )) as Array<{ to_ship: number }>;
   const wanted = ['PICKED', 'IN_PACKING', 'PACKED'].includes(order.status) ? to_ship : 0;
-  const ships = await openTasks(sql, `order_id = $2 AND type = 'SHIP'`, [input.tenantId, input.orderId]);
+  const ships = await openTasks(sql, `order_id = $2 AND type = 'SHIP'`, [
+    input.tenantId,
+    input.orderId,
+  ]);
   if (ships.length > 0) {
     await reduceTasks(sql, input, ships, wanted);
   } else if (wanted > 0) {
@@ -144,7 +154,11 @@ export async function createPutAwayTask(
 }
 
 /** Takes the task locks before the item lock, in the order completeTask uses. */
-export async function lockItemTasks(sql: Sql, tenantId: string, inventoryItemId: string): Promise<void> {
+export async function lockItemTasks(
+  sql: Sql,
+  tenantId: string,
+  inventoryItemId: string,
+): Promise<void> {
   await openTasks(sql, `type IN ('PUT_AWAY','PICK') AND metadata->>'inventoryItemId' = $2`, [
     tenantId,
     inventoryItemId,
@@ -218,11 +232,10 @@ async function reduceTasks(
     const cut = Math.min(excess, Number(task.quantity));
     excess -= cut;
     if (cut < Number(task.quantity)) {
-      await sql.query(`UPDATE tasks SET quantity = quantity - $3 WHERE id = $2 AND tenant_id = $1`, [
-        input.tenantId,
-        task.id,
-        cut,
-      ]);
+      await sql.query(
+        `UPDATE tasks SET quantity = quantity - $3 WHERE id = $2 AND tenant_id = $1`,
+        [input.tenantId, task.id, cut],
+      );
       continue;
     }
     // A worker who did not do the work must not get it into the personal norm: their task is cancelled.

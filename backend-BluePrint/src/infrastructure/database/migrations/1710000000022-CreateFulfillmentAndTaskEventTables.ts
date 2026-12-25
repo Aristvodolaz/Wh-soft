@@ -13,7 +13,17 @@ export class CreateFulfillmentAndTaskEventTables1710000000022 implements Migrati
   name = 'CreateFulfillmentAndTaskEventTables1710000000022';
 
   private static readonly REQUIRED_COLUMNS: Record<string, string[]> = {
-    order_picks: ['id', 'tenant_id', 'order_id', 'order_item_id', 'inventory_item_id', 'cell_id', 'lot_number', 'quantity', 'barcode'],
+    order_picks: [
+      'id',
+      'tenant_id',
+      'order_id',
+      'order_item_id',
+      'inventory_item_id',
+      'cell_id',
+      'lot_number',
+      'quantity',
+      'barcode',
+    ],
     order_shipments: ['id', 'tenant_id', 'order_id', 'deducted', 'partial'],
     task_events: ['id', 'tenant_id', 'task_id', 'event_name'],
     task_effects: ['id', 'tenant_id', 'task_id'],
@@ -114,7 +124,9 @@ export class CreateFulfillmentAndTaskEventTables1710000000022 implements Migrati
     `);
 
     // Guard against a pre-existing table with an incompatible shape (IF NOT EXISTS would accept it).
-    for (const [table, columns] of Object.entries(CreateFulfillmentAndTaskEventTables1710000000022.REQUIRED_COLUMNS)) {
+    for (const [table, columns] of Object.entries(
+      CreateFulfillmentAndTaskEventTables1710000000022.REQUIRED_COLUMNS,
+    )) {
       const rows: Array<{ column_name: string }> = await queryRunner.query(
         `SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = $1`,
         [table],
@@ -122,7 +134,9 @@ export class CreateFulfillmentAndTaskEventTables1710000000022 implements Migrati
       const present = new Set(rows.map((r) => r.column_name));
       const missing = columns.filter((c) => !present.has(c));
       if (missing.length > 0) {
-        throw new Error(`Table ${table} exists but lacks required column(s): ${missing.join(', ')}. Resolve manually; this migration does not alter existing tables.`);
+        throw new Error(
+          `Table ${table} exists but lacks required column(s): ${missing.join(', ')}. Resolve manually; this migration does not alter existing tables.`,
+        );
       }
     }
   }

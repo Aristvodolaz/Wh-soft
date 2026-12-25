@@ -49,7 +49,10 @@ export class ProvisioningService {
   ) {}
 
   /** Idempotent: the same key with the same canonical request returns the existing organisation. */
-  async createOrganization(actorId: string, draft: OrganizationDraft): Promise<{ tenantId: string; created: boolean }> {
+  async createOrganization(
+    actorId: string,
+    draft: OrganizationDraft,
+  ): Promise<{ tenantId: string; created: boolean }> {
     const v = this.validated(() => validateOrganizationDraft(draft));
     const fingerprint = provisioningFingerprint(v);
     return this.dataSource.transaction(async (m) => {
@@ -86,14 +89,22 @@ export class ProvisioningService {
         throw new ConflictException('slug is already used by another organisation');
       }
 
-      await this.audit(m, actorId, tenantId, 'ORGANIZATION_CREATED', null, {
-        name: v.name,
-        slug: v.slug,
-        operationalProfile: v.operationalProfile,
-        industryProfile: v.industryProfile,
-        capabilities: v.capabilities,
-        subscriptionStatus: 'PENDING',
-      }, null);
+      await this.audit(
+        m,
+        actorId,
+        tenantId,
+        'ORGANIZATION_CREATED',
+        null,
+        {
+          name: v.name,
+          slug: v.slug,
+          operationalProfile: v.operationalProfile,
+          industryProfile: v.industryProfile,
+          capabilities: v.capabilities,
+          subscriptionStatus: 'PENDING',
+        },
+        null,
+      );
       return { tenantId, created: true };
     });
   }
@@ -107,15 +118,25 @@ export class ProvisioningService {
     actorId: string,
     tenantId: string,
     timeZone = 'UTC',
-  ): Promise<{ activated: boolean; trialEndsAt: Date | null; operationalProfile: OperationalProfile }> {
-    if (!isValidTimeZone(timeZone)) throw new BadRequestException('timeZone must be a valid IANA time zone');
+  ): Promise<{
+    activated: boolean;
+    trialEndsAt: Date | null;
+    operationalProfile: OperationalProfile;
+  }> {
+    if (!isValidTimeZone(timeZone))
+      throw new BadRequestException('timeZone must be a valid IANA time zone');
     try {
       return await this.dataSource.transaction(async (m) => {
         const row = await this.lockTenant(m, tenantId);
         const profile = row.operational_profile as OperationalProfile;
-        if (profile === OperationalProfile.MICRO) await this.defaultStorage.ensureForTenant(tenantId, m);
+        if (profile === OperationalProfile.MICRO)
+          await this.defaultStorage.ensureForTenant(tenantId, m);
         if (row.activated_at) {
-          return { activated: false, trialEndsAt: row.trial_ends_at as Date | null, operationalProfile: profile };
+          return {
+            activated: false,
+            trialEndsAt: row.trial_ends_at as Date | null,
+            operationalProfile: profile,
+          };
         }
         if (!row.is_active) throw new ConflictException('organisation is suspended');
 
@@ -131,19 +152,35 @@ export class ProvisioningService {
             WHERE id = $1`,
           [tenantId, at, window.trialStartedAt, window.trialEndsAt, timeZone],
         );
-        await this.audit(m, actorId, tenantId, 'ORGANIZATION_ACTIVATED', { activatedAt: null }, {
-          activatedAt: at.toISOString(),
-          trialStartsAt: window.trialStartedAt.toISOString(),
-          trialEndsAt: window.trialEndsAt.toISOString(),
-          timeZone,
-        }, null);
+        await this.audit(
+          m,
+          actorId,
+          tenantId,
+          'ORGANIZATION_ACTIVATED',
+          { activatedAt: null },
+          {
+            activatedAt: at.toISOString(),
+            trialStartsAt: window.trialStartedAt.toISOString(),
+            trialEndsAt: window.trialEndsAt.toISOString(),
+            timeZone,
+          },
+          null,
+        );
         return { activated: true, trialEndsAt: window.trialEndsAt, operationalProfile: profile };
       });
     } catch (err) {
       // The failed transaction rolled back, so its audit row would be lost with it. Record the failure separately.
       if (!(err instanceof NotFoundException) && !(err instanceof ConflictException)) {
         await this.dataSource.transaction((m) =>
-          this.audit(m, actorId, tenantId, 'PROVISIONING_FAILED', null, { operation: 'ACTIVATE' }, errorCategory(err)),
+          this.audit(
+            m,
+            actorId,
+            tenantId,
+            'PROVISIONING_FAILED',
+            null,
+            { operation: 'ACTIVATE' },
+            errorCategory(err),
+          ),
         );
       }
       throw err;
@@ -160,7 +197,15 @@ export class ProvisioningService {
       const row = await this.lockTenant(m, tenantId);
       if (!row.is_active) throw new ConflictException('organisation is already suspended');
       await m.query(`UPDATE tenants SET is_active = false WHERE id = $1`, [tenantId]);
-      await this.audit(m, actorId, tenantId, 'ORGANIZATION_SUSPENDED', { isActive: true }, { isActive: false }, why);
+      await this.audit(
+        m,
+        actorId,
+        tenantId,
+        'ORGANIZATION_SUSPENDED',
+        { isActive: true },
+        { isActive: false },
+        why,
+      );
     });
   }
 
@@ -170,7 +215,15 @@ export class ProvisioningService {
       const row = await this.lockTenant(m, tenantId);
       if (row.is_active) throw new ConflictException('organisation is not suspended');
       await m.query(`UPDATE tenants SET is_active = true WHERE id = $1`, [tenantId]);
-      await this.audit(m, actorId, tenantId, 'ORGANIZATION_REACTIVATED', { isActive: false }, { isActive: true }, why);
+      await this.audit(
+        m,
+        actorId,
+        tenantId,
+        'ORGANIZATION_REACTIVATED',
+        { isActive: false },
+        { isActive: true },
+        why,
+      );
     });
   }
 
@@ -181,7 +234,10 @@ export class ProvisioningService {
     const pattern = search ? `%${search.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
     const where = `t.slug <> $1 AND ($2::text IS NULL OR t.name ILIKE $2 OR t.slug ILIKE $2)`;
     const params = [PLATFORM_OPERATOR_SLUG, pattern];
-    const [{ total }] = await this.dataSource.query(`SELECT count(*)::int AS total FROM tenants t WHERE ${where}`, params);
+    const [{ total }] = await this.dataSource.query(
+      `SELECT count(*)::int AS total FROM tenants t WHERE ${where}`,
+      params,
+    );
     const items = await this.dataSource.query(
       `SELECT t.id, t.name, t.slug,
               t.operational_profile AS "operationalProfile",
@@ -201,7 +257,12 @@ export class ProvisioningService {
       [...params, q.pageSize, (q.page - 1) * q.pageSize],
     );
     const now = this.now();
-    return { items: items.map((r: any) => withEffectiveStatus(r, now)), total, page: q.page, pageSize: q.pageSize };
+    return {
+      items: items.map((r: any) => withEffectiveStatus(r, now)),
+      total,
+      page: q.page,
+      pageSize: q.pageSize,
+    };
   }
 
   /**
@@ -219,7 +280,15 @@ export class ProvisioningService {
 
     return this.dataSource.transaction(async (m) => {
       const issued = await this.issueInvitation(m, actorId, tenantId, email, firstName, lastName);
-      await this.audit(m, actorId, tenantId, 'ORG_ADMIN_INVITED', null, { invitationId: issued.invitationId, email, expiresAt: issued.expiresAt.toISOString() }, null);
+      await this.audit(
+        m,
+        actorId,
+        tenantId,
+        'ORG_ADMIN_INVITED',
+        null,
+        { invitationId: issued.invitationId, email, expiresAt: issued.expiresAt.toISOString() },
+        null,
+      );
       return issued;
     });
   }
@@ -228,7 +297,11 @@ export class ProvisioningService {
    * Replaces an open invitation with a new token. The old token stops working in the same transaction,
    * so at most one open invitation exists for the email.
    */
-  async reissueInvitation(actorId: string, invitationId: string, reason: string): Promise<IssuedInvitation> {
+  async reissueInvitation(
+    actorId: string,
+    invitationId: string,
+    reason: string,
+  ): Promise<IssuedInvitation> {
     const why = this.nameOrThrow(reason, 'reason');
     return this.dataSource.transaction(async (m) => {
       const [inv] = await m.query(
@@ -238,14 +311,30 @@ export class ProvisioningService {
       );
       if (!inv) throw new NotFoundException('invitation not found or no longer open');
       const tenantId = inv.tenant_id as string;
-      await m.query(`UPDATE organization_invitations SET revoked_at = $2 WHERE id = $1`, [invitationId, this.now()]);
+      await m.query(`UPDATE organization_invitations SET revoked_at = $2 WHERE id = $1`, [
+        invitationId,
+        this.now(),
+      ]);
       const issued = await this.issueInvitation(
-        m, actorId, tenantId, inv.email as string, inv.first_name as string, inv.last_name as string,
+        m,
+        actorId,
+        tenantId,
+        inv.email as string,
+        inv.first_name as string,
+        inv.last_name as string,
       );
-      await this.audit(m, actorId, tenantId, 'INVITATION_REISSUED', { invitationId }, {
-        invitationId: issued.invitationId,
-        expiresAt: issued.expiresAt.toISOString(),
-      }, why);
+      await this.audit(
+        m,
+        actorId,
+        tenantId,
+        'INVITATION_REISSUED',
+        { invitationId },
+        {
+          invitationId: issued.invitationId,
+          expiresAt: issued.expiresAt.toISOString(),
+        },
+        why,
+      );
       return issued;
     });
   }
@@ -261,7 +350,15 @@ export class ProvisioningService {
         [invitationId, this.now()],
       );
       if (!row) throw new NotFoundException('invitation not found or no longer open');
-      await this.audit(m, actorId, row.tenant_id as string, 'INVITATION_REVOKED', null, { invitationId }, why);
+      await this.audit(
+        m,
+        actorId,
+        row.tenant_id as string,
+        'INVITATION_REVOKED',
+        null,
+        { invitationId },
+        why,
+      );
     });
   }
 
@@ -269,9 +366,13 @@ export class ProvisioningService {
    * Activates the invited account. A reused, expired, revoked or unknown token gets the same answer,
    * so the response does not reveal which tokens exist. Concurrent acceptance is serialised by the row lock.
    */
-  async acceptInvitation(token: string, password: string): Promise<{ tenantId: string; userId: string }> {
+  async acceptInvitation(
+    token: string,
+    password: string,
+  ): Promise<{ tenantId: string; userId: string }> {
     this.validated(() => validatePassword(password));
-    if (typeof token !== 'string' || token.length < 20 || token.length > 128) throw invalidInvitation();
+    if (typeof token !== 'string' || token.length < 20 || token.length > 128)
+      throw invalidInvitation();
     const tokenHash = hashInvitationToken(token);
     const passwordHash = await bcrypt.hash(password, 12);
 
@@ -282,10 +383,17 @@ export class ProvisioningService {
         [tokenHash],
       );
       const now = this.now();
-      if (!inv || !invitationIsOpen(
-        { expiresAt: new Date(inv.expires_at), consumedAt: inv.consumed_at, revokedAt: inv.revoked_at },
-        now,
-      )) {
+      if (
+        !inv ||
+        !invitationIsOpen(
+          {
+            expiresAt: new Date(inv.expires_at),
+            consumedAt: inv.consumed_at,
+            revokedAt: inv.revoked_at,
+          },
+          now,
+        )
+      ) {
         throw invalidInvitation();
       }
       const tenant = await this.lockTenant(m, inv.tenant_id as string);
@@ -299,11 +407,23 @@ export class ProvisioningService {
           [userId, inv.tenant_id, inv.email, passwordHash, inv.first_name, inv.last_name, inv.role],
         );
       } catch (err) {
-        if (isUniqueViolation(err)) throw new ConflictException('an account with this email already exists');
+        if (isUniqueViolation(err))
+          throw new ConflictException('an account with this email already exists');
         throw err;
       }
-      await m.query(`UPDATE organization_invitations SET consumed_at = $2 WHERE id = $1`, [inv.id, now]);
-      await this.audit(m, userId, inv.tenant_id as string, 'INVITATION_ACCEPTED', null, { invitationId: inv.id, userId }, null);
+      await m.query(`UPDATE organization_invitations SET consumed_at = $2 WHERE id = $1`, [
+        inv.id,
+        now,
+      ]);
+      await this.audit(
+        m,
+        userId,
+        inv.tenant_id as string,
+        'INVITATION_ACCEPTED',
+        null,
+        { invitationId: inv.id, userId },
+        null,
+      );
       return { tenantId: inv.tenant_id as string, userId };
     });
   }
@@ -318,10 +438,14 @@ export class ProvisioningService {
     lastName: string,
   ): Promise<IssuedInvitation> {
     const tenant = await this.lockTenant(m, tenantId);
-    if (!tenant.activated_at) throw new ConflictException('activate the organisation before inviting its administrator');
+    if (!tenant.activated_at)
+      throw new ConflictException('activate the organisation before inviting its administrator');
     if (!tenant.is_active) throw new ConflictException('organisation is not active');
 
-    const [taken] = await m.query(`SELECT 1 FROM users WHERE tenant_id = $1 AND lower(email) = $2`, [tenantId, email]);
+    const [taken] = await m.query(
+      `SELECT 1 FROM users WHERE tenant_id = $1 AND lower(email) = $2`,
+      [tenantId, email],
+    );
     if (taken) throw new ConflictException('this email already has an account in the organisation');
 
     const { token, tokenHash } = newInvitationToken();
@@ -333,10 +457,21 @@ export class ProvisioningService {
         `INSERT INTO organization_invitations
            (id, tenant_id, email, first_name, last_name, role, token_hash, expires_at, created_by, created_at)
          VALUES ($1, $2, $3, $4, $5, 'SUPER_ADMIN', $6, $7, $8, $9)`,
-        [invitationId, tenantId, email, firstName, lastName, tokenHash, expiresAt, actorId, createdAt],
+        [
+          invitationId,
+          tenantId,
+          email,
+          firstName,
+          lastName,
+          tokenHash,
+          expiresAt,
+          actorId,
+          createdAt,
+        ],
       );
     } catch (err) {
-      if (isUniqueViolation(err)) throw new ConflictException('an open invitation already exists for this email');
+      if (isUniqueViolation(err))
+        throw new ConflictException('an open invitation already exists for this email');
       throw err;
     }
     return { invitationId, token, expiresAt };
@@ -374,13 +509,16 @@ export class ProvisioningService {
 
   private nameOrThrow(value: string, field: string): string {
     const v = (value ?? '').trim();
-    if (v.length < 1 || v.length > 100) throw new BadRequestException(`${field} must be 1-100 characters`);
+    if (v.length < 1 || v.length > 100)
+      throw new BadRequestException(`${field} must be 1-100 characters`);
     return v;
   }
 }
 
 function invalidInvitation(): UnauthorizedException {
-  return new UnauthorizedException('This invitation is not valid. Ask your administrator for a new one.');
+  return new UnauthorizedException(
+    'This invitation is not valid. Ask your administrator for a new one.',
+  );
 }
 
 function isUniqueViolation(err: unknown): boolean {

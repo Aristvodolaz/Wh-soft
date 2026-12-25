@@ -13,7 +13,16 @@ import { OptimizationController } from './interface/controllers/optimization.con
 @Module({
   imports: [TasksModule],
   controllers: [OptimizationController],
-  providers: [CommandScopeService, DemandHistoryService, ReplenishmentService, ReplenishmentScheduler, SlottingService, WorkforceService, LoadingService, VehiclesService],
+  providers: [
+    CommandScopeService,
+    DemandHistoryService,
+    ReplenishmentService,
+    ReplenishmentScheduler,
+    SlottingService,
+    WorkforceService,
+    LoadingService,
+    VehiclesService,
+  ],
   exports: [ReplenishmentService, SlottingService, WorkforceService, LoadingService],
 })
 export class OptimizationModule {}

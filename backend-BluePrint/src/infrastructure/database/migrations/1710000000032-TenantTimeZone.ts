@@ -8,7 +8,9 @@ export class TenantTimeZone1710000000032 implements MigrationInterface {
   name = 'TenantTimeZone1710000000032';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
-    await queryRunner.query(`ALTER TABLE "tenants" ADD COLUMN IF NOT EXISTS "time_zone" VARCHAR(64) NOT NULL DEFAULT 'UTC'`);
+    await queryRunner.query(
+      `ALTER TABLE "tenants" ADD COLUMN IF NOT EXISTS "time_zone" VARCHAR(64) NOT NULL DEFAULT 'UTC'`,
+    );
   }
 
   public async down(_queryRunner: QueryRunner): Promise<void> {

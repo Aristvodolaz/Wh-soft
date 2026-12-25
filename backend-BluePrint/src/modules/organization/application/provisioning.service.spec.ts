@@ -1,5 +1,14 @@
-import { BadRequestException, ConflictException, NotFoundException, UnauthorizedException } from '@nestjs/common';
-import { newInvitationToken, provisioningFingerprint, validateOrganizationDraft } from '../domain/provisioning';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
+import {
+  newInvitationToken,
+  provisioningFingerprint,
+  validateOrganizationDraft,
+} from '../domain/provisioning';
 import { ProvisioningService } from './provisioning.service';
 
 const NOW = new Date('2027-01-31T12:00:00Z');
@@ -27,7 +36,14 @@ const build = (handler: (sql: string, params: unknown[]) => unknown[]) => {
 };
 const created = (sql: string) => sql.includes('INSERT INTO tenants');
 const tenantRow = (over: Record<string, unknown> = {}) => [
-  { id: TENANT, is_active: true, activated_at: null, trial_ends_at: null, operational_profile: 'MICRO', ...over },
+  {
+    id: TENANT,
+    is_active: true,
+    activated_at: null,
+    trial_ends_at: null,
+    operational_profile: 'MICRO',
+    ...over,
+  },
 ];
 
 const draft = {
@@ -49,7 +65,11 @@ describe('ProvisioningService.createOrganization', () => {
     });
     const result = await service.createOrganization(ACTOR, draft);
     expect(result).toEqual({ tenantId: expect.any(String), created: true });
-    expect(calls.some((c) => c.sql.includes('platform_audit_log') && c.params[2] === 'ORGANIZATION_CREATED')).toBe(true);
+    expect(
+      calls.some(
+        (c) => c.sql.includes('platform_audit_log') && c.params[2] === 'ORGANIZATION_CREATED',
+      ),
+    ).toBe(true);
   });
 
   const fingerprintOf = (d: typeof draft) => provisioningFingerprint(validateOrganizationDraft(d));
@@ -63,7 +83,10 @@ describe('ProvisioningService.createOrganization', () => {
           ? [{ id: TENANT, provisioning_fingerprint: fingerprintOf(draft) }]
           : [],
     );
-    expect(await service.createOrganization(ACTOR, draft)).toEqual({ tenantId: TENANT, created: false });
+    expect(await service.createOrganization(ACTOR, draft)).toEqual({
+      tenantId: TENANT,
+      created: false,
+    });
     expect(calls.some((c) => c.sql.includes('platform_audit_log'))).toBe(false);
   });
 
@@ -72,15 +95,24 @@ describe('ProvisioningService.createOrganization', () => {
       created(sql)
         ? []
         : sql.includes('provisioning_fingerprint FROM tenants WHERE provisioning_key')
-          ? [{ id: TENANT, provisioning_fingerprint: fingerprintOf({ ...draft, operationalProfile: 'WMS' }) }]
+          ? [
+              {
+                id: TENANT,
+                provisioning_fingerprint: fingerprintOf({ ...draft, operationalProfile: 'WMS' }),
+              },
+            ]
           : [],
     );
-    await expect(service.createOrganization(ACTOR, draft)).rejects.toBeInstanceOf(ConflictException);
+    await expect(service.createOrganization(ACTOR, draft)).rejects.toBeInstanceOf(
+      ConflictException,
+    );
   });
 
   it('refuses an invalid draft before touching the database', async () => {
     const { service, dataSource } = build(() => []);
-    await expect(service.createOrganization(ACTOR, { ...draft, operationalProfile: 'ENTERPRISE' })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      service.createOrganization(ACTOR, { ...draft, operationalProfile: 'ENTERPRISE' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
     expect(dataSource.transaction).not.toHaveBeenCalled();
   });
 });
@@ -93,12 +125,19 @@ describe('ProvisioningService.activateOrganization', () => {
     expect(result.trialEndsAt?.toISOString()).toBe('2027-03-02T12:00:00.000Z');
     // Storage joins the activation transaction through the same EntityManager.
     expect(storage.ensureForTenant).toHaveBeenCalledWith(TENANT, expect.anything());
-    expect(calls.some((c) => c.sql.includes('UPDATE tenants') && c.sql.includes('activated_at'))).toBe(true);
+    expect(
+      calls.some((c) => c.sql.includes('UPDATE tenants') && c.sql.includes('activated_at')),
+    ).toBe(true);
   });
 
   it('does not restart the trial on a repeated activation', async () => {
     const { service, calls } = build((sql) =>
-      sql.includes('FOR UPDATE') ? tenantRow({ activated_at: new Date('2027-01-01T00:00:00Z'), trial_ends_at: new Date('2027-04-01T00:00:00Z') }) : [],
+      sql.includes('FOR UPDATE')
+        ? tenantRow({
+            activated_at: new Date('2027-01-01T00:00:00Z'),
+            trial_ends_at: new Date('2027-04-01T00:00:00Z'),
+          })
+        : [],
     );
     const result = await service.activateOrganization(ACTOR, TENANT);
     expect(result.activated).toBe(false);
@@ -107,7 +146,9 @@ describe('ProvisioningService.activateOrganization', () => {
 
   it('reports an unknown organisation as not found', async () => {
     const { service } = build(() => []);
-    await expect(service.activateOrganization(ACTOR, TENANT)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(service.activateOrganization(ACTOR, TENANT)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
   });
 });
 
@@ -115,12 +156,18 @@ describe('ProvisioningService.inviteAdministrator', () => {
   const input = { email: 'Owner@Example.Invalid', firstName: 'Synthetic', lastName: 'Owner' };
 
   it('refuses an invitation before the organisation is activated', async () => {
-    const { service } = build((sql) => (sql.includes('FOR UPDATE') ? tenantRow({ activated_at: null }) : []));
-    await expect(service.inviteAdministrator(ACTOR, TENANT, input)).rejects.toBeInstanceOf(ConflictException);
+    const { service } = build((sql) =>
+      sql.includes('FOR UPDATE') ? tenantRow({ activated_at: null }) : [],
+    );
+    await expect(service.inviteAdministrator(ACTOR, TENANT, input)).rejects.toBeInstanceOf(
+      ConflictException,
+    );
   });
 
   it('returns the raw token once and stores only its hash', async () => {
-    const { service, calls } = build((sql) => (sql.includes('FOR UPDATE') ? tenantRow({ activated_at: NOW }) : []));
+    const { service, calls } = build((sql) =>
+      sql.includes('FOR UPDATE') ? tenantRow({ activated_at: NOW }) : [],
+    );
     const { token, expiresAt } = await service.inviteAdministrator(ACTOR, TENANT, input);
     expect(token.length).toBeGreaterThanOrEqual(40);
     expect(expiresAt.getTime() - NOW.getTime()).toBe(7 * 24 * 60 * 60 * 1000);
@@ -161,23 +208,39 @@ describe('ProvisioningService.acceptInvitation', () => {
   });
 
   it('refuses a reused token with the same generic answer as an unknown one', async () => {
-    const { service } = build((sql) => (sql.includes('FROM organization_invitations') ? invitation({ consumed_at: NOW }) : []));
-    await expect(service.acceptInvitation('x'.repeat(43), password)).rejects.toBeInstanceOf(UnauthorizedException);
+    const { service } = build((sql) =>
+      sql.includes('FROM organization_invitations') ? invitation({ consumed_at: NOW }) : [],
+    );
+    await expect(service.acceptInvitation('x'.repeat(43), password)).rejects.toBeInstanceOf(
+      UnauthorizedException,
+    );
   });
 
   it('refuses an expired token', async () => {
-    const { service } = build((sql) => (sql.includes('FROM organization_invitations') ? invitation({ expires_at: new Date('2027-01-01T00:00:00Z') }) : []));
-    await expect(service.acceptInvitation('x'.repeat(43), password)).rejects.toBeInstanceOf(UnauthorizedException);
+    const { service } = build((sql) =>
+      sql.includes('FROM organization_invitations')
+        ? invitation({ expires_at: new Date('2027-01-01T00:00:00Z') })
+        : [],
+    );
+    await expect(service.acceptInvitation('x'.repeat(43), password)).rejects.toBeInstanceOf(
+      UnauthorizedException,
+    );
   });
 
   it('refuses a revoked token', async () => {
-    const { service } = build((sql) => (sql.includes('FROM organization_invitations') ? invitation({ revoked_at: NOW }) : []));
-    await expect(service.acceptInvitation('x'.repeat(43), password)).rejects.toBeInstanceOf(UnauthorizedException);
+    const { service } = build((sql) =>
+      sql.includes('FROM organization_invitations') ? invitation({ revoked_at: NOW }) : [],
+    );
+    await expect(service.acceptInvitation('x'.repeat(43), password)).rejects.toBeInstanceOf(
+      UnauthorizedException,
+    );
   });
 
   it('refuses a short password before any database work', async () => {
     const { service, dataSource } = build(() => []);
-    await expect(service.acceptInvitation(newInvitationToken().token, 'short')).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      service.acceptInvitation(newInvitationToken().token, 'short'),
+    ).rejects.toBeInstanceOf(BadRequestException);
     expect(dataSource.transaction).not.toHaveBeenCalled();
   });
 });

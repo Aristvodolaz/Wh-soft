@@ -139,9 +139,15 @@ describe('mayReceive', () => {
     expect(mayReceive({ tenantId: 't1', readWarehouses: null }, event({}))).toBe(true);
     expect(mayReceive({ tenantId: 't2' }, event({}))).toBe(false);
     expect(mayReceive({}, event({}))).toBe(false);
-    expect(mayReceive({ tenantId: 't1', readWarehouses: ['w1'] }, event({ warehouseId: 'w1' }))).toBe(true);
-    expect(mayReceive({ tenantId: 't1', readWarehouses: ['w1'] }, event({ warehouseId: 'w2' }))).toBe(false);
+    expect(
+      mayReceive({ tenantId: 't1', readWarehouses: ['w1'] }, event({ warehouseId: 'w1' })),
+    ).toBe(true);
+    expect(
+      mayReceive({ tenantId: 't1', readWarehouses: ['w1'] }, event({ warehouseId: 'w2' })),
+    ).toBe(false);
     expect(mayReceive({ tenantId: 't1', readWarehouses: ['w1'] }, event({}))).toBe(false);
-    expect(mayReceive({ tenantId: 't1', readWarehouses: [] }, event({ warehouseId: 'w1' }))).toBe(false);
+    expect(mayReceive({ tenantId: 't1', readWarehouses: [] }, event({ warehouseId: 'w1' }))).toBe(
+      false,
+    );
   });
 });

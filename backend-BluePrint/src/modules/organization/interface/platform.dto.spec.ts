@@ -6,7 +6,8 @@ import { PlatformController } from './platform.controller';
 import { ActivateOrganizationDto, ChangeSubscriptionDto, ExtendTrialDto } from './platform.dto';
 import { PlatformPermission } from '../domain/platform-permissions';
 
-const errors = (cls: new () => object, v: object) => validateSync(plainToInstance(cls, v)).map((e) => e.property);
+const errors = (cls: new () => object, v: object) =>
+  validateSync(plainToInstance(cls, v)).map((e) => e.property);
 
 describe('platform DTOs', () => {
   it('ActivateOrganizationDto: a bad IANA zone is a validation error, a good or missing one passes', () => {
@@ -17,9 +18,13 @@ describe('platform DTOs', () => {
 
   it('ChangeSubscriptionDto accepts only ACTIVE, READ_ONLY, SUSPENDED and needs a reason', () => {
     expect(errors(ChangeSubscriptionDto, { status: 'READ_ONLY', reason: 'billing' })).toEqual([]);
-    expect(errors(ChangeSubscriptionDto, { status: 'EXPIRED', reason: 'billing' })).toEqual(['status']);
+    expect(errors(ChangeSubscriptionDto, { status: 'EXPIRED', reason: 'billing' })).toEqual([
+      'status',
+    ]);
     expect(errors(ChangeSubscriptionDto, { status: 'ACTIVE', reason: '' })).toEqual(['reason']);
-    expect(errors(ChangeSubscriptionDto, { status: 'ACTIVE', reason: 'ok ok', idempotencyKey: 'short' })).toEqual(['idempotencyKey']);
+    expect(
+      errors(ChangeSubscriptionDto, { status: 'ACTIVE', reason: 'ok ok', idempotencyKey: 'short' }),
+    ).toEqual(['idempotencyKey']);
   });
 
   it('ExtendTrialDto accepts presets and ISO dates only', () => {

@@ -11,7 +11,11 @@ import {
 } from '../../modules/organization/domain/subscription-state';
 import { allowedModules, PlanModule } from '../../modules/organization/domain/plan';
 import type { AccessRequest } from '../../modules/auth/application/strategies/jwt.strategy';
-import { ALLOW_WHEN_READ_ONLY_KEY, PLAN_MODULE_KEY, SKIP_SUBSCRIPTION_KEY } from './subscription.decorators';
+import {
+  ALLOW_WHEN_READ_ONLY_KEY,
+  PLAN_MODULE_KEY,
+  SKIP_SUBSCRIPTION_KEY,
+} from './subscription.decorators';
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
@@ -64,9 +68,9 @@ export class SubscriptionGuard implements CanActivate {
     if (flag(IS_PUBLIC_KEY) || flag(SKIP_SUBSCRIPTION_KEY)) return true;
     if (isExemptControllerPath(Reflect.getMetadata(PATH_METADATA, context.getClass()))) return true;
 
-    const req = context.switchToHttp().getRequest<
-      { method: string; user?: { tenantId?: string } } & AccessRequest
-    >();
+    const req = context
+      .switchToHttp()
+      .getRequest<{ method: string; user?: { tenantId?: string } } & AccessRequest>();
     const tenantId = req.user?.tenantId;
     // JwtAuthGuard runs first; a protected route without a tenant is a wiring error. Fail closed.
     if (!tenantId) throw subscriptionDenied('SUBSCRIPTION_INACTIVE', null);
@@ -94,7 +98,12 @@ export class SubscriptionGuard implements CanActivate {
       context.getClass(),
     ]);
     if (module && access !== 'NONE' && !allowedModules(row.plan_modules, status).includes(module)) {
-      throw new AppException('PLAN_MODULE_REQUIRED', 'Этот модуль не входит в тариф организации.', HttpStatus.FORBIDDEN, { module });
+      throw new AppException(
+        'PLAN_MODULE_REQUIRED',
+        'Этот модуль не входит в тариф организации.',
+        HttpStatus.FORBIDDEN,
+        { module },
+      );
     }
     if (access === 'WRITE') return true;
     if (access === 'READ') {

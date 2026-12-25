@@ -36,17 +36,27 @@ export function configureApp(app: INestApplication): void {
   const corsOrigin = process.env.APP_CORS_ORIGIN;
   if (env === 'production') {
     const origins = parseCorsOrigins(corsOrigin);
-    if (!corsOrigin || origins === true || origins.length === 0 || origins.some((origin) => !origin.startsWith('https://'))) {
+    if (
+      !corsOrigin ||
+      origins === true ||
+      origins.length === 0 ||
+      origins.some((origin) => !origin.startsWith('https://'))
+    ) {
       throw new Error('Production APP_CORS_ORIGIN must list explicit HTTPS origins');
     }
   }
 
   // Behind a reverse proxy the client address is in X-Forwarded-For. Only the listed proxies are believed,
   // otherwise a client could choose the address its login attempts are counted under.
-  app.getHttpAdapter().getInstance().set?.('trust proxy', process.env.APP_TRUST_PROXY ?? 'loopback');
-  app.use(helmet({
-    hsts: env === 'production' ? { maxAge: 31_536_000, includeSubDomains: true } : false,
-  }));
+  app
+    .getHttpAdapter()
+    .getInstance()
+    .set?.('trust proxy', process.env.APP_TRUST_PROXY ?? 'loopback');
+  app.use(
+    helmet({
+      hsts: env === 'production' ? { maxAge: 31_536_000, includeSubDomains: true } : false,
+    }),
+  );
   // A regulation may hold 2 MB of text; other routes keep the default limit. The wrapper matters: Nest skips
   // its own parser for ALL routes when it finds a middleware named jsonParser.
   const kbJson = json({ limit: '3mb' });
@@ -76,7 +86,11 @@ export function configureApp(app: INestApplication): void {
     }),
   );
   app.useGlobalFilters(new HttpExceptionFilter());
-  app.useGlobalInterceptors(new LoggingInterceptor(), new TransformInterceptor(), new SystemContextInterceptor());
+  app.useGlobalInterceptors(
+    new LoggingInterceptor(),
+    new TransformInterceptor(),
+    new SystemContextInterceptor(),
+  );
 
   if (env !== 'production') {
     const port = process.env.APP_PORT ?? '3030';

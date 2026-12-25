@@ -1,4 +1,11 @@
-import { CanActivate, ExecutionContext, HttpStatus, Injectable, ParseUUIDPipe, Type } from '@nestjs/common';
+import {
+  CanActivate,
+  ExecutionContext,
+  HttpStatus,
+  Injectable,
+  ParseUUIDPipe,
+  Type,
+} from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { PATH_METADATA, ROUTE_ARGS_METADATA } from '@nestjs/common/constants';
 import { getMetadataStorage } from 'class-validator';
@@ -18,7 +25,10 @@ const WAREHOUSE_KEY = /warehouse_?ids?$/i;
 const ORDER_KEY = /order_?ids?$/i;
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
-export function hasPrefix(controllerPath: string | string[] | undefined, prefixes: string[]): boolean {
+export function hasPrefix(
+  controllerPath: string | string[] | undefined,
+  prefixes: string[],
+): boolean {
   if (!controllerPath) return false;
   const paths = Array.isArray(controllerPath) ? controllerPath : [controllerPath];
   return paths.some((p) => {
@@ -33,10 +43,12 @@ export function hasPrefix(controllerPath: string | string[] | undefined, prefixe
  * caller can add an unused `?warehouseId=` to any route.
  */
 export function declaresWarehouse(controller: Type, handler: { name: string }): boolean {
-  if (/:(warehouseId|orderId)\b/.test(String(Reflect.getMetadata(PATH_METADATA, handler) ?? ''))) return true;
+  if (/:(warehouseId|orderId)\b/.test(String(Reflect.getMetadata(PATH_METADATA, handler) ?? '')))
+    return true;
   const args: Record<string, { index: number; data?: unknown; pipes?: unknown[] }> =
     Reflect.getMetadata(ROUTE_ARGS_METADATA, controller, handler.name) ?? {};
-  const types: unknown[] = Reflect.getMetadata('design:paramtypes', controller.prototype, handler.name) ?? [];
+  const types: unknown[] =
+    Reflect.getMetadata('design:paramtypes', controller.prototype, handler.name) ?? [];
   return Object.values(args).some(({ index, data, pipes }) => {
     if (typeof data === 'string') return data === 'warehouseId' && !!pipes?.includes(ParseUUIDPipe);
     const type = types[index];
@@ -104,10 +116,10 @@ export class UserAccessPolicyGuard implements CanActivate {
       IS_PERSONAL_MEMORY_ROUTE_KEY,
       [context.getHandler(), context.getClass()],
     );
-    const isSafeReadPost = this.reflector.getAllAndOverride<boolean>(
-      IS_SAFE_READ_POST_KEY,
-      [context.getHandler(), context.getClass()],
-    );
+    const isSafeReadPost = this.reflector.getAllAndOverride<boolean>(IS_SAFE_READ_POST_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
 
     if (
       user.can_write === false &&
@@ -150,7 +162,11 @@ export class UserAccessPolicyGuard implements CanActivate {
         context.getHandler(),
         context.getClass(),
       ]);
-      if (!isSelfScoped && !isPersonalMemory && !declaresWarehouse(context.getClass(), context.getHandler())) {
+      if (
+        !isSelfScoped &&
+        !isPersonalMemory &&
+        !declaresWarehouse(context.getClass(), context.getHandler())
+      ) {
         throw new AppException(
           'WAREHOUSE_ACCESS_DENIED',
           'Раздел недоступен: он показывает данные всех складов, а ваш доступ ограничен списком складов.',
@@ -170,7 +186,11 @@ export class UserAccessPolicyGuard implements CanActivate {
     return true;
   }
 
-  private async anyOrderOutside(tenantId: string, orderIds: string[], allowed: string[]): Promise<boolean> {
+  private async anyOrderOutside(
+    tenantId: string,
+    orderIds: string[],
+    allowed: string[],
+  ): Promise<boolean> {
     const rows: unknown[] = await this.dataSource.query(
       `SELECT 1 FROM orders
        WHERE tenant_id = $1 AND id = ANY($2::uuid[]) AND NOT (warehouse_id = ANY($3::uuid[]))

@@ -112,11 +112,15 @@ describe('effectiveSubscriptionStatus', () => {
   });
 
   it('TRIAL exactly at trial_ends_at is EXPIRED (end is exclusive)', () => {
-    expect(effectiveSubscriptionStatus(org(), new Date('2027-04-30T10:00:00.000Z'))).toBe(S.EXPIRED);
+    expect(effectiveSubscriptionStatus(org(), new Date('2027-04-30T10:00:00.000Z'))).toBe(
+      S.EXPIRED,
+    );
   });
 
   it('TRIAL after trial_ends_at is EXPIRED', () => {
-    expect(effectiveSubscriptionStatus(org(), new Date('2027-05-01T00:00:00.000Z'))).toBe(S.EXPIRED);
+    expect(effectiveSubscriptionStatus(org(), new Date('2027-05-01T00:00:00.000Z'))).toBe(
+      S.EXPIRED,
+    );
   });
 
   it('leap year: a trial ending 29 Feb 2028 is still on 28 Feb and over on 29 Feb', () => {
@@ -126,19 +130,25 @@ describe('effectiveSubscriptionStatus', () => {
   });
 
   it('TRIAL without an end date stays TRIAL', () => {
-    expect(effectiveSubscriptionStatus(org({ trialEndsAt: null }), new Date('2099-01-01'))).toBe(S.TRIAL);
+    expect(effectiveSubscriptionStatus(org({ trialEndsAt: null }), new Date('2099-01-01'))).toBe(
+      S.TRIAL,
+    );
   });
 
   it.each([S.PENDING, S.ACTIVE, S.READ_ONLY, S.EXPIRED, S.SUSPENDED, S.CANCELLED, S.ARCHIVED])(
     '%s is returned as stored, regardless of trial_ends_at',
     (s) => {
-      expect(effectiveSubscriptionStatus(org({ subscriptionStatus: s }), new Date('2099-01-01'))).toBe(s);
+      expect(
+        effectiveSubscriptionStatus(org({ subscriptionStatus: s }), new Date('2099-01-01')),
+      ).toBe(s);
     },
   );
 
   it('an inactive tenant is SUSPENDED whatever the stored status', () => {
     for (const s of ALL_STATES) {
-      expect(effectiveSubscriptionStatus(org({ subscriptionStatus: s, isActive: false }))).toBe(S.SUSPENDED);
+      expect(effectiveSubscriptionStatus(org({ subscriptionStatus: s, isActive: false }))).toBe(
+        S.SUSPENDED,
+      );
     }
   });
 
@@ -148,8 +158,12 @@ describe('effectiveSubscriptionStatus', () => {
   });
 
   it('defaults now to the current time', () => {
-    expect(effectiveSubscriptionStatus(org({ trialEndsAt: new Date(Date.now() - 1000) }))).toBe(S.EXPIRED);
-    expect(effectiveSubscriptionStatus(org({ trialEndsAt: new Date(Date.now() + 60_000) }))).toBe(S.TRIAL);
+    expect(effectiveSubscriptionStatus(org({ trialEndsAt: new Date(Date.now() - 1000) }))).toBe(
+      S.EXPIRED,
+    );
+    expect(effectiveSubscriptionStatus(org({ trialEndsAt: new Date(Date.now() + 60_000) }))).toBe(
+      S.TRIAL,
+    );
   });
 });
 

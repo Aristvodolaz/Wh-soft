@@ -1,6 +1,15 @@
-import { applyPlannedRelease, Plan, planReconciliation } from '../../../modules/orders/application/services/reservation-reconciliation';
+import {
+  applyPlannedRelease,
+  Plan,
+  planReconciliation,
+} from '../../../modules/orders/application/services/reservation-reconciliation';
 import { Sql } from '../../../modules/inventory/application/services/stock-move';
-import { databaseIdentityProblems, validateApplyRequest, validateTarget, SavedPlan } from '../maintenance-guard';
+import {
+  databaseIdentityProblems,
+  validateApplyRequest,
+  validateTarget,
+  SavedPlan,
+} from '../maintenance-guard';
 
 /**
  * Reservation reconciliation command logic. Every check runs before `openDatabase` is called,
@@ -41,7 +50,13 @@ export function parseArgs(argv: string[]): Args {
     return i >= 0 ? argv[i + 1] : undefined;
   };
   const envName = value('env') ?? 'test';
-  return { envName, tenant: value('tenant'), apply: argv.includes('--apply'), planPath: value('plan'), confirm: value('confirm') };
+  return {
+    envName,
+    tenant: value('tenant'),
+    apply: argv.includes('--apply'),
+    planPath: value('plan'),
+    confirm: value('confirm'),
+  };
 }
 
 export async function runReconcile(argv: string[], deps: ReconcileDeps): Promise<void> {
@@ -80,7 +95,14 @@ export async function runReconcile(argv: string[], deps: ReconcileDeps): Promise
       plan = undefined;
     }
   }
-  const problems = validateApplyRequest({ envName: args.envName, env, tenant: args.tenant, confirm: args.confirm, plan, now: deps.now() });
+  const problems = validateApplyRequest({
+    envName: args.envName,
+    env,
+    tenant: args.tenant,
+    confirm: args.confirm,
+    plan,
+    now: deps.now(),
+  });
   if (problems.length) throw new Error(`apply refused: ${problems.join('; ')}`);
 
   const tenant = args.tenant as string;
@@ -97,7 +119,22 @@ export async function runReconcile(argv: string[], deps: ReconcileDeps): Promise
     await db.close();
   }
   const auditFile = `${args.planPath}.audit.json`;
-  const audit = { mode: 'APPLY', tenantId: tenant, appliedAt: deps.now().toISOString(), planFile: args.planPath, results };
+  const audit = {
+    mode: 'APPLY',
+    tenantId: tenant,
+    appliedAt: deps.now().toISOString(),
+    planFile: args.planPath,
+    results,
+  };
   deps.writeFile(auditFile, JSON.stringify(audit, null, 2));
-  deps.out(JSON.stringify({ released: results.filter((r) => (r as { outcome: string }).outcome === 'RELEASED').length, auditFile }, null, 2));
+  deps.out(
+    JSON.stringify(
+      {
+        released: results.filter((r) => (r as { outcome: string }).outcome === 'RELEASED').length,
+        auditFile,
+      },
+      null,
+      2,
+    ),
+  );
 }

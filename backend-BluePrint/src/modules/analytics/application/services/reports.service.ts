@@ -16,7 +16,8 @@ export type ReportKind = (typeof REPORT_KINDS)[number];
 /** A longer report is refused: a file cut short would look complete. */
 export const MAX_ROWS = 50_000;
 
-const time = (column: string) => `to_char(${column} AT TIME ZONE t.time_zone, 'DD.MM.YYYY HH24:MI')`;
+const time = (column: string) =>
+  `to_char(${column} AT TIME ZONE t.time_zone, 'DD.MM.YYYY HH24:MI')`;
 /** Days are calendar days of the organization; both ends are included. */
 const within = (column: string) =>
   `${column} >= $3::date::timestamp AT TIME ZONE t.time_zone
@@ -25,11 +26,24 @@ const MOVED_AT = 'COALESCE(m.completed_at, m.created_at)';
 const ENDED_AT = 'COALESCE(k.completed_at, k.updated_at)';
 
 /** $1 tenant, $2 warehouse, $3 and $4 the first and the last day (reports with a period). */
-const REPORTS: Record<ReportKind, { title: string; period: boolean; header: string[]; sql: string }> = {
+const REPORTS: Record<
+  ReportKind,
+  { title: string; period: boolean; header: string[]; sql: string }
+> = {
   stock: {
     title: 'Остатки',
     period: false,
-    header: ['Артикул', 'Товар', 'Зона', 'Ячейка', 'Партия', 'Годен до', 'Количество', 'В резерве', 'Доступно'],
+    header: [
+      'Артикул',
+      'Товар',
+      'Зона',
+      'Ячейка',
+      'Партия',
+      'Годен до',
+      'Количество',
+      'В резерве',
+      'Доступно',
+    ],
     sql: `
       SELECT json_build_array(p.sku, p.name, z.name, c.code, i.lot_number, to_char(i.expiry_date, 'DD.MM.YYYY'),
                               i.quantity, i.reserved_quantity, i.quantity - i.reserved_quantity) AS row
@@ -43,7 +57,20 @@ const REPORTS: Record<ReportKind, { title: string; period: boolean; header: stri
   movements: {
     title: 'Операции',
     period: true,
-    header: ['Дата', 'Операция', 'Артикул', 'Товар', 'Количество', 'Из зоны', 'Из ячейки', 'В зону', 'В ячейку', 'Партия', 'Основание', 'Сотрудник'],
+    header: [
+      'Дата',
+      'Операция',
+      'Артикул',
+      'Товар',
+      'Количество',
+      'Из зоны',
+      'Из ячейки',
+      'В зону',
+      'В ячейку',
+      'Партия',
+      'Основание',
+      'Сотрудник',
+    ],
     sql: `
       SELECT json_build_array(${time(MOVED_AT)},
                CASE m.type WHEN 'INBOUND' THEN 'Приход' WHEN 'OUTBOUND' THEN 'Расход' WHEN 'TRANSFER' THEN 'Перемещение'
@@ -64,7 +91,18 @@ const REPORTS: Record<ReportKind, { title: string; period: boolean; header: stri
   orders: {
     title: 'Заказы',
     period: true,
-    header: ['Номер', 'Тип', 'Статус', 'Клиент', 'Создан', 'Подтверждён', 'Отгружен', 'Позиций', 'Заказано', 'Собрано'],
+    header: [
+      'Номер',
+      'Тип',
+      'Статус',
+      'Клиент',
+      'Создан',
+      'Подтверждён',
+      'Отгружен',
+      'Позиций',
+      'Заказано',
+      'Собрано',
+    ],
     sql: `
       SELECT json_build_array(o.order_number,
                CASE o.type WHEN 'INBOUND' THEN 'Входящий' WHEN 'OUTBOUND' THEN 'Исходящий'

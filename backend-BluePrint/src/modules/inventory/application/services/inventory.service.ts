@@ -247,10 +247,17 @@ export class InventoryService {
 
     // 2. Try cell barcode (cross-module query via DataSource)
     const cells = this.dataSource.getRepository(Cell);
-    let cell = await cells.findOne({ where: { barcode, warehouseId, tenantId }, relations: ['zone'] });
+    let cell = await cells.findOne({
+      where: { barcode, warehouseId, tenantId },
+      relations: ['zone'],
+    });
     if (!cell) {
       // A label without a barcode carries the cell code. Codes repeat between zones: two matches are no match.
-      const byCode = await cells.find({ where: { code: barcode, warehouseId, tenantId }, relations: ['zone'], take: 2 });
+      const byCode = await cells.find({
+        where: { code: barcode, warehouseId, tenantId },
+        relations: ['zone'],
+        take: 2,
+      });
       if (byCode.length === 1) cell = byCode[0];
     }
 
@@ -292,30 +299,35 @@ export class InventoryService {
       performedBy,
       stockPermissionForMovement(dto.type),
     );
-    await this.scope.assertCommand({
-      tenantId,
-      warehouseId: dto.warehouseId,
-      cellIds: [dto.fromCellId, dto.toCellId],
-      destinationCellId: dto.toCellId,
-      inventoryItemId: dto.inventoryItemId,
-      movementType: dto.type,
-    }, manager);
+    await this.scope.assertCommand(
+      {
+        tenantId,
+        warehouseId: dto.warehouseId,
+        cellIds: [dto.fromCellId, dto.toCellId],
+        destinationCellId: dto.toCellId,
+        inventoryItemId: dto.inventoryItemId,
+        movementType: dto.type,
+      },
+      manager,
+    );
     const run = async (tx: { query: (text: string, params?: unknown[]) => Promise<unknown> }) => {
-      const sql = { query: async (text: string, params?: unknown[]) => rowsOf(await tx.query(text, params)) };
+      const sql = {
+        query: async (text: string, params?: unknown[]) => rowsOf(await tx.query(text, params)),
+      };
       await lockItemTasks(sql, tenantId, dto.inventoryItemId);
       const moved = await applyStockMove(sql, {
-          tenantId,
-          warehouseId: dto.warehouseId,
-          inventoryItemId: dto.inventoryItemId,
-          type: dto.type,
-          quantity: dto.quantity,
-          fromCellId: dto.fromCellId,
-          toCellId: dto.toCellId,
-          performedBy,
-          reference: dto.reference,
-          notes: dto.notes,
-          commandId: dto.commandId,
-        });
+        tenantId,
+        warehouseId: dto.warehouseId,
+        inventoryItemId: dto.inventoryItemId,
+        type: dto.type,
+        quantity: dto.quantity,
+        fromCellId: dto.fromCellId,
+        toCellId: dto.toCellId,
+        performedBy,
+        reference: dto.reference,
+        notes: dto.notes,
+        commandId: dto.commandId,
+      });
       await syncItemTasks(sql, { tenantId, inventoryItemId: dto.inventoryItemId, performedBy });
       return moved;
     };
@@ -467,9 +479,12 @@ export class InventoryService {
 function dayStart(day?: string, timezone = 'UTC'): string | undefined {
   if (!day) return undefined;
   try {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(day))) throw new RangeError(day);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(day)))
+      throw new RangeError(day);
     return localDateStartToUtcIso(day, timezone);
   } catch {
-    throw AppException.unprocessable('Дата должна быть в виде ГГГГ-ММ-ДД, часовой пояс из списка IANA');
+    throw AppException.unprocessable(
+      'Дата должна быть в виде ГГГГ-ММ-ДД, часовой пояс из списка IANA',
+    );
   }
 }

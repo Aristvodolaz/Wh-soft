@@ -120,7 +120,10 @@ import { HealthModule } from './health/health.module';
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {
     consumer
-      .apply((_req: unknown, _res: unknown, next: () => void) => runRequest(next), CorrelationIdMiddleware)
+      .apply(
+        (_req: unknown, _res: unknown, next: () => void) => runRequest(next),
+        CorrelationIdMiddleware,
+      )
       .forRoutes({ path: '*', method: RequestMethod.ALL });
   }
 }

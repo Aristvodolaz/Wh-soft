@@ -194,13 +194,23 @@ describePg('live workload (PostgreSQL, migrated schema)', () => {
   it('gives known numbers for a shift over midnight, a person without tasks and cancelled work', async () => {
     const wh = randomUUID();
     const [night, empty, cancelled] = [randomUUID(), randomUUID(), randomUUID()];
-    await ds.query(`INSERT INTO warehouses (id, tenant_id, name, code) VALUES ($1,$2,'N','N')`, [wh, tenantId]);
-    for (const [id, name] of [[night, 'A-night'], [empty, 'B-empty'], [cancelled, 'C-cancelled']]) {
+    await ds.query(`INSERT INTO warehouses (id, tenant_id, name, code) VALUES ($1,$2,'N','N')`, [
+      wh,
+      tenantId,
+    ]);
+    for (const [id, name] of [
+      [night, 'A-night'],
+      [empty, 'B-empty'],
+      [cancelled, 'C-cancelled'],
+    ]) {
       await ds.query(
         `INSERT INTO users (id, tenant_id, email, first_name, last_name, role) VALUES ($1,$2,$3,$4,'X','WORKER')`,
         [id, tenantId, `${id}@example.test`, name],
       );
-      await ds.query(`INSERT INTO employee_warehouses (tenant_id, user_id, warehouse_id) VALUES ($1,$2,$3)`, [tenantId, id, wh]);
+      await ds.query(
+        `INSERT INTO employee_warehouses (tenant_id, user_id, warehouse_id) VALUES ($1,$2,$3)`,
+        [tenantId, id, wh],
+      );
       // Began yesterday at 23:30 and still runs for two hours, whatever the time is now.
       await ds.query(
         `INSERT INTO employee_shifts (id, tenant_id, user_id, warehouse_id, starts_at, ends_at)
@@ -215,8 +225,18 @@ describePg('live workload (PostgreSQL, migrated schema)', () => {
         [tenantId, wh, status, quantity, user],
       );
     // PICK norm: 1.5 + 0.4 · 10 = 5.5 minutes. One task on each side of midnight, 11 minutes each.
-    await add(night, 'COMPLETED', `CURRENT_DATE - interval '25 minutes'`, `CURRENT_DATE - interval '14 minutes'`);
-    await add(night, 'COMPLETED', `CURRENT_DATE - interval '10 minutes'`, `CURRENT_DATE + interval '1 minute'`);
+    await add(
+      night,
+      'COMPLETED',
+      `CURRENT_DATE - interval '25 minutes'`,
+      `CURRENT_DATE - interval '14 minutes'`,
+    );
+    await add(
+      night,
+      'COMPLETED',
+      `CURRENT_DATE - interval '10 minutes'`,
+      `CURRENT_DATE + interval '1 minute'`,
+    );
     // Two earlier night shifts, each with tasks before and after midnight: two shifts, not four.
     for (const n of [2, 3]) {
       await ds.query(
@@ -225,7 +245,12 @@ describePg('live workload (PostgreSQL, migrated schema)', () => {
         [tenantId, night, wh, n],
       );
       for (const at of [`- interval '1 hour'`, `+ interval '1 hour'`]) {
-        await add(night, 'COMPLETED', `CURRENT_DATE - ${n} ${at}`, `CURRENT_DATE - ${n} ${at} + interval '11 minutes'`);
+        await add(
+          night,
+          'COMPLETED',
+          `CURRENT_DATE - ${n} ${at}`,
+          `CURRENT_DATE - ${n} ${at} + interval '11 minutes'`,
+        );
       }
     }
     // Work cancelled just now: busy until then, so neither idle nor a failure.
@@ -235,13 +260,29 @@ describePg('live workload (PostgreSQL, migrated schema)', () => {
     const service = new WorkforceService(ds);
     const live = await service.live(tenantId, wh);
     const by = new Map(live.employees.map((e) => [e.userId, e]));
-    expect(by.get(night)!.shift).toMatchObject({ completed: 2, failed: 0, factMinutes: 22, normMinutes: 11, speedPct: 50, qualityPct: 100 });
+    expect(by.get(night)!.shift).toMatchObject({
+      completed: 2,
+      failed: 0,
+      factMinutes: 22,
+      normMinutes: 11,
+      speedPct: 50,
+      qualityPct: 100,
+    });
     expect(by.get(empty)).toMatchObject({
-      current: null, queue: 0, loadPct: 0, alerts: ['UNDERLOAD', 'IDLE'],
+      current: null,
+      queue: 0,
+      loadPct: 0,
+      alerts: ['UNDERLOAD', 'IDLE'],
       shift: { completed: 0, failed: 0, speedPct: null, qualityPct: null },
     });
-    expect(by.get(cancelled)).toMatchObject({ idleMinutes: 0, alerts: ['UNDERLOAD'], shift: { completed: 0, failed: 0, qualityPct: null } });
-    expect(live.rating).toMatchObject([{ userId: night, completed: 6, speedPct: 50, qualityPct: 100 }]);
+    expect(by.get(cancelled)).toMatchObject({
+      idleMinutes: 0,
+      alerts: ['UNDERLOAD'],
+      shift: { completed: 0, failed: 0, qualityPct: null },
+    });
+    expect(live.rating).toMatchObject([
+      { userId: night, completed: 6, speedPct: 50, qualityPct: 100 },
+    ]);
 
     // Two hours left × 0.85 = 102 minutes; 300 units are 121.5 minutes at the norm.
     await add(empty, 'ASSIGNED', 'NULL', null, 300);
@@ -250,7 +291,9 @@ describePg('live workload (PostgreSQL, migrated schema)', () => {
     expect(loaded.alerts).toContain('OVERLOAD');
 
     const { coefficients, days } = await service.forecast(tenantId, wh);
-    expect(coefficients).toEqual([expect.objectContaining({ userId: night, shiftsUsed: 3, tasksUsed: 6 })]);
+    expect(coefficients).toEqual([
+      expect.objectContaining({ userId: night, shiftsUsed: 3, tasksUsed: 6 }),
+    ]);
     // (2 · 6 + 1 · 10) / 16: six tasks at half the speed against a prior of ten normal ones.
     expect(coefficients[0].coefficient).toBeCloseTo(1.375, 3);
     expect(days[0].fteAvailable).toBe(3); // tonight's people began yesterday and work today

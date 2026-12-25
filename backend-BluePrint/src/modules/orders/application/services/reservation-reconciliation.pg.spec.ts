@@ -9,9 +9,13 @@ import { Sql } from '../../../inventory/application/services/stock-move';
 
 interface PgClient {
   connect(): Promise<void>;
-  query(text: string, params?: unknown[]): Promise<{ rows: Array<Record<string, any>>; rowCount: number }>;
+  query(
+    text: string,
+    params?: unknown[],
+  ): Promise<{ rows: Array<Record<string, any>>; rowCount: number }>;
   end(): Promise<void>;
 }
+// eslint-disable-next-line @typescript-eslint/no-var-requires
 const { Client } = require('pg') as { Client: new (config: object) => PgClient };
 
 const describePg = process.env.RUN_STOCK_PG === '1' ? describe : describe.skip;
@@ -23,8 +27,12 @@ function config(): object {
   const database = process.env.ORDERS_PG_DATABASE ?? '';
   if (!database.endsWith('_test')) throw new Error('ORDERS_PG_DATABASE must end with _test.');
   return {
-    host: process.env.ORDERS_PG_HOST, port: Number(process.env.ORDERS_PG_PORT), database,
-    user: process.env.ORDERS_PG_USER, password: process.env.ORDERS_PG_PASSWORD, connectionTimeoutMillis: 2000,
+    host: process.env.ORDERS_PG_HOST,
+    port: Number(process.env.ORDERS_PG_PORT),
+    database,
+    user: process.env.ORDERS_PG_USER,
+    password: process.env.ORDERS_PG_PASSWORD,
+    connectionTimeoutMillis: 2000,
   };
 }
 
@@ -58,15 +66,32 @@ describePg('reservation reconciliation (migrated schema)', () => {
 
   async function tenant() {
     const t = { id: randomUUID(), wh: randomUUID(), product: randomUUID(), user: randomUUID() };
-    await db.query(`INSERT INTO tenants (id, name, slug) VALUES ($1, 'Recon test', $2)`, [t.id, `recon-${t.id}`]);
+    await db.query(`INSERT INTO tenants (id, name, slug) VALUES ($1, 'Recon test', $2)`, [
+      t.id,
+      `recon-${t.id}`,
+    ]);
     tenants.push(t.id);
-    await db.query(`INSERT INTO users (id, tenant_id, first_name, last_name, email) VALUES ($1,$2,'R','T',$3)`, [t.user, t.id, `recon-${t.user}@example.invalid`]);
-    await db.query(`INSERT INTO warehouses (id, tenant_id, name, code) VALUES ($1,$2,'WH','WH')`, [t.wh, t.id]);
-    await db.query(`INSERT INTO products (id, tenant_id, sku, name) VALUES ($1,$2,$3,'Product')`, [t.product, t.id, `SKU-${t.id.slice(0, 8)}`]);
+    await db.query(
+      `INSERT INTO users (id, tenant_id, first_name, last_name, email) VALUES ($1,$2,'R','T',$3)`,
+      [t.user, t.id, `recon-${t.user}@example.invalid`],
+    );
+    await db.query(`INSERT INTO warehouses (id, tenant_id, name, code) VALUES ($1,$2,'WH','WH')`, [
+      t.wh,
+      t.id,
+    ]);
+    await db.query(`INSERT INTO products (id, tenant_id, sku, name) VALUES ($1,$2,$3,'Product')`, [
+      t.product,
+      t.id,
+      `SKU-${t.id.slice(0, 8)}`,
+    ]);
     return t;
   }
 
-  async function lot(t: { id: string; wh: string; product: string }, quantity: number, reserved: number) {
+  async function lot(
+    t: { id: string; wh: string; product: string },
+    quantity: number,
+    reserved: number,
+  ) {
     const id = randomUUID();
     await db.query(
       `INSERT INTO inventory_items (id, tenant_id, warehouse_id, product_id, quantity, reserved_quantity, lot_number)
@@ -77,7 +102,12 @@ describePg('reservation reconciliation (migrated schema)', () => {
   }
 
   /** One order line. `shippedQty` > 0 adds a pick line that is shipped, and a shipment record when `shipment` is true. */
-  async function order(t: { id: string; wh: string; product: string }, status: string, requested: number, opts: { shippedQty?: number; shipment?: boolean; lotId: string }) {
+  async function order(
+    t: { id: string; wh: string; product: string },
+    status: string,
+    requested: number,
+    opts: { shippedQty?: number; shipment?: boolean; lotId: string },
+  ) {
     const orderId = randomUUID();
     const itemId = randomUUID();
     await db.query(
@@ -97,14 +127,21 @@ describePg('reservation reconciliation (migrated schema)', () => {
       );
     }
     if (opts.shipment) {
-      await db.query(`INSERT INTO order_shipments (id, tenant_id, order_id, deducted, partial) VALUES ($1,$2,$3,$4,false)`, [
-        randomUUID(), t.id, orderId, opts.shippedQty ?? 0,
-      ]);
+      await db.query(
+        `INSERT INTO order_shipments (id, tenant_id, order_id, deducted, partial) VALUES ($1,$2,$3,$4,false)`,
+        [randomUUID(), t.id, orderId, opts.shippedQty ?? 0],
+      );
     }
     return { orderId, itemId };
   }
 
-  async function reservation(t: { id: string }, orderId: string, itemId: string, lotId: string, quantity: number) {
+  async function reservation(
+    t: { id: string },
+    orderId: string,
+    itemId: string,
+    lotId: string,
+    quantity: number,
+  ) {
     const id = randomUUID();
     await db.query(
       `INSERT INTO order_reservations (id, tenant_id, order_id, order_item_id, inventory_item_id, quantity, released)
@@ -115,11 +152,16 @@ describePg('reservation reconciliation (migrated schema)', () => {
   }
 
   async function state(reservationId: string) {
-    const r = await db.query('SELECT quantity, released FROM order_reservations WHERE id = $1', [reservationId]);
+    const r = await db.query('SELECT quantity, released FROM order_reservations WHERE id = $1', [
+      reservationId,
+    ]);
     return r.rows[0] as { quantity: number; released: boolean };
   }
   async function lotState(lotId: string) {
-    const r = await db.query('SELECT quantity, reserved_quantity FROM inventory_items WHERE id = $1', [lotId]);
+    const r = await db.query(
+      'SELECT quantity, reserved_quantity FROM inventory_items WHERE id = $1',
+      [lotId],
+    );
     return { quantity: Number(r.rows[0].quantity), reserved: Number(r.rows[0].reserved_quantity) };
   }
 
@@ -213,7 +255,7 @@ describePg('reservation reconciliation (migrated schema)', () => {
     expect(await lotState(lotId)).toEqual({ quantity: 100, reserved: 40 });
   });
 
-  it('AT-RES-06: a plan for one tenant never lists another tenant\'s reservations', async () => {
+  it("AT-RES-06: a plan for one tenant never lists another tenant's reservations", async () => {
     const a = await tenant();
     const b = await tenant();
     const lotB = await lot(b, 60, 60);

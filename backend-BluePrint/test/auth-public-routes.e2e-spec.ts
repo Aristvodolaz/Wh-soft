@@ -85,7 +85,11 @@ describe('Auth and public routes on AppModule (e2e, no Redis)', () => {
     it('POST /api/v1/auth/login with a wrong password for an unknown tenant is 401', async () => {
       await http()
         .post('/api/v1/auth/login')
-        .send({ email: 'nobody@nowhere.test', password: 'WrongPass123!', tenantSlug: 'no-such-tenant' })
+        .send({
+          email: 'nobody@nowhere.test',
+          password: 'WrongPass123!',
+          tenantSlug: 'no-such-tenant',
+        })
         .expect(401);
     });
   });

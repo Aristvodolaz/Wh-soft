@@ -33,9 +33,20 @@ export async function recordInbound(sql: Sql, input: InboundStockInput): Promise
        COALESCE(lot_number, ''), COALESCE(serial_number, ''), COALESCE(expiry_date, DATE '0001-01-01')
      ) DO UPDATE SET quantity = inventory_items.quantity + EXCLUDED.quantity
      RETURNING id`,
-    [randomUUID(), input.tenantId, input.warehouseId, input.productId, input.cellId, input.quantity, ...identity],
+    [
+      randomUUID(),
+      input.tenantId,
+      input.warehouseId,
+      input.productId,
+      input.cellId,
+      input.quantity,
+      ...identity,
+    ],
   )) as Array<{ id: string }>;
-  await sql.query(`UPDATE cells SET is_occupied = true WHERE id = $1 AND tenant_id = $2`, [input.cellId, input.tenantId]);
+  await sql.query(`UPDATE cells SET is_occupied = true WHERE id = $1 AND tenant_id = $2`, [
+    input.cellId,
+    input.tenantId,
+  ]);
   const movementId = randomUUID();
   await sql.query(
     `INSERT INTO inventory_movements (
@@ -43,7 +54,19 @@ export async function recordInbound(sql: Sql, input: InboundStockInput): Promise
        type, status, quantity, reference, notes, performed_by, completed_at,
        lot_number, serial_number, expiry_date
      ) VALUES ($1,$2,$3,$4,$5,$6,'INBOUND','COMPLETED',$7,$8,$9,$10,now(),$11,$12,$13)`,
-    [movementId, input.tenantId, input.warehouseId, input.productId, item.id, input.cellId, input.quantity, input.reference, input.notes, input.performedBy, ...identity],
+    [
+      movementId,
+      input.tenantId,
+      input.warehouseId,
+      input.productId,
+      item.id,
+      input.cellId,
+      input.quantity,
+      input.reference,
+      input.notes,
+      input.performedBy,
+      ...identity,
+    ],
   );
   return movementId;
 }

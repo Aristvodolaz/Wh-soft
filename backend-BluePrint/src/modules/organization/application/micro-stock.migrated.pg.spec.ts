@@ -21,7 +21,9 @@ describePg('MICRO stock flow (PostgreSQL, migrated schema)', () => {
   let organization: OrganizationService;
   const tenants: string[] = [];
 
-  async function newMicroTenant(role = 'WAREHOUSE_ADMIN'): Promise<{ tenantId: string; userId: string }> {
+  async function newMicroTenant(
+    role = 'WAREHOUSE_ADMIN',
+  ): Promise<{ tenantId: string; userId: string }> {
     const tenantId = randomUUID();
     const userId = randomUUID();
     await ds.query(`INSERT INTO tenants (id, name, slug) VALUES ($1, 'Synthetic MICRO', $2)`, [
@@ -38,10 +40,17 @@ describePg('MICRO stock flow (PostgreSQL, migrated schema)', () => {
   }
 
   beforeAll(async () => {
-    const need = ['ORDERS_PG_HOST', 'ORDERS_PG_PORT', 'ORDERS_PG_DATABASE', 'ORDERS_PG_USER', 'ORDERS_PG_PASSWORD'];
+    const need = [
+      'ORDERS_PG_HOST',
+      'ORDERS_PG_PORT',
+      'ORDERS_PG_DATABASE',
+      'ORDERS_PG_USER',
+      'ORDERS_PG_PASSWORD',
+    ];
     const missing = need.filter((n) => !process.env[n]);
     if (missing.length) throw new Error(`Set ${missing.join(', ')}`);
-    if (!process.env.ORDERS_PG_DATABASE!.endsWith('_test')) throw new Error('Database name must end with _test');
+    if (!process.env.ORDERS_PG_DATABASE!.endsWith('_test'))
+      throw new Error('Database name must end with _test');
     ds = new DataSource({
       type: 'postgres',
       host: process.env.ORDERS_PG_HOST,
@@ -88,9 +97,16 @@ describePg('MICRO stock flow (PostgreSQL, migrated schema)', () => {
     );
     expect(counts).toEqual({ w: 1, c: 1 });
     const view = await organization.getCapabilities(tenantId);
-    expect(view).toMatchObject({ operationalProfile: 'MICRO', subscriptionStatus: 'TRIAL', readOnly: false });
+    expect(view).toMatchObject({
+      operationalProfile: 'MICRO',
+      subscriptionStatus: 'TRIAL',
+      readOnly: false,
+    });
     await organization.onboardMicro(tenantId);
-    const [again] = await ds.query(`SELECT count(*)::int AS w FROM warehouses WHERE tenant_id = $1`, [tenantId]);
+    const [again] = await ds.query(
+      `SELECT count(*)::int AS w FROM warehouses WHERE tenant_id = $1`,
+      [tenantId],
+    );
     expect(again.w).toBe(1);
   });
 
@@ -109,7 +125,12 @@ describePg('MICRO stock flow (PostgreSQL, migrated schema)', () => {
     expect(created.product).toMatchObject({ quantity: 10, status: 'IN_STOCK', unit: 'PIECE' });
     expect(created.product.sku).toMatch(/^P-/);
 
-    await micro.receive(a.tenantId, a.userId, { idempotencyKey: receiveKey, productId, quantity: 5, note: 'delivery' });
+    await micro.receive(a.tenantId, a.userId, {
+      idempotencyKey: receiveKey,
+      productId,
+      quantity: 5,
+      note: 'delivery',
+    });
     const issued = await micro.issue(a.tenantId, a.userId, {
       idempotencyKey: issueKey,
       productId,
@@ -127,8 +148,18 @@ describePg('MICRO stock flow (PostgreSQL, migrated schema)', () => {
     expect(history.items[0].performedByName).toBe('Synthetic Owner');
 
     // Repeats with the same keys: no further stock effect, same movement id, replayed flag.
-    const r1 = await micro.receive(a.tenantId, a.userId, { idempotencyKey: receiveKey, productId, quantity: 5, note: 'delivery' });
-    const r2 = await micro.issue(a.tenantId, a.userId, { idempotencyKey: issueKey, productId, quantity: 3, note: 'sold' });
+    const r1 = await micro.receive(a.tenantId, a.userId, {
+      idempotencyKey: receiveKey,
+      productId,
+      quantity: 5,
+      note: 'delivery',
+    });
+    const r2 = await micro.issue(a.tenantId, a.userId, {
+      idempotencyKey: issueKey,
+      productId,
+      quantity: 3,
+      note: 'sold',
+    });
     const r3 = await micro.createProduct(a.tenantId, a.userId, {
       idempotencyKey: createKey,
       name: 'Synthetic widget',
@@ -177,7 +208,11 @@ describePg('MICRO stock flow (PostgreSQL, migrated schema)', () => {
     });
     expect(product.status).toBe('LOW');
     await expect(
-      micro.issue(a.tenantId, a.userId, { idempotencyKey: randomUUID(), productId: product.id, quantity: 3 }),
+      micro.issue(a.tenantId, a.userId, {
+        idempotencyKey: randomUUID(),
+        productId: product.id,
+        quantity: 3,
+      }),
     ).rejects.toMatchObject({ status: 422 });
     expect((await micro.getProduct(a.tenantId, product.id)).quantity).toBe(2);
     expect((await micro.summary(a.tenantId)).lowStockCount).toBe(1);
@@ -191,7 +226,9 @@ describePg('MICRO stock flow (PostgreSQL, migrated schema)', () => {
     await expect(
       micro.createProduct(a.tenantId, a.userId, { ...base, idempotencyKey: randomUUID() }),
     ).rejects.toMatchObject({ status: 409 });
-    await expect(micro.createProduct(b.tenantId, b.userId, { ...base, idempotencyKey: randomUUID() })).resolves.toBeDefined();
+    await expect(
+      micro.createProduct(b.tenantId, b.userId, { ...base, idempotencyKey: randomUUID() }),
+    ).resolves.toBeDefined();
   });
 
   it('concurrent repeats of one receive command apply once', async () => {
@@ -203,7 +240,13 @@ describePg('MICRO stock flow (PostgreSQL, migrated schema)', () => {
     });
     const key = randomUUID();
     const results = await Promise.allSettled(
-      [1, 2, 3, 4].map(() => micro.receive(a.tenantId, a.userId, { idempotencyKey: key, productId: product.id, quantity: 7 })),
+      [1, 2, 3, 4].map(() =>
+        micro.receive(a.tenantId, a.userId, {
+          idempotencyKey: key,
+          productId: product.id,
+          quantity: 7,
+        }),
+      ),
     );
     expect((await micro.getProduct(a.tenantId, product.id)).quantity).toBe(7);
     expect(results.filter((r) => r.status === 'fulfilled' && !r.value.replayed)).toHaveLength(1);
@@ -216,9 +259,15 @@ describePg('MICRO stock flow (PostgreSQL, migrated schema)', () => {
       name: 'Frozen',
       openingBalance: 1,
     });
-    await ds.query(`UPDATE tenants SET subscription_status = 'READ_ONLY' WHERE id = $1`, [a.tenantId]);
+    await ds.query(`UPDATE tenants SET subscription_status = 'READ_ONLY' WHERE id = $1`, [
+      a.tenantId,
+    ]);
     await expect(
-      micro.receive(a.tenantId, a.userId, { idempotencyKey: randomUUID(), productId: product.id, quantity: 1 }),
+      micro.receive(a.tenantId, a.userId, {
+        idempotencyKey: randomUUID(),
+        productId: product.id,
+        quantity: 1,
+      }),
     ).rejects.toMatchObject({ status: 403 });
     expect((await micro.getProduct(a.tenantId, product.id)).quantity).toBe(1);
   });

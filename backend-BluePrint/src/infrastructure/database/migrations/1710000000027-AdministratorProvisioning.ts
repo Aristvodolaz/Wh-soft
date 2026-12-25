@@ -18,9 +18,16 @@ export class AdministratorProvisioning1710000000027 implements MigrationInterfac
         ADD COLUMN IF NOT EXISTS "provisioning_key" VARCHAR(64) NULL,
         ADD COLUMN IF NOT EXISTS "activated_at" TIMESTAMPTZ NULL
     `);
-    await this.addUnique(queryRunner, 'uq_tenants_provisioning_key', 'tenants', '"provisioning_key"');
+    await this.addUnique(
+      queryRunner,
+      'uq_tenants_provisioning_key',
+      'tenants',
+      '"provisioning_key"',
+    );
 
-    await queryRunner.query(`ALTER TABLE "tenants" DROP CONSTRAINT IF EXISTS "chk_tenants_industry_profile"`);
+    await queryRunner.query(
+      `ALTER TABLE "tenants" DROP CONSTRAINT IF EXISTS "chk_tenants_industry_profile"`,
+    );
     await queryRunner.query(`
       ALTER TABLE "tenants" ADD CONSTRAINT "chk_tenants_industry_profile" CHECK ("industry_profile" IN (
         'GENERAL','RETAIL','AUTOMOTIVE_SERVICES','REPAIR_SERVICES','ECOMMERCE',
@@ -55,7 +62,12 @@ export class AdministratorProvisioning1710000000027 implements MigrationInterfac
         CONSTRAINT "chk_org_invitations_expiry" CHECK ("expires_at" > "created_at")
       )
     `);
-    await this.addUnique(queryRunner, 'uq_org_invitations_token_hash', 'organization_invitations', '"token_hash"');
+    await this.addUnique(
+      queryRunner,
+      'uq_org_invitations_token_hash',
+      'organization_invitations',
+      '"token_hash"',
+    );
     await queryRunner.query(`
       CREATE UNIQUE INDEX IF NOT EXISTS "uq_org_invitations_open_per_email"
         ON "organization_invitations" ("tenant_id", lower("email"))
@@ -83,8 +95,16 @@ export class AdministratorProvisioning1710000000027 implements MigrationInterfac
     // Intentionally empty: forward-only. Dropping these tables would lose provisioning and audit history.
   }
 
-  private async addUnique(queryRunner: QueryRunner, name: string, table: string, column: string): Promise<void> {
-    const [existing] = await queryRunner.query(`SELECT 1 AS found FROM pg_constraint WHERE conname = $1`, [name]);
+  private async addUnique(
+    queryRunner: QueryRunner,
+    name: string,
+    table: string,
+    column: string,
+  ): Promise<void> {
+    const [existing] = await queryRunner.query(
+      `SELECT 1 AS found FROM pg_constraint WHERE conname = $1`,
+      [name],
+    );
     if (!existing) {
       await queryRunner.query(`ALTER TABLE "${table}" ADD CONSTRAINT "${name}" UNIQUE (${column})`);
     }

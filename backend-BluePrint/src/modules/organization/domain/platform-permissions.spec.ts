@@ -1,4 +1,8 @@
-import { hasPlatformPermission, PlatformPermission, passwordFitsBcrypt } from './platform-permissions';
+import {
+  hasPlatformPermission,
+  PlatformPermission,
+  passwordFitsBcrypt,
+} from './platform-permissions';
 import { validatePassword, ProvisioningValidationError } from './provisioning';
 
 describe('platform permissions', () => {
@@ -9,9 +13,15 @@ describe('platform permissions', () => {
   });
 
   it('gives a platform administrator the listed operations and not platform-administrator management', () => {
-    expect(hasPlatformPermission('PLATFORM_ADMIN', PlatformPermission.ORGANIZATIONS_SUSPEND)).toBe(true);
-    expect(hasPlatformPermission('PLATFORM_ADMIN', PlatformPermission.PLATFORM_AUDIT_VIEW)).toBe(true);
-    expect(hasPlatformPermission('PLATFORM_ADMIN', PlatformPermission.PLATFORM_ADMINS_MANAGE)).toBe(false);
+    expect(hasPlatformPermission('PLATFORM_ADMIN', PlatformPermission.ORGANIZATIONS_SUSPEND)).toBe(
+      true,
+    );
+    expect(hasPlatformPermission('PLATFORM_ADMIN', PlatformPermission.PLATFORM_AUDIT_VIEW)).toBe(
+      true,
+    );
+    expect(hasPlatformPermission('PLATFORM_ADMIN', PlatformPermission.PLATFORM_ADMINS_MANAGE)).toBe(
+      false,
+    );
   });
 
   it('gives an unknown or tenant role nothing', () => {

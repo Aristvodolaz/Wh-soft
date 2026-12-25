@@ -59,13 +59,24 @@ describe('HTTP /employees role policy (controller → service → policy)', () =
     warehouseId: WH,
   });
 
-  it.each(['SUPER_ADMIN', 'WAREHOUSE_ADMIN', 'MANAGER'])('MANAGER POST /employees role=%s → 403', async (role) => {
-    await request(app.getHttpServer()).post('/employees').set('x-test-user', MGR).send(employee(role)).expect(403);
-    expect(db.audits).toHaveLength(0);
-  });
+  it.each(['SUPER_ADMIN', 'WAREHOUSE_ADMIN', 'MANAGER'])(
+    'MANAGER POST /employees role=%s → 403',
+    async (role) => {
+      await request(app.getHttpServer())
+        .post('/employees')
+        .set('x-test-user', MGR)
+        .send(employee(role))
+        .expect(403);
+      expect(db.audits).toHaveLength(0);
+    },
+  );
 
   it('MANAGER POST /employees role=WORKER → 201', async () => {
-    await request(app.getHttpServer()).post('/employees').set('x-test-user', MGR).send(employee('WORKER')).expect(201);
+    await request(app.getHttpServer())
+      .post('/employees')
+      .set('x-test-user', MGR)
+      .send(employee('WORKER'))
+      .expect(201);
   });
 
   it('MANAGER PATCH own role to SUPER_ADMIN → 403', async () => {
@@ -78,7 +89,10 @@ describe('HTTP /employees role policy (controller → service → policy)', () =
   });
 
   it('MANAGER deactivates SUPER_ADMIN → 403; resets admin PIN → 403', async () => {
-    await request(app.getHttpServer()).post(`/employees/${ADMIN}/deactivate`).set('x-test-user', MGR).expect(403);
+    await request(app.getHttpServer())
+      .post(`/employees/${ADMIN}/deactivate`)
+      .set('x-test-user', MGR)
+      .expect(403);
     await request(app.getHttpServer())
       .post(`/employees/${ADMIN}/pin`)
       .set('x-test-user', MGR)
@@ -102,6 +116,10 @@ describe('HTTP /employees role policy (controller → service → policy)', () =
       .send({ role: 'MANAGER' })
       .expect(200);
     expect(db.revoked).toEqual([WORKER]);
-    expect(db.audits[0]).toMatchObject({ action: 'ROLE', actorId: ADMIN, detail: { from: 'WORKER', to: 'MANAGER' } });
+    expect(db.audits[0]).toMatchObject({
+      action: 'ROLE',
+      actorId: ADMIN,
+      detail: { from: 'WORKER', to: 'MANAGER' },
+    });
   });
 });

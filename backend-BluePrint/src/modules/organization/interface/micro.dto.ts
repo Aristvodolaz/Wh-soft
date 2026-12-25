@@ -1,7 +1,6 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
-  ApiProperty,
-  ApiPropertyOptional } from '@nestjs/swagger';
-import { IsEnum,
+  IsEnum,
   IsInt,
   IsNotEmpty,
   IsOptional,
@@ -24,27 +23,45 @@ export class CreateMicroProductDto {
   @ApiProperty() @IsString() @IsNotEmpty() @MaxLength(255) name: string;
 
   @ApiPropertyOptional({ description: 'Generated when omitted.' })
-  @IsOptional() @IsString() @IsNotEmpty() @MaxLength(100) sku?: string;
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(100)
+  sku?: string;
 
   @ApiPropertyOptional() @IsOptional() @IsString() @IsNotEmpty() @MaxLength(100) barcode?: string;
 
   @ApiPropertyOptional({ enum: ProductUnit }) @IsOptional() @IsEnum(ProductUnit) unit?: ProductUnit;
 
   @ApiProperty({ description: 'Whole units, 0 or more.' })
-  @IsInt() @Min(0) @Max(MAX_COMMAND_QUANTITY) openingBalance: number;
+  @IsInt()
+  @Min(0)
+  @Max(MAX_COMMAND_QUANTITY)
+  openingBalance: number;
 
   @ApiPropertyOptional({ description: 'Low-stock threshold in whole units. 0 or omitted: none.' })
-  @IsOptional() @IsInt() @Min(0) @Max(MAX_COMMAND_QUANTITY) lowStockThreshold?: number;
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(MAX_COMMAND_QUANTITY)
+  lowStockThreshold?: number;
 
   @ApiPropertyOptional({ format: 'uuid', description: 'Zone for the opening balance.' })
-  @IsOptional() @IsUUID() zoneId?: string;
+  @IsOptional()
+  @IsUUID()
+  zoneId?: string;
 }
 
 export class CreateMicroZoneDto {
   @ApiProperty() @IsString() @IsNotEmpty() @MaxLength(100) name: string;
 
-  @ApiProperty({ description: 'Latin letters, digits and hyphens, up to 20 characters. Printed on the label.' })
-  @IsString() @IsNotEmpty() @MaxLength(20) code: string;
+  @ApiProperty({
+    description: 'Latin letters, digits and hyphens, up to 20 characters. Printed on the label.',
+  })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(20)
+  code: string;
 }
 
 export class AddMicroRacksDto {
@@ -61,11 +78,22 @@ export class MicroStockDto {
   idempotencyKey: string;
 
   @ApiProperty({ description: 'Whole units, 1 or more.' })
-  @IsInt() @Min(1) @Max(MAX_COMMAND_QUANTITY) quantity: number;
+  @IsInt()
+  @Min(1)
+  @Max(MAX_COMMAND_QUANTITY)
+  quantity: number;
 
   @ApiPropertyOptional({ description: 'Receive: note. Issue: reason.' })
-  @IsOptional() @IsString() @MaxLength(255) note?: string;
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  note?: string;
 
-  @ApiPropertyOptional({ format: 'uuid', description: 'Zone to receive into or issue from. Omitted: shared location.' })
-  @IsOptional() @IsUUID() zoneId?: string;
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'Zone to receive into or issue from. Omitted: shared location.',
+  })
+  @IsOptional()
+  @IsUUID()
+  zoneId?: string;
 }

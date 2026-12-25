@@ -301,7 +301,8 @@ describe('AuthService', () => {
       userRepository.findByEmail.mockResolvedValue(worker);
       userRepository.recordLoginFailure.mockImplementation(async (_id, max, lockMs) => {
         worker.failedLoginAttempts += 1;
-        if (worker.failedLoginAttempts >= max) worker.loginLockedUntil = new Date(Date.now() + lockMs);
+        if (worker.failedLoginAttempts >= max)
+          worker.loginLockedUntil = new Date(Date.now() + lockMs);
       });
 
       for (let attempt = 0; attempt < 5; attempt += 1) {

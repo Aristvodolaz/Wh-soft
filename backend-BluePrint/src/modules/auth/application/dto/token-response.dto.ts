@@ -7,7 +7,8 @@ export class TokenResponseDto {
 
   @ApiProperty({
     required: false,
-    description: 'Long-lived refresh token for rotation. Omitted for web (X-Client: web): it is set as an HttpOnly cookie.',
+    description:
+      'Long-lived refresh token for rotation. Omitted for web (X-Client: web): it is set as an HttpOnly cookie.',
   })
   refreshToken: string;
 

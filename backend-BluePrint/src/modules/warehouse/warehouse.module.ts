@@ -16,7 +16,13 @@ import { WarehouseController } from './interface/controllers/warehouse.controlle
 @Module({
   imports: [TypeOrmModule.forFeature([Warehouse, Zone, Cell])],
   controllers: [WarehouseController],
-  providers: [WarehouseService, CellMapService, WarehouseRepository, ZoneRepository, CellRepository],
+  providers: [
+    WarehouseService,
+    CellMapService,
+    WarehouseRepository,
+    ZoneRepository,
+    CellRepository,
+  ],
   exports: [WarehouseService, WarehouseRepository, ZoneRepository, CellRepository],
 })
 export class WarehouseModule {}

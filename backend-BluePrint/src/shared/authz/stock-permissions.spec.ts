@@ -34,7 +34,9 @@ describe('stock permission map', () => {
   });
 
   it('denies ANALYST and unknown or missing roles everywhere', () => {
-    for (const permission of Object.keys(STOCK_PERMISSIONS) as Array<keyof typeof STOCK_PERMISSIONS>) {
+    for (const permission of Object.keys(STOCK_PERMISSIONS) as Array<
+      keyof typeof STOCK_PERMISSIONS
+    >) {
       expect(hasStockPermission(Role.ANALYST, permission)).toBe(false);
       expect(hasStockPermission('GUEST', permission)).toBe(false);
       expect(hasStockPermission(undefined, permission)).toBe(false);

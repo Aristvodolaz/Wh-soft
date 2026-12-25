@@ -82,7 +82,15 @@ describe('Auth HTTP semantics (approved matrix)', () => {
 
   const accessToken = (overrides: Record<string, unknown> = {}) =>
     jwt.sign(
-      { sub: 'user-1', email: 'worker@acme.com', tenantId: 'tenant-1', role: 'WAREHOUSE_ADMIN', sid: 'sid-1', typ: 'access', ...overrides },
+      {
+        sub: 'user-1',
+        email: 'worker@acme.com',
+        tenantId: 'tenant-1',
+        role: 'WAREHOUSE_ADMIN',
+        sid: 'sid-1',
+        typ: 'access',
+        ...overrides,
+      },
       { secret: ACCESS_SECRET },
     );
 
@@ -121,7 +129,12 @@ describe('Auth HTTP semantics (approved matrix)', () => {
     sessions.findOpenAccess.mockResolvedValue(ACTIVE_USER);
   });
 
-  const tokens = { accessToken: 'a.b.c', refreshToken: 'd.e.f', role: Role.WORKER, expiresIn: 3600 };
+  const tokens = {
+    accessToken: 'a.b.c',
+    refreshToken: 'd.e.f',
+    role: Role.WORKER,
+    expiresIn: 3600,
+  };
 
   describe('POST /auth/login', () => {
     const http = () => request(app.getHttpServer());
@@ -131,7 +144,10 @@ describe('Auth HTTP semantics (approved matrix)', () => {
     });
 
     it('returns 400 when the password is missing', async () => {
-      await http().post('/auth/login').send({ email: 'a@acme.com', tenantSlug: 'acme' }).expect(400);
+      await http()
+        .post('/auth/login')
+        .send({ email: 'a@acme.com', tenantSlug: 'acme' })
+        .expect(400);
     });
 
     it('returns 400 for a malformed structure (object where a string is expected)', async () => {
@@ -143,7 +159,9 @@ describe('Auth HTTP semantics (approved matrix)', () => {
     });
 
     it('returns 401 for invalid credentials', async () => {
-      authService.validateUser.mockRejectedValueOnce(AppException.unauthorized('Invalid credentials'));
+      authService.validateUser.mockRejectedValueOnce(
+        AppException.unauthorized('Invalid credentials'),
+      );
       await http()
         .post('/auth/login')
         .send({ email: 'a@acme.com', password: 'WrongPass123!', tenantSlug: 'acme' })
@@ -169,7 +187,9 @@ describe('Auth HTTP semantics (approved matrix)', () => {
     });
 
     it('returns 401 for a wrong PIN', async () => {
-      authService.validatePin.mockRejectedValueOnce(AppException.unauthorized('Invalid credentials'));
+      authService.validatePin.mockRejectedValueOnce(
+        AppException.unauthorized('Invalid credentials'),
+      );
       await http()
         .post('/auth/mobile-pin')
         .send({ email: 'worker@acme.com', pin: '9999', tenantSlug: 'acme' })
@@ -194,7 +214,10 @@ describe('Auth HTTP semantics (approved matrix)', () => {
     });
 
     it('returns 401 when an access token is presented as a refresh token', async () => {
-      await http().post('/auth/refresh').set('Authorization', `Bearer ${accessToken()}`).expect(401);
+      await http()
+        .post('/auth/refresh')
+        .set('Authorization', `Bearer ${accessToken()}`)
+        .expect(401);
     });
 
     it('returns 200 for a valid refresh token', async () => {
@@ -295,7 +318,10 @@ describe('Auth HTTP semantics (approved matrix)', () => {
     it('Android refresh by Bearer is unchanged: rotated pair in JSON, no cookie, no CSRF check', async () => {
       const token = refreshJwt();
       authService.refresh.mockResolvedValueOnce(tokens);
-      const res = await http().post('/auth/refresh').set('Authorization', `Bearer ${token}`).expect(200);
+      const res = await http()
+        .post('/auth/refresh')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200);
       expect(authService.refresh).toHaveBeenCalledWith(token);
       expect(res.body.refreshToken).toBe('d.e.f');
       expect(setCookie(res)).toBe('');
@@ -341,7 +367,9 @@ describe('Auth HTTP semantics (approved matrix)', () => {
     });
 
     it('a lost rotation race is a 401 and does not clear the cookie', async () => {
-      authService.refresh.mockRejectedValueOnce(AppException.unauthorized('Refresh already rotated'));
+      authService.refresh.mockRejectedValueOnce(
+        AppException.unauthorized('Refresh already rotated'),
+      );
       const res = await http()
         .post('/auth/refresh')
         .set('Cookie', `wms_refresh=${refreshJwt()}`)

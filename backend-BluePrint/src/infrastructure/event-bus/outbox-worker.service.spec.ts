@@ -62,7 +62,9 @@ describe('OutboxWorker', () => {
     expect(workerConfig({ NODE_ENV: 'test' }).enabled).toBe(false);
     expect(workerConfig({ NODE_ENV: 'test', OUTBOX_WORKER_ENABLED: '1' }).enabled).toBe(true);
     expect(workerConfig({ NODE_ENV: 'production' }).enabled).toBe(true);
-    expect(workerConfig({ NODE_ENV: 'production', OUTBOX_WORKER_ENABLED: '0' }).enabled).toBe(false);
+    expect(workerConfig({ NODE_ENV: 'production', OUTBOX_WORKER_ENABLED: '0' }).enabled).toBe(
+      false,
+    );
     expect(workerConfig({ OUTBOX_WORKER_BATCH: '999999' }).batch).toBe(1000);
   });
 

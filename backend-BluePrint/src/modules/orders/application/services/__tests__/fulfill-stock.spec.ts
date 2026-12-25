@@ -20,68 +20,152 @@ const USER = 'user-1';
 
 function fakeDb(seed: { requested: number; reserved: number; stockQty: number; status?: string }) {
   const db = {
-    order: { id: ORDER, tenant_id: TENANT, warehouse_id: WH, type: 'OUTBOUND', status: seed.status ?? 'IN_PICKING' },
+    order: {
+      id: ORDER,
+      tenant_id: TENANT,
+      warehouse_id: WH,
+      type: 'OUTBOUND',
+      status: seed.status ?? 'IN_PICKING',
+    },
     products: [{ id: PRODUCT, tenant_id: TENANT, sku: 'SKU-100', barcode: 'EAN-100' }],
     order_items: [
-      { id: LINE, tenant_id: TENANT, order_id: ORDER, product_id: PRODUCT, requested_quantity: seed.requested, allocated_quantity: seed.requested, picked_quantity: 0, status: 'ALLOCATED' },
+      {
+        id: LINE,
+        tenant_id: TENANT,
+        order_id: ORDER,
+        product_id: PRODUCT,
+        requested_quantity: seed.requested,
+        allocated_quantity: seed.requested,
+        picked_quantity: 0,
+        status: 'ALLOCATED',
+      },
     ] as Row[],
     order_picks: [] as Row[],
     order_shipments: [] as Row[],
     inventory_items: [
-      { id: STOCK, tenant_id: TENANT, warehouse_id: WH, product_id: PRODUCT, cell_id: CELL, lot_number: 'LOT-A', quantity: seed.stockQty, reserved_quantity: seed.reserved },
+      {
+        id: STOCK,
+        tenant_id: TENANT,
+        warehouse_id: WH,
+        product_id: PRODUCT,
+        cell_id: CELL,
+        lot_number: 'LOT-A',
+        quantity: seed.stockQty,
+        reserved_quantity: seed.reserved,
+      },
     ] as Row[],
     order_reservations: [
-      { id: RES, tenant_id: TENANT, order_id: ORDER, order_item_id: LINE, inventory_item_id: STOCK, quantity: seed.reserved, released: false },
+      {
+        id: RES,
+        tenant_id: TENANT,
+        order_id: ORDER,
+        order_item_id: LINE,
+        inventory_item_id: STOCK,
+        quantity: seed.reserved,
+        released: false,
+      },
     ] as Row[],
     inventory_movements: [] as Row[],
   };
 
   const stock = () => db.inventory_items[0];
-  
+
   function run(text: string, p: unknown[]): Row[] {
     const q = text.replace(/\s+/g, ' ');
     const o = db.order;
-    if (/SELECT status, warehouse_id FROM orders/.test(q)) return [{ status: o.status, warehouse_id: o.warehouse_id }];
-    if (/SELECT status, type, warehouse_id FROM orders/.test(q)) return [{ status: o.status, type: o.type, warehouse_id: o.warehouse_id }];
+    if (/SELECT status, warehouse_id FROM orders/.test(q))
+      return [{ status: o.status, warehouse_id: o.warehouse_id }];
+    if (/SELECT status, type, warehouse_id FROM orders/.test(q))
+      return [{ status: o.status, type: o.type, warehouse_id: o.warehouse_id }];
     if (/SELECT id, status FROM orders/.test(q)) return [{ id: o.id, status: o.status }];
     if (/SELECT order_id AS "orderId" FROM order_shipments/.test(q)) {
       return db.order_shipments.filter((s) => s.id === p[0]).map((s) => ({ orderId: s.order_id }));
     }
     if (/SELECT order_id AS "orderId", order_item_id/.test(q)) {
-      return db.order_picks.filter((s) => s.id === p[0]).map((s) => ({
-        orderId: s.order_id, orderItemId: s.order_item_id, inventoryItemId: s.inventory_item_id,
-        cellId: s.cell_id, lotNumber: s.lot_number, quantity: s.quantity,
-      }));
+      return db.order_picks
+        .filter((s) => s.id === p[0])
+        .map((s) => ({
+          orderId: s.order_id,
+          orderItemId: s.order_item_id,
+          inventoryItemId: s.inventory_item_id,
+          cellId: s.cell_id,
+          lotNumber: s.lot_number,
+          quantity: s.quantity,
+        }));
     }
     if (/SELECT picked_quantity AS picked FROM order_items/.test(q)) {
-      return db.order_items.filter((i) => i.id === p[0]).map((i) => ({ picked: i.picked_quantity }));
+      return db.order_items
+        .filter((i) => i.id === p[0])
+        .map((i) => ({ picked: i.picked_quantity }));
     }
     if (/FROM order_items oi JOIN products/.test(q)) {
       return db.order_items
         .filter((i) => i.order_id === p[0] && (p[2] == null || i.id === p[2]))
         .map((i) => {
           const pr = db.products.find((x) => x.id === i.product_id)!;
-          return { id: i.id, product_id: i.product_id, requested_quantity: i.requested_quantity, picked_quantity: i.picked_quantity, allocated_quantity: i.allocated_quantity, sku: pr.sku, barcode: pr.barcode };
+          return {
+            id: i.id,
+            product_id: i.product_id,
+            requested_quantity: i.requested_quantity,
+            picked_quantity: i.picked_quantity,
+            allocated_quantity: i.allocated_quantity,
+            sku: pr.sku,
+            barcode: pr.barcode,
+          };
         });
     }
     if (/SELECT id, cell_id, lot_number, quantity FROM inventory_items/.test(q)) {
       return db.inventory_items
-        .filter((s) => s.warehouse_id === p[1] && s.product_id === p[2] && s.quantity > 0
-          && (p[3] == null || s.id === p[3]) && (p[4] == null || s.cell_id === p[4]) && (p[5] == null || s.lot_number === p[5]))
-        .map((s) => ({ id: s.id, cell_id: s.cell_id, lot_number: s.lot_number, quantity: s.quantity }));
+        .filter(
+          (s) =>
+            s.warehouse_id === p[1] &&
+            s.product_id === p[2] &&
+            s.quantity > 0 &&
+            (p[3] == null || s.id === p[3]) &&
+            (p[4] == null || s.cell_id === p[4]) &&
+            (p[5] == null || s.lot_number === p[5]),
+        )
+        .map((s) => ({
+          id: s.id,
+          cell_id: s.cell_id,
+          lot_number: s.lot_number,
+          quantity: s.quantity,
+        }));
     }
     if (/^SELECT i\.quantity - i\.reserved_quantity .* AS free/.test(q)) {
       const s = db.inventory_items.find((x) => x.id === p[0])!;
-      const held = db.order_reservations.filter((r) => r.order_id === p[1] && r.inventory_item_id === s.id && !r.released);
-      const waiting = db.order_picks.filter((k) => k.order_id === p[1] && k.inventory_item_id === s.id);
-      return [{
-        free: s.quantity - s.reserved_quantity + held.reduce((sum, r) => sum + r.quantity, 0)
-          - waiting.reduce((sum, k) => sum + k.quantity - k.shipped_quantity, 0),
-      }];
+      const held = db.order_reservations.filter(
+        (r) => r.order_id === p[1] && r.inventory_item_id === s.id && !r.released,
+      );
+      const waiting = db.order_picks.filter(
+        (k) => k.order_id === p[1] && k.inventory_item_id === s.id,
+      );
+      return [
+        {
+          free:
+            s.quantity -
+            s.reserved_quantity +
+            held.reduce((sum, r) => sum + r.quantity, 0) -
+            waiting.reduce((sum, k) => sum + k.quantity - k.shipped_quantity, 0),
+        },
+      ];
     }
     if (/^INSERT INTO order_picks/.test(q)) {
-      if (db.order_picks.some((r) => r.id === p[0])) throw new Error('duplicate key value violates unique constraint "pk_order_picks"');
-      db.order_picks.push({ id: p[0], tenant_id: p[1], order_id: p[2], order_item_id: p[3], inventory_item_id: p[4], cell_id: p[5], lot_number: p[6], quantity: p[7], barcode: p[8], shipped_quantity: 0, seq: db.order_picks.length });
+      if (db.order_picks.some((r) => r.id === p[0]))
+        throw new Error('duplicate key value violates unique constraint "pk_order_picks"');
+      db.order_picks.push({
+        id: p[0],
+        tenant_id: p[1],
+        order_id: p[2],
+        order_item_id: p[3],
+        inventory_item_id: p[4],
+        cell_id: p[5],
+        lot_number: p[6],
+        quantity: p[7],
+        barcode: p[8],
+        shipped_quantity: 0,
+        seq: db.order_picks.length,
+      });
       return [];
     }
     if (/UPDATE order_items SET picked_quantity = picked_quantity \+ \$1/.test(q)) {
@@ -92,27 +176,46 @@ function fakeDb(seed: { requested: number; reserved: number; stockQty: number; s
       return [{ picked: i.picked_quantity }];
     }
     if (/COUNT\(\*\) AS open FROM order_items/.test(q)) {
-      return [{ open: db.order_items.filter((i) => i.picked_quantity < i.requested_quantity).length }];
+      return [
+        { open: db.order_items.filter((i) => i.picked_quantity < i.requested_quantity).length },
+      ];
     }
     if (/UPDATE orders SET status = 'PICKED'/.test(q)) {
       if (o.status === 'IN_PICKING') o.status = 'PICKED';
       return [];
     }
     if (/COALESCE\(SUM\(requested_quantity\)/.test(q)) {
-      return [{
-        requested: db.order_items.reduce((s, i) => s + i.requested_quantity, 0),
-        picked: db.order_items.reduce((s, i) => s + i.picked_quantity, 0),
-      }];
+      return [
+        {
+          requested: db.order_items.reduce((s, i) => s + i.requested_quantity, 0),
+          picked: db.order_items.reduce((s, i) => s + i.picked_quantity, 0),
+        },
+      ];
     }
     if (/AS picked_units/.test(q)) {
       const mine = db.order_picks.filter((pk) => pk.order_id === p[0]);
-      return [{ picked_units: mine.reduce((s, pk) => s + pk.quantity, 0), shipped_units: mine.reduce((s, pk) => s + pk.shipped_quantity, 0) }];
+      return [
+        {
+          picked_units: mine.reduce((s, pk) => s + pk.quantity, 0),
+          shipped_units: mine.reduce((s, pk) => s + pk.shipped_quantity, 0),
+        },
+      ];
     }
     if (/SELECT id, inventory_item_id, quantity, shipped_quantity FROM order_picks/.test(q)) {
-      return db.order_picks.filter((pk) => pk.order_id === p[0] && pk.shipped_quantity < pk.quantity).sort((a, b) => (a.seq - b.seq)).map((pk) => ({ id: pk.id, inventory_item_id: pk.inventory_item_id, quantity: pk.quantity, shipped_quantity: pk.shipped_quantity }));
+      return db.order_picks
+        .filter((pk) => pk.order_id === p[0] && pk.shipped_quantity < pk.quantity)
+        .sort((a, b) => a.seq - b.seq)
+        .map((pk) => ({
+          id: pk.id,
+          inventory_item_id: pk.inventory_item_id,
+          quantity: pk.quantity,
+          shipped_quantity: pk.shipped_quantity,
+        }));
     }
     if (/SELECT id, quantity, reserved_quantity FROM inventory_items/.test(q)) {
-      return db.inventory_items.filter((s) => s.id === p[0]).map((s) => ({ id: s.id, quantity: s.quantity, reserved_quantity: s.reserved_quantity }));
+      return db.inventory_items
+        .filter((s) => s.id === p[0])
+        .map((s) => ({ id: s.id, quantity: s.quantity, reserved_quantity: s.reserved_quantity }));
     }
     if (/SELECT id, quantity FROM order_reservations/.test(q)) {
       return db.order_reservations
@@ -121,10 +224,17 @@ function fakeDb(seed: { requested: number; reserved: number; stockQty: number; s
     }
     if (/UPDATE order_reservations SET quantity = quantity - \$1/.test(q)) {
       const r = db.order_reservations.find((x) => x.id === p[1]);
-      if (r) { r.quantity -= Number(p[0]); r.released = r.quantity === 0; }
+      if (r) {
+        r.quantity -= Number(p[0]);
+        r.released = r.quantity === 0;
+      }
       return [];
     }
-    if (/UPDATE inventory_items SET quantity = quantity - \$1, reserved_quantity = reserved_quantity - \$2/.test(q)) {
+    if (
+      /UPDATE inventory_items SET quantity = quantity - \$1, reserved_quantity = reserved_quantity - \$2/.test(
+        q,
+      )
+    ) {
       const s = db.inventory_items.find((x) => x.id === p[2]);
       if (!s || s.quantity < Number(p[0]) || s.reserved_quantity < Number(p[1])) return [];
       s.quantity -= Number(p[0]);
@@ -136,13 +246,21 @@ function fakeDb(seed: { requested: number; reserved: number; stockQty: number; s
       return [];
     }
     if (/UPDATE order_picks SET shipped_quantity = shipped_quantity \+ \$1/.test(q)) {
-      const pk = db.order_picks.find((x) => x.id === p[1] && x.shipped_quantity + Number(p[0]) <= x.quantity);
+      const pk = db.order_picks.find(
+        (x) => x.id === p[1] && x.shipped_quantity + Number(p[0]) <= x.quantity,
+      );
       if (!pk) return [];
       pk.shipped_quantity += Number(p[0]);
       return [{ id: pk.id }];
     }
     if (/^INSERT INTO order_shipments/.test(q)) {
-      db.order_shipments.push({ id: p[0], tenant_id: p[1], order_id: p[2], deducted: p[3], partial: p[4] });
+      db.order_shipments.push({
+        id: p[0],
+        tenant_id: p[1],
+        order_id: p[2],
+        deducted: p[3],
+        partial: p[4],
+      });
       return [];
     }
     if (/UPDATE orders SET status = 'SHIPPED'/.test(q)) {
@@ -185,7 +303,17 @@ const SHIP_1 = 'ship-cmd-1';
 const SHIP_2 = 'ship-cmd-2';
 
 const pick = (sql: Sql, commandId: string, quantity: number) =>
-  applyPick(sql, { commandId, tenantId: TENANT, orderId: ORDER, barcode: 'SKU-100', quantity, orderItemId: LINE, inventoryItemId: STOCK, cellId: CELL, lotNumber: 'LOT-A' });
+  applyPick(sql, {
+    commandId,
+    tenantId: TENANT,
+    orderId: ORDER,
+    barcode: 'SKU-100',
+    quantity,
+    orderItemId: LINE,
+    inventoryItemId: STOCK,
+    cellId: CELL,
+    lotNumber: 'LOT-A',
+  });
 
 const ship = (sql: Sql, commandId: string, allowPartial: boolean) =>
   applyShip(sql, { commandId, tenantId: TENANT, orderId: ORDER, allowPartial, performedBy: USER });
@@ -223,7 +351,9 @@ describe('fulfill-stock: partial pick and ship (100 ordered)', () => {
     expect(stock().reserved_quantity).toBe(60);
     expect(db.order.status).toBe('IN_PICKING');
     expect(db.order.status).not.toBe('SHIPPED');
-    expect(db.order_shipments).toEqual([expect.objectContaining({ id: SHIP_1, deducted: 40, partial: true })]);
+    expect(db.order_shipments).toEqual([
+      expect.objectContaining({ id: SHIP_1, deducted: 40, partial: true }),
+    ]);
     expect(db.inventory_movements).toEqual([{ type: 'OUTBOUND', quantity: 40 }]);
   });
 

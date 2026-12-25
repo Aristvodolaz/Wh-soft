@@ -18,20 +18,26 @@ interface PgClient {
   end(): Promise<void>;
 }
 
+// eslint-disable-next-line @typescript-eslint/no-var-requires
 const { Client } = require('pg') as { Client: new (config: object) => PgClient };
 
 /** Isolated test database only. Settings come from the environment; there are no defaults. */
-const REQUIRED_PG_ENV = ["STOCK_PG_PORT", "STOCK_PG_DATABASE", "STOCK_PG_USER", "STOCK_PG_PASSWORD"] as const;
-if (process.env.RUN_STOCK_PG === "1") {
+const REQUIRED_PG_ENV = [
+  'STOCK_PG_PORT',
+  'STOCK_PG_DATABASE',
+  'STOCK_PG_USER',
+  'STOCK_PG_PASSWORD',
+] as const;
+if (process.env.RUN_STOCK_PG === '1') {
   for (const key of REQUIRED_PG_ENV) {
     if (!process.env[key]) throw new Error(`${key} is required when RUN_STOCK_PG=1`);
   }
-  if (!process.env.STOCK_PG_DATABASE!.endsWith("_test")) {
-    throw new Error("STOCK_PG_DATABASE must be a test database (name ends with _test)");
+  if (!process.env.STOCK_PG_DATABASE!.endsWith('_test')) {
+    throw new Error('STOCK_PG_DATABASE must be a test database (name ends with _test)');
   }
 }
 const DB = {
-  host: "127.0.0.1",
+  host: '127.0.0.1',
   port: Number(process.env.STOCK_PG_PORT),
   database: process.env.STOCK_PG_DATABASE!,
   user: process.env.STOCK_PG_USER!,
@@ -241,9 +247,21 @@ describePg('postgres employees', () => {
       await other.query('SET search_path TO bp16');
       await admin.query('BEGIN');
       await other.query('BEGIN');
-      await changeEmployeeRole(sqlOf(admin), { tenantId: RACE, actorId: A1, userId: A2, role: 'MANAGER' });
-      const second = changeEmployeeRole(sqlOf(other), { tenantId: RACE, actorId: A2, userId: A1, role: 'MANAGER' })
-        .then(() => 'ok', (err: unknown) => err);
+      await changeEmployeeRole(sqlOf(admin), {
+        tenantId: RACE,
+        actorId: A1,
+        userId: A2,
+        role: 'MANAGER',
+      });
+      const second = changeEmployeeRole(sqlOf(other), {
+        tenantId: RACE,
+        actorId: A2,
+        userId: A1,
+        role: 'MANAGER',
+      }).then(
+        () => 'ok',
+        (err: unknown) => err,
+      );
       await new Promise((r) => setTimeout(r, 300)); // second transaction is now waiting on the admin row locks
       await admin.query('COMMIT');
       const outcome = await second;

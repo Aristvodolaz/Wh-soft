@@ -31,7 +31,13 @@ describe('OrganizationController', () => {
   it('declares the roles allowed to read capabilities', () => {
     const roles = Reflect.getMetadata(ROLES_KEY, controller.getCapabilities);
     expect(roles).toEqual(
-      expect.arrayContaining([Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER, Role.WORKER, Role.ANALYST]),
+      expect.arrayContaining([
+        Role.SUPER_ADMIN,
+        Role.WAREHOUSE_ADMIN,
+        Role.MANAGER,
+        Role.WORKER,
+        Role.ANALYST,
+      ]),
     );
   });
 });

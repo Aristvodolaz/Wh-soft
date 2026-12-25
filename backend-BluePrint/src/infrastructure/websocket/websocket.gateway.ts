@@ -82,7 +82,9 @@ export class WmsWebSocketGateway
 
   /** Access of a session now; null when it is closed, the user is blocked or the organisation has no access. */
   private async openAccess(sessionId: string, userId: string, tenantId: string) {
-    const access = await runAsTenant(tenantId, () => this.sessions.findOpenAccess(sessionId, userId, tenantId));
+    const access = await runAsTenant(tenantId, () =>
+      this.sessions.findOpenAccess(sessionId, userId, tenantId),
+    );
     if (!access) return null;
     // SUSPENDED, PENDING and archived organisations get no realtime events; read-only ones keep them.
     const status = effectiveSubscriptionStatus({
@@ -224,7 +226,9 @@ export class WmsWebSocketGateway
     if (!event || !event.eventName) return;
 
     // Filter clients by tenant
-    const recipients = Array.from(this.connectedClients.values()).filter((client) => mayReceive(client, event));
+    const recipients = Array.from(this.connectedClients.values()).filter((client) =>
+      mayReceive(client, event),
+    );
 
     if (recipients.length === 0) return;
 

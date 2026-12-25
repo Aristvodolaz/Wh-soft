@@ -29,13 +29,15 @@ describePg('row change listener (PostgreSQL, migrated schema)', () => {
       password: process.env.ORDERS_PG_PASSWORD,
       database: DB,
     }).initialize();
-    await db.query(`INSERT INTO tenants (id, name, slug) VALUES ($1, 'Listen', $2)`, [tenantId, `listen-${tenantId}`]);
+    await db.query(`INSERT INTO tenants (id, name, slug) VALUES ($1, 'Listen', $2)`, [
+      tenantId,
+      `listen-${tenantId}`,
+    ]);
     for (const id of [first, second]) {
-      await db.query(`INSERT INTO warehouses (id, tenant_id, name, code) VALUES ($1, $2, 'W', $3)`, [
-        id,
-        tenantId,
-        id.slice(0, 8),
-      ]);
+      await db.query(
+        `INSERT INTO warehouses (id, tenant_id, name, code) VALUES ($1, $2, 'W', $3)`,
+        [id, tenantId, id.slice(0, 8)],
+      );
     }
     [{ id: productId }] = await db.query(
       `INSERT INTO products (tenant_id, name, sku) VALUES ($1, 'P', 'P-1') RETURNING id`,
@@ -73,7 +75,9 @@ describePg('row change listener (PostgreSQL, migrated schema)', () => {
 
     await db.transaction(async (tx) => {
       await add(tx, first);
-      await tx.query(`UPDATE inventory_items SET quantity = quantity + 1 WHERE warehouse_id = $1`, [first]);
+      await tx.query(`UPDATE inventory_items SET quantity = quantity + 1 WHERE warehouse_id = $1`, [
+        first,
+      ]);
       await add(tx, second);
     });
     await settle();
@@ -87,9 +91,18 @@ describePg('row change listener (PostgreSQL, migrated schema)', () => {
   });
 
   it('reports tasks and orders, also when no service event is published', async () => {
-    await db.query(`INSERT INTO tasks (tenant_id, warehouse_id, type, status, title) VALUES ($1, $2, 'INSPECT', 'PENDING', 'T')`, [tenantId, first]);
-    await db.query(`INSERT INTO orders (tenant_id, warehouse_id, order_number, type, status) VALUES ($1, $2, 'N-1', 'OUTBOUND', 'DRAFT')`, [tenantId, second]);
+    await db.query(
+      `INSERT INTO tasks (tenant_id, warehouse_id, type, status, title) VALUES ($1, $2, 'INSPECT', 'PENDING', 'T')`,
+      [tenantId, first],
+    );
+    await db.query(
+      `INSERT INTO orders (tenant_id, warehouse_id, order_number, type, status) VALUES ($1, $2, 'N-1', 'OUTBOUND', 'DRAFT')`,
+      [tenantId, second],
+    );
     await settle();
-    expect(seen.map((c) => [c.table, c.warehouseId]).sort()).toEqual([['orders', second], ['tasks', first]]);
+    expect(seen.map((c) => [c.table, c.warehouseId]).sort()).toEqual([
+      ['orders', second],
+      ['tasks', first],
+    ]);
   });
 });

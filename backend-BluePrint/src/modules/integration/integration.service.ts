@@ -3,7 +3,12 @@ import { DataSource } from 'typeorm';
 import { AppException } from '../../shared/exceptions/app.exception';
 import { OrderType } from '../orders/domain/entities/order.entity';
 import { OrdersService } from '../orders/application/services/orders.service';
-import { IntegrationOrderDto, IntegrationProductDto, OrderFeedQueryDto, StockQueryDto } from './integration.dto';
+import {
+  IntegrationOrderDto,
+  IntegrationProductDto,
+  OrderFeedQueryDto,
+  StockQueryDto,
+} from './integration.dto';
 
 /** An order changed by a transaction that has not committed yet must not be skipped by the feed. */
 const FEED_LAG_SECONDS = 5;
@@ -22,7 +27,8 @@ export class IntegrationService {
   /** Creates or updates by SKU, all or nothing. A field that is not sent keeps its value. */
   async upsertProducts(tenantId: string, items: IntegrationProductDto[]) {
     const bySku = new Map(items.map((p) => [p.sku.trim().toUpperCase(), p]));
-    if (bySku.size !== items.length) throw AppException.unprocessable('A SKU appears twice in the request');
+    if (bySku.size !== items.length)
+      throw AppException.unprocessable('A SKU appears twice in the request');
     const data = [...bySku].map(([sku, p]) => ({ ...p, sku }));
     try {
       const rows: { inserted: boolean }[] = await this.db.query(
@@ -43,7 +49,8 @@ export class IntegrationService {
       const created = rows.filter((r) => r.inserted).length;
       return { created, updated: rows.length - created };
     } catch (err) {
-      if ((err as { code?: string }).code === '23505') throw AppException.conflict('A barcode already belongs to another product');
+      if ((err as { code?: string }).code === '23505')
+        throw AppException.conflict('A barcode already belongs to another product');
       throw err;
     }
   }
@@ -75,7 +82,8 @@ export class IntegrationService {
     const lines = new Map<string, number>();
     for (const line of dto.items) {
       const sku = line.sku.trim().toUpperCase();
-      if (lines.has(sku)) throw AppException.unprocessable(`SKU "${sku}" appears twice in the order`);
+      if (lines.has(sku))
+        throw AppException.unprocessable(`SKU "${sku}" appears twice in the order`);
       lines.set(sku, line.quantity);
     }
     const repeated = async () => {
@@ -85,9 +93,14 @@ export class IntegrationService {
       );
       if (!found) return null;
       const same =
-        found.warehouse === dto.warehouse.toUpperCase() && found.type === dto.type && found.items.length === lines.size &&
-        found.items.every((i: { sku: string; requested: number }) => lines.get(i.sku) === Number(i.requested));
-      if (!same) throw AppException.conflict(`Order "${number}" already exists with other contents`);
+        found.warehouse === dto.warehouse.toUpperCase() &&
+        found.type === dto.type &&
+        found.items.length === lines.size &&
+        found.items.every(
+          (i: { sku: string; requested: number }) => lines.get(i.sku) === Number(i.requested),
+        );
+      if (!same)
+        throw AppException.conflict(`Order "${number}" already exists with other contents`);
       return { created: false, order: found };
     };
 
@@ -98,7 +111,10 @@ export class IntegrationService {
       [tenantId, [...lines.keys()]],
     );
     const missing = [...lines.keys()].filter((sku) => !products.some((p) => p.sku === sku));
-    if (missing.length) throw AppException.unprocessable(`Unknown or inactive SKU: ${missing.slice(0, 20).join(', ')}`);
+    if (missing.length)
+      throw AppException.unprocessable(
+        `Unknown or inactive SKU: ${missing.slice(0, 20).join(', ')}`,
+      );
     try {
       await this.orders.createOrder(tenantId, null, {
         warehouseId,
@@ -107,7 +123,10 @@ export class IntegrationService {
         customerName: dto.customerName,
         expectedAt: dto.expectedAt,
         notes: dto.notes,
-        items: products.map((p) => ({ productId: p.id, requestedQuantity: lines.get(p.sku) as number })),
+        items: products.map((p) => ({
+          productId: p.id,
+          requestedQuantity: lines.get(p.sku) as number,
+        })),
       });
     } catch (err) {
       // The same request ran at the same moment and won.
@@ -115,7 +134,7 @@ export class IntegrationService {
       if (winner) return winner;
       throw err;
     }
-    return { created: true, order: (await this.order(tenantId, number)) };
+    return { created: true, order: await this.order(tenantId, number) };
   }
 
   async order(tenantId: string, number: string) {
@@ -150,17 +169,20 @@ export class IntegrationService {
   private cursor(raw?: string): [string, string] {
     if (!raw) return ['-infinity', '00000000-0000-0000-0000-000000000000'];
     const [at, id] = Buffer.from(raw, 'base64url').toString().split('|');
-    if (!/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(\.\d+)?[+-]\d\d(:\d\d)?$/.test(at) || !/^[0-9a-f-]{36}$/.test(id ?? '')) {
+    if (
+      !/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(\.\d+)?[+-]\d\d(:\d\d)?$/.test(at) ||
+      !/^[0-9a-f-]{36}$/.test(id ?? '')
+    ) {
       throw AppException.unprocessable('Invalid cursor');
     }
     return [at, id];
   }
 
   private async warehouse(tenantId: string, code: string): Promise<string> {
-    const [row] = await this.db.query(`SELECT id FROM warehouses WHERE tenant_id = $1 AND code = $2 AND is_active`, [
-      tenantId,
-      code.toUpperCase(),
-    ]);
+    const [row] = await this.db.query(
+      `SELECT id FROM warehouses WHERE tenant_id = $1 AND code = $2 AND is_active`,
+      [tenantId, code.toUpperCase()],
+    );
     if (!row) throw AppException.notFound('Warehouse', code);
     return row.id;
   }

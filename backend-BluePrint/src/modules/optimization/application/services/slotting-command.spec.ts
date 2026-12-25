@@ -105,7 +105,9 @@ describe('buildChains', () => {
       const at = new Map(cells.slice(0, size).map((cell, i) => [cell, `p${i}`]));
       let next = 0;
       const chains = buildChains(moves, () => `buffer${next++}`);
-      expect(new Set(chains.flatMap((c) => c.steps.map((s) => s.productId))).size).toBe(moves.length);
+      expect(new Set(chains.flatMap((c) => c.steps.map((s) => s.productId))).size).toBe(
+        moves.length,
+      );
       for (const step of chains.flatMap((c) => c.steps)) {
         expect(at.get(step.fromCellId)).toBe(step.productId);
         expect(at.has(step.toCellId)).toBe(false);
@@ -113,14 +115,21 @@ describe('buildChains', () => {
         at.set(step.toCellId, step.productId);
       }
       for (const m of moves) expect(at.get(m.toCellId)).toBe(m.productId);
-      expect(confirmPlan({ moves: chains.flatMap((c) => c.steps), confirm: true, alreadyApplied: false }).action).toBe('apply');
+      expect(
+        confirmPlan({ moves: chains.flatMap((c) => c.steps), confirm: true, alreadyApplied: false })
+          .action,
+      ).toBe('apply');
     }
   });
 
   it('carries the lightest product twice, and blocks the circle when no buffer fits', () => {
     const swap = [move(5, 'a', 'b'), move(1, 'b', 'a')];
     const [chain] = buildChains(swap, () => 'x');
-    expect(chain.steps.map((s) => `${s.productId}:${s.fromCellId}>${s.toCellId}`)).toEqual(['p1:b>x', 'p5:a>b', 'p1:x>a']);
+    expect(chain.steps.map((s) => `${s.productId}:${s.fromCellId}>${s.toCellId}`)).toEqual([
+      'p1:b>x',
+      'p5:a>b',
+      'p1:x>a',
+    ]);
     expect(chain.steps.map((s) => s.savedTravelM)).toEqual([0, 1, 1]);
     expect(buildChains(swap, () => null)).toEqual([expect.objectContaining({ blocked: true })]);
   });

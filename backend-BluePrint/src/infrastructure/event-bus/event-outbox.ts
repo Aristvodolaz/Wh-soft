@@ -103,7 +103,9 @@ export function mayReceive(
   event: { tenantId: string; payload?: Record<string, unknown> },
 ): boolean {
   if (!client.tenantId || client.tenantId !== event.tenantId) return false;
-  return !client.readWarehouses || client.readWarehouses.includes(String(event.payload?.warehouseId));
+  return (
+    !client.readWarehouses || client.readWarehouses.includes(String(event.payload?.warehouseId))
+  );
 }
 
 export function deliverToTenant(
@@ -127,7 +129,8 @@ export async function latestCursor(sql: Sql): Promise<EventCursor> {
   );
   const last = rows[0] as { id: unknown; occurredAt: unknown } | undefined;
   if (!last) return { at: null, id: null };
-  const at = last.occurredAt instanceof Date ? last.occurredAt.toISOString() : String(last.occurredAt);
+  const at =
+    last.occurredAt instanceof Date ? last.occurredAt.toISOString() : String(last.occurredAt);
   return { at, id: String(last.id) };
 }
 

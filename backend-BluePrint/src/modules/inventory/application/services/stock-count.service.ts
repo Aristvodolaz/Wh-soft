@@ -50,7 +50,10 @@ export class StockCountService {
 
   list(tenantId: string, warehouseId: string): Promise<StockCountDto[]> {
     // shortcut: the newest 100 sheets, add a cursor when a warehouse keeps more in daily use.
-    return this.dataSource.query(`${HEAD_SQL} ORDER BY s.created_at DESC, s.id LIMIT 100`, [tenantId, warehouseId]);
+    return this.dataSource.query(`${HEAD_SQL} ORDER BY s.created_at DESC, s.id LIMIT 100`, [
+      tenantId,
+      warehouseId,
+    ]);
   }
 
   async get(ref: CountRef): Promise<StockCountDetailsDto> {
@@ -76,7 +79,11 @@ export class StockCountService {
     return { ...head, items };
   }
 
-  async create(tenantId: string, userId: string, dto: CreateStockCountDto): Promise<StockCountDetailsDto> {
+  async create(
+    tenantId: string,
+    userId: string,
+    dto: CreateStockCountDto,
+  ): Promise<StockCountDetailsDto> {
     await assertStockPermission(this.dataSource, tenantId, userId, 'stock.adjust');
     await this.scope.assertCommand({ tenantId, warehouseId: dto.warehouseId, zoneId: dto.zoneId });
     await this.tx(async (sql) => {
@@ -99,7 +106,11 @@ export class StockCountService {
     return this.get({ tenantId, warehouseId: dto.warehouseId, countId: dto.commandId });
   }
 
-  async record(ref: CountRef, userId: string, entries: RecordStockCountDto['entries']): Promise<StockCountDetailsDto> {
+  async record(
+    ref: CountRef,
+    userId: string,
+    entries: RecordStockCountDto['entries'],
+  ): Promise<StockCountDetailsDto> {
     await assertStockPermission(this.dataSource, ref.tenantId, userId, 'stock.adjust');
     await this.tx(async (sql) => {
       await this.lockOpen(sql, ref);
@@ -118,7 +129,9 @@ export class StockCountService {
           );
         }
         if (line.serial_number && entry.countedQuantity > 1) {
-          throw AppException.unprocessable('Серийный товар считается штуками: количество не больше 1');
+          throw AppException.unprocessable(
+            'Серийный товар считается штуками: количество не больше 1',
+          );
         }
         await sql.query(
           `UPDATE stock_count_lines
@@ -201,7 +214,8 @@ export class StockCountService {
   }
 
   private async lockOpen(sql: Sql, ref: CountRef): Promise<void> {
-    if ((await this.lock(sql, ref)) !== 'OPEN') throw AppException.unprocessable('Ведомость уже закрыта');
+    if ((await this.lock(sql, ref)) !== 'OPEN')
+      throw AppException.unprocessable('Ведомость уже закрыта');
   }
 
   private tx<T>(work: (sql: Sql) => Promise<T>): Promise<T> {

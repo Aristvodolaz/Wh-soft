@@ -93,14 +93,20 @@ export function resolveTrialExpiry(
   trialEndsAt: Date | null,
   now: Date,
 ): SubscriptionStatus {
-  if (status === SubscriptionStatus.TRIAL && trialEndsAt && now.getTime() >= trialEndsAt.getTime()) {
+  if (
+    status === SubscriptionStatus.TRIAL &&
+    trialEndsAt &&
+    now.getTime() >= trialEndsAt.getTime()
+  ) {
     return transitionSubscription(status, SubscriptionStatus.READ_ONLY);
   }
   return status;
 }
 
 export function isSubscriptionStatus(value: unknown): value is SubscriptionStatus {
-  return typeof value === 'string' && (Object.values(SubscriptionStatus) as string[]).includes(value);
+  return (
+    typeof value === 'string' && (Object.values(SubscriptionStatus) as string[]).includes(value)
+  );
 }
 
 /** The organisation fields the effective status depends on. Column names follow `tenants`. */
@@ -146,6 +152,7 @@ export type ClientAccess = 'WRITE' | 'READ' | 'NONE';
 
 export function clientAccess(status: SubscriptionStatus): ClientAccess {
   if (canMutate(status)) return 'WRITE';
-  if (status === SubscriptionStatus.READ_ONLY || status === SubscriptionStatus.EXPIRED) return 'READ';
+  if (status === SubscriptionStatus.READ_ONLY || status === SubscriptionStatus.EXPIRED)
+    return 'READ';
   return 'NONE';
 }

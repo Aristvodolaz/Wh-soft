@@ -51,9 +51,12 @@ export class InventoryMovementRepository {
     }
     if (query.type) qb.andWhere('m.type = :type', { type: query.type });
     if (query.productId) qb.andWhere('m.product_id = :productId', { productId: query.productId });
-    if (query.performedBy) qb.andWhere('m.performed_by = :performedBy', { performedBy: query.performedBy });
+    if (query.performedBy)
+      qb.andWhere('m.performed_by = :performedBy', { performedBy: query.performedBy });
     if (query.zoneId) {
-      qb.andWhere('(fromCell.zone_id = :zoneId OR toCell.zone_id = :zoneId)', { zoneId: query.zoneId });
+      qb.andWhere('(fromCell.zone_id = :zoneId OR toCell.zone_id = :zoneId)', {
+        zoneId: query.zoneId,
+      });
     }
     if (query.startUtc) qb.andWhere('m.created_at >= :startUtc', { startUtc: query.startUtc });
     if (query.endUtc) qb.andWhere('m.created_at < :endUtc', { endUtc: query.endUtc });

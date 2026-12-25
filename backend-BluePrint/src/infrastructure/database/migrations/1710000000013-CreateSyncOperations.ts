@@ -45,7 +45,9 @@ export class CreateSyncOperations1710000000013 implements MigrationInterface {
   }
 
   public async down(queryRunner: QueryRunner): Promise<void> {
-    await queryRunner.query(`DROP TRIGGER IF EXISTS "trg_sync_operations_updated_at" ON "sync_operations"`);
+    await queryRunner.query(
+      `DROP TRIGGER IF EXISTS "trg_sync_operations_updated_at" ON "sync_operations"`,
+    );
     await queryRunner.query(`DROP INDEX IF EXISTS "idx_sync_operations_device"`);
     await queryRunner.query(`DROP TABLE IF EXISTS "sync_operations"`);
   }

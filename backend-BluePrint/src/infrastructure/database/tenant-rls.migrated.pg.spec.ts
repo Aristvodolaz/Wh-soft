@@ -41,7 +41,9 @@ class ProbeController {
       })
       .catch(() => undefined);
     const after = (await this.db.query(SEEN))[0].seen;
-    const all = [plain, ...parallel.map((r) => r[0].seen), committed, inRolledBack, after].map((s) => s.join());
+    const all = [plain, ...parallel.map((r) => r[0].seen), committed, inRolledBack, after].map(
+      (s) => s.join(),
+    );
     return { tenantId: req.user.tenantId, all };
   }
 }
@@ -56,7 +58,8 @@ describePg('row-level security (PostgreSQL, ordinary role)', () => {
   const sids = { [a]: randomUUID(), [b]: randomUUID() };
 
   beforeAll(async () => {
-    if (!process.env.ORDERS_PG_DATABASE?.endsWith('_test')) throw new Error('ORDERS_PG_DATABASE must end with _test');
+    if (!process.env.ORDERS_PG_DATABASE?.endsWith('_test'))
+      throw new Error('ORDERS_PG_DATABASE must end with _test');
     const password = randomUUID();
     Object.assign(process.env, {
       ENV_FILE: '.env.none',
@@ -85,7 +88,10 @@ describePg('row-level security (PostgreSQL, ordinary role)', () => {
     });
     await owner.initialize();
     for (const id of [a, b]) {
-      await owner.query(`INSERT INTO tenants (id, name, slug, subscription_status) VALUES ($1::uuid, 'T', $1::text, 'ACTIVE')`, [id]);
+      await owner.query(
+        `INSERT INTO tenants (id, name, slug, subscription_status) VALUES ($1::uuid, 'T', $1::text, 'ACTIVE')`,
+        [id],
+      );
       await owner.query(
         `INSERT INTO users (id, tenant_id, email, first_name, last_name, role) VALUES ($1, $2, 'a@a.ru', 'A', 'A', 'MANAGER')`,
         [users[id], id],
@@ -97,7 +103,11 @@ describePg('row-level security (PostgreSQL, ordinary role)', () => {
     }
 
     const moduleRef = await Test.createTestingModule({
-      imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [jwtConfig] }), DatabaseModule, AuthModule],
+      imports: [
+        ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [jwtConfig] }),
+        DatabaseModule,
+        AuthModule,
+      ],
       controllers: [ProbeController],
     }).compile();
     app = moduleRef.createNestApplication({ logger: ['error'] });
@@ -126,13 +136,19 @@ describePg('row-level security (PostgreSQL, ordinary role)', () => {
     const log = { warn: (m: string) => errors.push(m), error: (m: string) => errors.push(m) };
     await checkDatabaseRole((sql) => db.query(sql), true, log as never);
     expect(errors).toEqual([]);
-    const policies = await owner.query(`SELECT tablename FROM pg_policies WHERE policyname = 'tenant_isolation'`);
-    expect(policies.map((p: { tablename: string }) => p.tablename).sort()).toEqual((await tenantTables()).map((t) => t.name).sort());
+    const policies = await owner.query(
+      `SELECT tablename FROM pg_policies WHERE policyname = 'tenant_isolation'`,
+    );
+    expect(policies.map((p: { tablename: string }) => p.tablename).sort()).toEqual(
+      (await tenantTables()).map((t) => t.name).sort(),
+    );
   });
 
   it('production refuses a role that bypasses the policies', async () => {
     const log = { warn: jest.fn(), error: jest.fn() };
-    await expect(checkDatabaseRole((sql) => owner.query(sql), true, log as never)).rejects.toThrow(/bypasses/);
+    await expect(checkDatabaseRole((sql) => owner.query(sql), true, log as never)).rejects.toThrow(
+      /bypasses/,
+    );
     await checkDatabaseRole((sql) => owner.query(sql), false, log as never);
     expect(log.warn).toHaveBeenCalledWith(expect.stringMatching(/bypasses/));
   });
@@ -146,7 +162,10 @@ describePg('row-level security (PostgreSQL, ordinary role)', () => {
       await q.startTransaction();
       try {
         // One row per organisation in any table: without checks, foreign keys and triggers, only in this transaction.
-        for (const { c } of await q.query(`SELECT quote_ident(conname) AS c FROM pg_constraint WHERE conrelid = $1::regclass AND contype = 'c'`, [name])) {
+        for (const { c } of await q.query(
+          `SELECT quote_ident(conname) AS c FROM pg_constraint WHERE conrelid = $1::regclass AND contype = 'c'`,
+          [name],
+        )) {
           await q.query(`ALTER TABLE ${name} DROP CONSTRAINT ${c}`);
         }
         await q.query(`SET LOCAL session_replication_role = replica`);
@@ -174,25 +193,50 @@ describePg('row-level security (PostgreSQL, ordinary role)', () => {
           );
         }
         await q.query(`SET LOCAL ROLE ${ROLE}`);
-        const count = async (id: string) => (await q.query(`SELECT count(*)::int AS n FROM ${name} WHERE ${key} = $1`, [id]))[0].n;
+        const count = async (id: string) =>
+          (await q.query(`SELECT count(*)::int AS n FROM ${name} WHERE ${key} = $1`, [id]))[0].n;
         const refused = async (sql: string) => {
           await q.query('SAVEPOINT s');
-          const code = await q.query(sql).then(() => 'accepted', (e: { code: string }) => e.code);
+          const code = await q.query(sql).then(
+            () => 'accepted',
+            (e: { code: string }) => e.code,
+          );
           await q.query('ROLLBACK TO SAVEPOINT s');
           return code === '42501';
         };
         const check = (ok: boolean, what: string) => ok || problems.push(`${name}: ${what}`);
 
-        check((await q.query(`SELECT count(*)::int AS n FROM ${name}`))[0].n === 0, 'rows without a context');
-        check(await refused(`INSERT INTO ${name} (${key}) VALUES ('${ta}')`), 'insert without a context');
+        check(
+          (await q.query(`SELECT count(*)::int AS n FROM ${name}`))[0].n === 0,
+          'rows without a context',
+        );
+        check(
+          await refused(`INSERT INTO ${name} (${key}) VALUES ('${ta}')`),
+          'insert without a context',
+        );
         await q.query(`SELECT set_config('app.tenant_id', $1, true)`, [ta]);
         check((await count(ta)) === 1, 'own row is not visible');
         check((await count(tb)) === 0, 'foreign row is visible');
-        check((await q.query(`UPDATE ${name} SET ${key} = ${key} WHERE ${key} = $1`, [tb]))[1] === 0, 'foreign row updated');
-        check((await q.query(`DELETE FROM ${name} WHERE ${key} = $1`, [tb]))[1] === 0, 'foreign row deleted');
-        check(await refused(`UPDATE ${name} SET ${key} = '${tb}'`), 'own row moved to another organisation');
-        check(await refused(`INSERT INTO ${name} (${key}) VALUES ('${tb}')`), 'insert for another organisation');
-        check(!(await refused(`INSERT INTO ${name} (${key}) VALUES ('${ta}')`)), 'own insert refused by the policy'); // control
+        check(
+          (await q.query(`UPDATE ${name} SET ${key} = ${key} WHERE ${key} = $1`, [tb]))[1] === 0,
+          'foreign row updated',
+        );
+        check(
+          (await q.query(`DELETE FROM ${name} WHERE ${key} = $1`, [tb]))[1] === 0,
+          'foreign row deleted',
+        );
+        check(
+          await refused(`UPDATE ${name} SET ${key} = '${tb}'`),
+          'own row moved to another organisation',
+        );
+        check(
+          await refused(`INSERT INTO ${name} (${key}) VALUES ('${tb}')`),
+          'insert for another organisation',
+        );
+        check(
+          !(await refused(`INSERT INTO ${name} (${key}) VALUES ('${ta}')`)),
+          'own insert refused by the policy',
+        ); // control
       } catch (error) {
         problems.push(`${name}: ${(error as Error).message}`);
       } finally {
@@ -206,7 +250,9 @@ describePg('row-level security (PostgreSQL, ordinary role)', () => {
   it('shows nothing without a context and everything only to the system context', async () => {
     expect((await db.query(SEEN))[0].seen).toEqual([]);
     expect((await runAsTenant(a, () => db.query(SEEN)))[0].seen).toEqual([a]);
-    expect((await runAsSystem(() => db.query(SEEN)))[0].seen).toEqual(expect.arrayContaining([a, b]));
+    expect((await runAsSystem(() => db.query(SEEN)))[0].seen).toEqual(
+      expect.arrayContaining([a, b]),
+    );
     expect((await db.query(SEEN))[0].seen).toEqual([]);
   });
 
@@ -251,8 +297,12 @@ describePg('row-level security (PostgreSQL, ordinary role)', () => {
         await q.commitTransaction();
         await q.query('SELECT 1 WHERE $1', [true]);
       });
-      expect(sent.mock.calls.filter(([m]) => /set_config/.test((m as { text: string }).text)).length).toBeLessThanOrEqual(1);
-      expect(sent.mock.calls.filter(([m]) => /WHERE \$1/.test((m as { text: string }).text))).toHaveLength(3);
+      expect(
+        sent.mock.calls.filter(([m]) => /set_config/.test((m as { text: string }).text)).length,
+      ).toBeLessThanOrEqual(1);
+      expect(
+        sent.mock.calls.filter(([m]) => /WHERE \$1/.test((m as { text: string }).text)),
+      ).toHaveLength(3);
     } finally {
       sent.mockRestore();
       await q.release();
@@ -262,13 +312,20 @@ describePg('row-level security (PostgreSQL, ordinary role)', () => {
   it('parallel requests of two organisations over HTTP never see each other', async () => {
     const jwt = new JwtService({});
     const token = (id: string) =>
-      jwt.sign({ sub: users[id], tenantId: id, sid: sids[id], typ: 'access' }, { secret: SECRET, expiresIn: '5m' });
+      jwt.sign(
+        { sub: users[id], tenantId: id, sid: sids[id], typ: 'access' },
+        { secret: SECRET, expiresIn: '5m' },
+      );
     const url = `http://127.0.0.1:${(app.getHttpServer().address() as AddressInfo).port}/probe`;
     const answers = await Promise.all(
       Array.from({ length: 200 }, async (_, i) => {
         const id = i % 2 ? a : b;
         const res = await fetch(url, { headers: { Authorization: `Bearer ${token(id)}` } });
-        return { id, status: res.status, body: (await res.json()) as { tenantId: string; all: string[] } };
+        return {
+          id,
+          status: res.status,
+          body: (await res.json()) as { tenantId: string; all: string[] },
+        };
       }),
     );
     for (const { id, status, body } of answers) {
@@ -276,7 +333,10 @@ describePg('row-level security (PostgreSQL, ordinary role)', () => {
       expect(body).toEqual({ tenantId: id, all: Array(6).fill(id) });
     }
     // A session of A presented with the organisation of B finds nothing.
-    const mixed = jwt.sign({ sub: users[a], tenantId: b, sid: sids[a], typ: 'access' }, { secret: SECRET });
+    const mixed = jwt.sign(
+      { sub: users[a], tenantId: b, sid: sids[a], typ: 'access' },
+      { secret: SECRET },
+    );
     expect((await fetch(url, { headers: { Authorization: `Bearer ${mixed}` } })).status).toBe(401);
     expect((await db.query(SEEN))[0].seen).toEqual([]);
   }, 60_000);

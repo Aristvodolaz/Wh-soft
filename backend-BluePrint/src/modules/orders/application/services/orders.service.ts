@@ -318,7 +318,13 @@ export class OrdersService {
       await this.dataSource.query(
         `UPDATE orders SET status = $3, delivered_at = COALESCE($5::timestamptz, delivered_at)
          WHERE id = $1 AND tenant_id = $2 AND status = $4 RETURNING id`,
-        [orderId, tenantId, targetStatus, order.status, targetStatus === OrderStatus.DELIVERED ? now : null],
+        [
+          orderId,
+          tenantId,
+          targetStatus,
+          order.status,
+          targetStatus === OrderStatus.DELIVERED ? now : null,
+        ],
       ),
     );
     if (!changed.length) throw AppException.conflict('Order changed since it was read');
@@ -437,7 +443,12 @@ export class OrdersService {
   async shipOrder(
     tenantId: string,
     orderId: string,
-    input: { commandId: string; allowPartial: boolean; performedBy: string; quantity?: number | null },
+    input: {
+      commandId: string;
+      allowPartial: boolean;
+      performedBy: string;
+      quantity?: number | null;
+    },
   ) {
     const shipment = await this.dataSource.transaction(async (manager) => {
       const result = await applyShip(sqlOf(manager), { ...input, tenantId, orderId });

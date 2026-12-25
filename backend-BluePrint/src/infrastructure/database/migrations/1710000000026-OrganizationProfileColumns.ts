@@ -25,7 +25,11 @@ export class OrganizationProfileColumns1710000000026 implements MigrationInterfa
       'chk_tenants_operational_profile',
       `"operational_profile" IN ('MICRO', 'BUSINESS', 'WMS')`,
     );
-    await this.addCheck(queryRunner, 'chk_tenants_industry_profile', `"industry_profile" IN ('GENERAL')`);
+    await this.addCheck(
+      queryRunner,
+      'chk_tenants_industry_profile',
+      `"industry_profile" IN ('GENERAL')`,
+    );
     await this.addCheck(
       queryRunner,
       'chk_tenants_subscription_status',
@@ -47,13 +51,19 @@ export class OrganizationProfileColumns1710000000026 implements MigrationInterfa
     // Intentionally empty: forward-only. Dropping these columns would lose trial and profile state.
   }
 
-  private async addCheck(queryRunner: QueryRunner, name: string, expression: string): Promise<void> {
+  private async addCheck(
+    queryRunner: QueryRunner,
+    name: string,
+    expression: string,
+  ): Promise<void> {
     const [existing] = await queryRunner.query(
       `SELECT 1 AS found FROM pg_constraint WHERE conname = $1`,
       [name],
     );
     if (!existing) {
-      await queryRunner.query(`ALTER TABLE "tenants" ADD CONSTRAINT "${name}" CHECK (${expression})`);
+      await queryRunner.query(
+        `ALTER TABLE "tenants" ADD CONSTRAINT "${name}" CHECK (${expression})`,
+      );
     }
   }
 }

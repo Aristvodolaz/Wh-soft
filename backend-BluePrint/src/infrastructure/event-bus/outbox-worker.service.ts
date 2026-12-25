@@ -1,4 +1,11 @@
-import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  Logger,
+  OnModuleDestroy,
+  OnModuleInit,
+  Optional,
+} from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { runAsSystem } from '../../shared/database/tenant-context';
 import { MetricsService } from '../metrics/metrics.service';
@@ -7,7 +14,14 @@ import {
   recoverExpiredLeases,
 } from '../../modules/sync/application/services/sync-ledger';
 import { EventBusService } from './event-bus.service';
-import { EventCursor, EventRecipient, latestCursor, relayOnce, Sql, WireEvent } from './event-outbox';
+import {
+  EventCursor,
+  EventRecipient,
+  latestCursor,
+  relayOnce,
+  Sql,
+  WireEvent,
+} from './event-outbox';
 
 export type RelayClient = EventRecipient & { emit: (event: string, payload: WireEvent) => void };
 
@@ -27,7 +41,8 @@ export function workerConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig
     return Number.isFinite(n) && n > 0 ? n : fallback;
   };
   return {
-    enabled: flag === undefined || flag === '' ? env.NODE_ENV !== 'test' : flag === '1' || flag === 'true',
+    enabled:
+      flag === undefined || flag === '' ? env.NODE_ENV !== 'test' : flag === '1' || flag === 'true',
     intervalMs: num(env.OUTBOX_WORKER_INTERVAL_MS, 1000),
     maintenanceMs: num(env.SYNC_LEDGER_MAINTENANCE_MS, 300_000),
     batch: Math.min(num(env.OUTBOX_WORKER_BATCH, 100), 1000),
@@ -109,7 +124,9 @@ export class OutboxWorker implements OnModuleInit, OnModuleDestroy {
       this.failures += 1;
       this.metrics?.increment('outbox_worker_errors_total');
       const delay = Math.min(this.config.intervalMs * 2 ** this.failures, this.config.maxBackoffMs);
-      this.logger.warn(`outbox worker tick failed (retry in ${delay} ms): ${(error as Error).message}`);
+      this.logger.warn(
+        `outbox worker tick failed (retry in ${delay} ms): ${(error as Error).message}`,
+      );
       this.schedule(delay);
     }
   }

@@ -45,31 +45,62 @@ const COMPLETE = new Set(['SHIPPED', 'DELIVERED']);
 
 /** Pure decision. Every SAFE result is derivable from the candidate row alone. */
 export function classifyReservation(c: ReservationCandidate): Classified {
-  const none = (classification: ReconciliationClass, reason: string, violated: string[] = []): Classified => ({
+  const none = (
+    classification: ReconciliationClass,
+    reason: string,
+    violated: string[] = [],
+  ): Classified => ({
     classification,
     expectedReleaseQty: 0,
     reason,
     violatedInvariants: violated,
   });
   const lotViolation =
-    c.lotReserved !== c.lotUnreleased ? ['lot.reserved_quantity differs from unreleased reservations'] : [];
+    c.lotReserved !== c.lotUnreleased
+      ? ['lot.reserved_quantity differs from unreleased reservations']
+      : [];
 
-  if (!c.itemFound) return none('INVALID_RELATIONSHIP', 'reservation line is not on its order', ['reservation belongs to a foreign order line']);
+  if (!c.itemFound)
+    return none('INVALID_RELATIONSHIP', 'reservation line is not on its order', [
+      'reservation belongs to a foreign order line',
+    ]);
   if (c.orderStatus === 'CANCELLED') {
     if (c.pickedItem === 0 && c.shippedItem === 0) {
-      return { classification: 'SAFE_TO_RECONCILE', expectedReleaseQty: c.reservedQty, reason: 'cancelled order with no picks or shipments on this line', violatedInvariants: ['stale reservation on cancelled order'] };
+      return {
+        classification: 'SAFE_TO_RECONCILE',
+        expectedReleaseQty: c.reservedQty,
+        reason: 'cancelled order with no picks or shipments on this line',
+        violatedInvariants: ['stale reservation on cancelled order'],
+      };
     }
-    return none('MANUAL_REVIEW_REQUIRED', 'cancelled order has picks or shipments on this line', lotViolation);
+    return none(
+      'MANUAL_REVIEW_REQUIRED',
+      'cancelled order has picks or shipments on this line',
+      lotViolation,
+    );
   }
   if (COMPLETE.has(c.orderStatus)) {
     if (c.shipments > 0 && c.orderFullyShipped) {
-      return { classification: 'SAFE_TO_RECONCILE', expectedReleaseQty: c.reservedQty, reason: 'every line shipped in full; residual reservation has no remaining need', violatedInvariants: ['stale reservation on completed order'] };
+      return {
+        classification: 'SAFE_TO_RECONCILE',
+        expectedReleaseQty: c.reservedQty,
+        reason: 'every line shipped in full; residual reservation has no remaining need',
+        violatedInvariants: ['stale reservation on completed order'],
+      };
     }
-    return none('MANUAL_REVIEW_REQUIRED', 'order status is complete but shipment records do not prove full shipment', ['status without reliable shipment records', ...lotViolation]);
+    return none(
+      'MANUAL_REVIEW_REQUIRED',
+      'order status is complete but shipment records do not prove full shipment',
+      ['status without reliable shipment records', ...lotViolation],
+    );
   }
   if (ACTIVE.has(c.orderStatus)) {
     if (c.itemUnreleased > c.requested - c.shippedItem) {
-      return none('AMBIGUOUS', 'unreleased reservations exceed the remaining need of this line', lotViolation);
+      return none(
+        'AMBIGUOUS',
+        'unreleased reservations exceed the remaining need of this line',
+        lotViolation,
+      );
     }
     return none('CONSISTENT', 'reservations do not exceed the remaining need', lotViolation);
   }
@@ -105,21 +136,47 @@ WHERE r.tenant_id = $1 AND r.released = false
 ORDER BY r.id`;
 
 interface Row {
-  reservation_id: string; order_id: string; order_item_id: string; lot_id: string; reserved_qty: number;
-  order_status: string; item_found: boolean; requested: number; picked_item: number; shipped_item: number;
-  item_unreleased: number; shipments: number; order_fully_shipped: boolean; lot_quantity: number;
-  lot_reserved: number; lot_unreleased: number;
+  reservation_id: string;
+  order_id: string;
+  order_item_id: string;
+  lot_id: string;
+  reserved_qty: number;
+  order_status: string;
+  item_found: boolean;
+  requested: number;
+  picked_item: number;
+  shipped_item: number;
+  item_unreleased: number;
+  shipments: number;
+  order_fully_shipped: boolean;
+  lot_quantity: number;
+  lot_reserved: number;
+  lot_unreleased: number;
 }
 
-export async function loadCandidates(sql: Sql, tenantId: string, ids?: string[]): Promise<ReservationCandidate[]> {
+export async function loadCandidates(
+  sql: Sql,
+  tenantId: string,
+  ids?: string[],
+): Promise<ReservationCandidate[]> {
   const rows = (await sql.query(CANDIDATES_SQL, [tenantId, ids ?? null])) as Row[];
   return rows.map((r) => ({
-    reservationId: r.reservation_id, orderId: r.order_id, orderItemId: r.order_item_id, lotId: r.lot_id,
-    reservedQty: Number(r.reserved_qty), orderStatus: r.order_status, itemFound: Boolean(r.item_found),
-    requested: Number(r.requested), pickedItem: Number(r.picked_item), shippedItem: Number(r.shipped_item),
-    itemUnreleased: Number(r.item_unreleased), shipments: Number(r.shipments),
-    orderFullyShipped: Boolean(r.order_fully_shipped), lotQuantity: Number(r.lot_quantity),
-    lotReserved: Number(r.lot_reserved), lotUnreleased: Number(r.lot_unreleased),
+    reservationId: r.reservation_id,
+    orderId: r.order_id,
+    orderItemId: r.order_item_id,
+    lotId: r.lot_id,
+    reservedQty: Number(r.reserved_qty),
+    orderStatus: r.order_status,
+    itemFound: Boolean(r.item_found),
+    requested: Number(r.requested),
+    pickedItem: Number(r.picked_item),
+    shippedItem: Number(r.shipped_item),
+    itemUnreleased: Number(r.item_unreleased),
+    shipments: Number(r.shipments),
+    orderFullyShipped: Boolean(r.order_fully_shipped),
+    lotQuantity: Number(r.lot_quantity),
+    lotReserved: Number(r.lot_reserved),
+    lotUnreleased: Number(r.lot_unreleased),
   }));
 }
 
@@ -141,10 +198,18 @@ export interface Plan {
 }
 
 /** Read-only. Produces the dry-run report. */
-export async function planReconciliation(sql: Sql, tenantId: string, ids?: string[]): Promise<Plan> {
+export async function planReconciliation(
+  sql: Sql,
+  tenantId: string,
+  ids?: string[],
+): Promise<Plan> {
   const candidates = await loadCandidates(sql, tenantId, ids);
   const counts: Record<ReconciliationClass, number> = {
-    CONSISTENT: 0, SAFE_TO_RECONCILE: 0, AMBIGUOUS: 0, INVALID_RELATIONSHIP: 0, MANUAL_REVIEW_REQUIRED: 0,
+    CONSISTENT: 0,
+    SAFE_TO_RECONCILE: 0,
+    AMBIGUOUS: 0,
+    INVALID_RELATIONSHIP: 0,
+    MANUAL_REVIEW_REQUIRED: 0,
   };
   const items: PlanItem[] = [];
   for (const c of candidates) {
@@ -153,8 +218,14 @@ export async function planReconciliation(sql: Sql, tenantId: string, ids?: strin
     if (k.classification !== 'SAFE_TO_RECONCILE') continue;
     const available = c.lotQuantity - c.lotReserved;
     items.push({
-      ...k, reservationId: c.reservationId, orderId: c.orderId, lotId: c.lotId, reservedQty: c.reservedQty,
-      orderStatus: c.orderStatus, lotAvailableBefore: available, lotAvailableAfter: available + k.expectedReleaseQty,
+      ...k,
+      reservationId: c.reservationId,
+      orderId: c.orderId,
+      lotId: c.lotId,
+      reservedQty: c.reservedQty,
+      orderStatus: c.orderStatus,
+      lotAvailableBefore: available,
+      lotAvailableAfter: available + k.expectedReleaseQty,
     });
   }
   return { tenantId, examined: candidates.length, counts, items };
@@ -172,16 +243,32 @@ export interface ApplyResult {
  * Apply one planned release. Caller opens the transaction. Locks follow the ship order:
  * order, lot, reservation. The row is re-classified under those locks; any change skips it.
  */
-export async function applyPlannedRelease(sql: Sql, tenantId: string, planned: PlanItem): Promise<ApplyResult> {
+export async function applyPlannedRelease(
+  sql: Sql,
+  tenantId: string,
+  planned: PlanItem,
+): Promise<ApplyResult> {
   const skip = (lotReserved: number): ApplyResult => ({
-    reservationId: planned.reservationId, outcome: 'SKIPPED_CHANGED', released: 0,
-    lotReservedBefore: lotReserved, lotReservedAfter: lotReserved,
+    reservationId: planned.reservationId,
+    outcome: 'SKIPPED_CHANGED',
+    released: 0,
+    lotReservedBefore: lotReserved,
+    lotReservedAfter: lotReserved,
   });
   const current = await loadCandidates(sql, tenantId, [planned.reservationId]);
   const lotId = current[0]?.lotId ?? planned.lotId;
-  await sql.query('SELECT id FROM orders WHERE id = $1 AND tenant_id = $2 FOR UPDATE', [planned.orderId, tenantId]);
-  await sql.query('SELECT id FROM inventory_items WHERE id = $1 AND tenant_id = $2 FOR UPDATE', [lotId, tenantId]);
-  await sql.query('SELECT id FROM order_reservations WHERE id = $1 AND tenant_id = $2 FOR UPDATE', [planned.reservationId, tenantId]);
+  await sql.query('SELECT id FROM orders WHERE id = $1 AND tenant_id = $2 FOR UPDATE', [
+    planned.orderId,
+    tenantId,
+  ]);
+  await sql.query('SELECT id FROM inventory_items WHERE id = $1 AND tenant_id = $2 FOR UPDATE', [
+    lotId,
+    tenantId,
+  ]);
+  await sql.query('SELECT id FROM order_reservations WHERE id = $1 AND tenant_id = $2 FOR UPDATE', [
+    planned.reservationId,
+    tenantId,
+  ]);
   const fresh = await loadCandidates(sql, tenantId, [planned.reservationId]);
   const row = fresh[0];
   if (!row) return skip(0);
@@ -204,9 +291,15 @@ export async function applyPlannedRelease(sql: Sql, tenantId: string, planned: P
      WHERE id = $2 AND tenant_id = $3 AND reserved_quantity >= $1 RETURNING reserved_quantity`,
     [row.reservedQty, row.lotId, tenantId],
   );
-  if (!lot.length) throw new Error('Lot reserved_quantity is below the released reservation; transaction must roll back.');
+  if (!lot.length)
+    throw new Error(
+      'Lot reserved_quantity is below the released reservation; transaction must roll back.',
+    );
   return {
-    reservationId: planned.reservationId, outcome: 'RELEASED', released: row.reservedQty,
-    lotReservedBefore: row.lotReserved, lotReservedAfter: row.lotReserved - row.reservedQty,
+    reservationId: planned.reservationId,
+    outcome: 'RELEASED',
+    released: row.reservedQty,
+    lotReservedBefore: row.lotReserved,
+    lotReservedAfter: row.lotReserved - row.reservedQty,
   };
 }

@@ -1,4 +1,9 @@
-import { ConflictException, Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+  BadRequestException,
+} from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { PLATFORM_ROLES, PlatformRole } from '../domain/platform-permissions';
 import { writePlatformAudit } from './platform-audit';
@@ -12,16 +17,23 @@ export class PlatformAdminsService {
   constructor(private readonly dataSource: DataSource) {}
 
   async grant(actorId: string, userId: string, role: PlatformRole, reason: string): Promise<void> {
-    if (!(PLATFORM_ROLES as readonly string[]).includes(role)) throw new BadRequestException('unknown platform role');
+    if (!(PLATFORM_ROLES as readonly string[]).includes(role))
+      throw new BadRequestException('unknown platform role');
     const why = (reason ?? '').trim();
     if (!why) throw new BadRequestException('reason is required');
 
     await this.dataSource.transaction(async (m) => {
-      const [user] = await m.query(`SELECT id, is_active FROM users WHERE id = $1 FOR UPDATE`, [userId]);
+      const [user] = await m.query(`SELECT id, is_active FROM users WHERE id = $1 FOR UPDATE`, [
+        userId,
+      ]);
       if (!user || !user.is_active) throw new NotFoundException('active user not found');
 
-      const [existing] = await m.query(`SELECT role, revoked_at FROM platform_admins WHERE user_id = $1 FOR UPDATE`, [userId]);
-      if (existing && !existing.revoked_at) throw new ConflictException('the user already holds a platform role');
+      const [existing] = await m.query(
+        `SELECT role, revoked_at FROM platform_admins WHERE user_id = $1 FOR UPDATE`,
+        [userId],
+      );
+      if (existing && !existing.revoked_at)
+        throw new ConflictException('the user already holds a platform role');
 
       if (existing) {
         await m.query(
@@ -29,9 +41,20 @@ export class PlatformAdminsService {
           [userId, role],
         );
       } else {
-        await m.query(`INSERT INTO platform_admins (user_id, role) VALUES ($1, $2)`, [userId, role]);
+        await m.query(`INSERT INTO platform_admins (user_id, role) VALUES ($1, $2)`, [
+          userId,
+          role,
+        ]);
       }
-      await writePlatformAudit(m, actorId, null, 'PLATFORM_ROLE_GRANTED', null, { userId, role }, why);
+      await writePlatformAudit(
+        m,
+        actorId,
+        null,
+        'PLATFORM_ROLE_GRANTED',
+        null,
+        { userId, role },
+        why,
+      );
     });
   }
 
@@ -53,11 +76,20 @@ export class PlatformAdminsService {
 
       if (target.role === 'PLATFORM_SUPER_ADMIN') {
         const others = supers.filter((r: { user_id: string }) => r.user_id !== userId).length;
-        if (others === 0) throw new ConflictException('cannot revoke the last active platform super administrator');
+        if (others === 0)
+          throw new ConflictException('cannot revoke the last active platform super administrator');
       }
 
       await m.query(`UPDATE platform_admins SET revoked_at = now() WHERE user_id = $1`, [userId]);
-      await writePlatformAudit(m, actorId, null, 'PLATFORM_ROLE_REVOKED', { userId, role: target.role }, null, why);
+      await writePlatformAudit(
+        m,
+        actorId,
+        null,
+        'PLATFORM_ROLE_REVOKED',
+        { userId, role: target.role },
+        null,
+        why,
+      );
     });
   }
 }

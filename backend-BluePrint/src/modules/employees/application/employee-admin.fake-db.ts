@@ -15,7 +15,13 @@ export interface Row {
 export function fakeDb(rows: Row[]) {
   const users = new Map(rows.map((r) => [r.id, { ...r }]));
   const revoked: string[] = [];
-  const audits: Array<{ action: string; targetId: string; detail: unknown; actorId: string; tenantId: string }> = [];
+  const audits: Array<{
+    action: string;
+    targetId: string;
+    detail: unknown;
+    actorId: string;
+    tenantId: string;
+  }> = [];
   const sql: Sql = {
     async query(text, params = []) {
       const p = params as string[];
@@ -49,7 +55,13 @@ export function fakeDb(rows: Row[]) {
         return [];
       }
       if (text.includes('INSERT INTO admin_actions')) {
-        audits.push({ tenantId: p[0], actorId: p[1], action: p[2], targetId: p[3], detail: JSON.parse(p[4]) });
+        audits.push({
+          tenantId: p[0],
+          actorId: p[1],
+          action: p[2],
+          targetId: p[3],
+          detail: JSON.parse(p[4]),
+        });
         return [];
       }
       if (text.includes('INSERT INTO users')) {
@@ -76,4 +88,3 @@ export const base = (): Row[] => [
   { id: 'foreignAdmin', tenantId: OTHER_T, role: 'SUPER_ADMIN', isActive: true },
   { id: 'foreignWorker', tenantId: OTHER_T, role: 'WORKER', isActive: true },
 ];
-

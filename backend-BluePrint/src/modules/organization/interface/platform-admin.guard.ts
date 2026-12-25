@@ -1,4 +1,10 @@
-import { CanActivate, ExecutionContext, ForbiddenException, Injectable, SetMetadata } from '@nestjs/common';
+import {
+  CanActivate,
+  ExecutionContext,
+  ForbiddenException,
+  Injectable,
+  SetMetadata,
+} from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { DataSource } from 'typeorm';
 import { hasPlatformPermission, PlatformPermission } from '../domain/platform-permissions';
@@ -23,7 +29,8 @@ export class PlatformAdminGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest();
     const userId: string | undefined = req.user?.sub;
-    const denied = () => new ForbiddenException('Platform administration requires a platform administrator');
+    const denied = () =>
+      new ForbiddenException('Platform administration requires a platform administrator');
     if (!userId) throw denied();
 
     const [grant] = await this.dataSource.query(
@@ -34,9 +41,14 @@ export class PlatformAdminGuard implements CanActivate {
     );
     if (!grant) throw denied();
 
-    const required = this.reflector.get<PlatformPermission | undefined>(PLATFORM_PERMISSION_KEY, context.getHandler());
+    const required = this.reflector.get<PlatformPermission | undefined>(
+      PLATFORM_PERMISSION_KEY,
+      context.getHandler(),
+    );
     if (required && !hasPlatformPermission(grant.role as string, required)) {
-      throw new ForbiddenException('This platform action is not permitted for your administrator role');
+      throw new ForbiddenException(
+        'This platform action is not permitted for your administrator role',
+      );
     }
     req.platformRole = grant.role;
     return true;

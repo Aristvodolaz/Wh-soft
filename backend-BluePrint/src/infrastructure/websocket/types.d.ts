@@ -25,7 +25,7 @@ declare module 'socket.io' {
     emit(event: string, data?: any): boolean;
     disconnect(close?: boolean): this;
   }
-  
+
   export class Server {
     emit(event: string, data?: any): boolean;
   }

@@ -53,7 +53,9 @@ describe('JwtStrategy', () => {
   });
 
   it('rejects a token without a session id', async () => {
-    await expect(strategy.validate({}, { ...payload, sid: undefined })).rejects.toThrow(UnauthorizedException);
+    await expect(strategy.validate({}, { ...payload, sid: undefined })).rejects.toThrow(
+      UnauthorizedException,
+    );
     expect(findOpenAccess).not.toHaveBeenCalled();
   });
 });

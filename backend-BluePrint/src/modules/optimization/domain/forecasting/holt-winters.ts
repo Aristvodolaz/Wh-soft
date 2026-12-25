@@ -73,7 +73,10 @@ function initState(y: number[], m: number, seasonal: boolean): Init {
     s.push(ratios.length ? mean(ratios) : 1);
   }
   const sm = mean(s) || 1;
-  return { level: Math.max(seasonMeans[0], EPS), seasonal: s.map((v) => clamp(v / sm, SEASON_MIN, SEASON_MAX)) };
+  return {
+    level: Math.max(seasonMeans[0], EPS),
+    seasonal: s.map((v) => clamp(v / sm, SEASON_MIN, SEASON_MAX)),
+  };
 }
 
 interface RunResult {
@@ -110,7 +113,11 @@ function run(
     }
     const lNew = alpha * (y[t] / Math.max(st, EPS)) + (1 - alpha) * l;
     if (seasonal) {
-      s[idx] = clamp(gamma! * (y[t] / Math.max(lNew, EPS)) + (1 - gamma!) * st, SEASON_MIN, SEASON_MAX);
+      s[idx] = clamp(
+        gamma! * (y[t] / Math.max(lNew, EPS)) + (1 - gamma!) * st,
+        SEASON_MIN,
+        SEASON_MAX,
+      );
     }
     l = Math.max(lNew, 0);
   }
@@ -194,7 +201,11 @@ function tune(
     else consider(a, null);
   }
   // Fine refinement around the coarse optimum
-  const aFine = frange(clamp(best.alpha - 0.04, 0.01, 0.99), clamp(best.alpha + 0.04, 0.01, 0.99), 0.01);
+  const aFine = frange(
+    clamp(best.alpha - 0.04, 0.01, 0.99),
+    clamp(best.alpha + 0.04, 0.01, 0.99),
+    0.01,
+  );
   if (seasonal) {
     const g0 = best.gamma as number;
     const gFine = frange(clamp(g0 - 0.04, 0.01, 0.99), clamp(g0 + 0.04, 0.01, 0.99), 0.01);
@@ -203,7 +214,12 @@ function tune(
     for (const a of aFine) consider(a, null);
   }
 
-  return { alpha: best.alpha, gamma: best.gamma, res: run(y, m, best.alpha, best.gamma, init, warm), init };
+  return {
+    alpha: best.alpha,
+    gamma: best.gamma,
+    res: run(y, m, best.alpha, best.gamma, init, warm),
+    init,
+  };
 }
 
 export function fitHoltWinters(series: number[], opts: FitOptions = {}): HoltWintersFit {
@@ -215,8 +231,17 @@ export function fitHoltWinters(series: number[], opts: FitOptions = {}): HoltWin
 
   if (n === 0) {
     return {
-      alpha: 0.3, gamma: null, mse: 0, rmse: 0, residualStd: 0, level: 0,
-      seasonal: [1], seasonLength: m, seasonalityUsed: false, n: 0, nextPhase: 0,
+      alpha: 0.3,
+      gamma: null,
+      mse: 0,
+      rmse: 0,
+      residualStd: 0,
+      level: 0,
+      seasonal: [1],
+      seasonLength: m,
+      seasonalityUsed: false,
+      n: 0,
+      nextPhase: 0,
     };
   }
 

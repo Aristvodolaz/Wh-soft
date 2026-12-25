@@ -15,7 +15,12 @@ import { AssignTaskDto } from '../dto/assign-task.dto';
 import { CompleteTaskDto } from '../dto/complete-task.dto';
 import { CreateTaskDto } from '../dto/create-task.dto';
 import { TaskResponseDto } from '../dto/task-response.dto';
-import { assertTaskAccess, isWarehouseAllowed, systemActor, TaskActor } from '../policies/task-access.policy';
+import {
+  assertTaskAccess,
+  isWarehouseAllowed,
+  systemActor,
+  TaskActor,
+} from '../policies/task-access.policy';
 import { SCAN_POSTED_TYPES } from './task-posting';
 import { CommandScopeService } from '../../../../shared/tenant/command-scope.service';
 import {
@@ -25,7 +30,10 @@ import {
 } from '../../../inventory/application/services/movement-page';
 import { Sql } from '../../../inventory/application/services/stock-move';
 import { DataSource, EntityManager } from 'typeorm';
-import { hasStockPermission, stockPermissionForMovement } from '../../../../shared/authz/stock-permissions';
+import {
+  hasStockPermission,
+  stockPermissionForMovement,
+} from '../../../../shared/authz/stock-permissions';
 import {
   autoAssignTask,
   cancelTask as cancelTaskSql,
@@ -57,13 +65,19 @@ export class TasksService {
       allowedWarehouseIds: actor.readWarehouseIds,
     });
     return this.pageTasks(
-      tasks.filter((task) => isWarehouseAllowed(actor, task.warehouseId)).map((task) => this.toResponse(task)),
+      tasks
+        .filter((task) => isWarehouseAllowed(actor, task.warehouseId))
+        .map((task) => this.toResponse(task)),
       filters,
     );
   }
 
   /** `manager`: read inside the caller's transaction instead of taking another connection. */
-  async getTask(actor: TaskActor, taskId: string, manager?: EntityManager): Promise<TaskResponseDto> {
+  async getTask(
+    actor: TaskActor,
+    taskId: string,
+    manager?: EntityManager,
+  ): Promise<TaskResponseDto> {
     assertTaskAccess(actor, 'readOwn', { tenantId: actor.tenantId });
     const task = await this.requireTask(actor.tenantId, taskId, manager);
     assertTaskAccess(actor, 'read', task);
@@ -81,7 +95,9 @@ export class TasksService {
     assertTaskAccess(actor, 'readOwn', { tenantId: actor.tenantId });
     const tasks = await this.taskRepository.findMyTasks(actor.id, actor.tenantId);
     return this.pageTasks(
-      tasks.filter((task) => isWarehouseAllowed(actor, task.warehouseId)).map((task) => this.toResponse(task)),
+      tasks
+        .filter((task) => isWarehouseAllowed(actor, task.warehouseId))
+        .map((task) => this.toResponse(task)),
       query,
     );
   }
@@ -94,7 +110,9 @@ export class TasksService {
     assertTaskAccess(actor, 'readOverdue', { tenantId: actor.tenantId });
     const tasks = await this.taskRepository.findOverdue(actor.tenantId, warehouseId);
     return this.pageTasks(
-      tasks.filter((task) => isWarehouseAllowed(actor, task.warehouseId)).map((task) => this.toResponse(task)),
+      tasks
+        .filter((task) => isWarehouseAllowed(actor, task.warehouseId))
+        .map((task) => this.toResponse(task)),
       query,
     );
   }
@@ -399,10 +417,16 @@ export class TasksService {
           expiryDate: dto.expiryDate,
         },
       };
-      const post = async (tx: { query: (text: string, params?: unknown[]) => Promise<unknown> }) => {
+      const post = async (tx: {
+        query: (text: string, params?: unknown[]) => Promise<unknown>;
+      }) => {
         await completeTaskSql(sqlOf(tx), posted);
         if (dto.notes) {
-          await tx.query(`UPDATE tasks SET notes = $3 WHERE id = $1 AND tenant_id = $2`, [taskId, tenantId, dto.notes]);
+          await tx.query(`UPDATE tasks SET notes = $3 WHERE id = $1 AND tenant_id = $2`, [
+            taskId,
+            tenantId,
+            dto.notes,
+          ]);
         }
       };
       if (manager) {
@@ -500,8 +524,13 @@ export class TasksService {
          WHERE id = $1 AND tenant_id = $2 AND status = 'IN_PROGRESS' RETURNING id`,
         [taskId, actor.tenantId, dto.notes ?? null],
       );
-      if (rowsOf(updated).length === 0) throw AppException.conflict('Task changed since it was read');
-      return { ...this.toResponse(task), status: TaskStatus.FAILED, notes: dto.notes ?? task.notes };
+      if (rowsOf(updated).length === 0)
+        throw AppException.conflict('Task changed since it was read');
+      return {
+        ...this.toResponse(task),
+        status: TaskStatus.FAILED,
+        notes: dto.notes ?? task.notes,
+      };
     }
     task.status = TaskStatus.FAILED;
     if (dto.notes) task.notes = dto.notes;
@@ -544,7 +573,11 @@ export class TasksService {
 
   // ── Helpers ───────────────────────────────────────────────────────────────────
 
-  private async requireTask(tenantId: string, taskId: string, manager?: EntityManager): Promise<Task> {
+  private async requireTask(
+    tenantId: string,
+    taskId: string,
+    manager?: EntityManager,
+  ): Promise<Task> {
     const task = await this.taskRepository.findById(taskId, tenantId, manager);
     if (!task) throw AppException.notFound('Task', taskId);
     return task;

@@ -7,7 +7,11 @@ import { DefaultStorageIds } from '../domain/system-storage';
 export class TypeOrmDefaultStorageStore implements DefaultStorageStore {
   constructor(private readonly dataSource: DataSource) {}
 
-  ensure(tenantId: string, ids: DefaultStorageIds, manager?: EntityManager): Promise<DefaultStorage> {
+  ensure(
+    tenantId: string,
+    ids: DefaultStorageIds,
+    manager?: EntityManager,
+  ): Promise<DefaultStorage> {
     const work = async (m: EntityManager): Promise<DefaultStorage> => {
       await m.query(
         `INSERT INTO "warehouses" ("id", "tenant_id", "name", "code", "timezone", "is_active", "settings")

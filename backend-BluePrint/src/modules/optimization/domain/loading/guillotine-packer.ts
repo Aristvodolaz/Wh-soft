@@ -157,9 +157,13 @@ function orientations(it: CargoItem): Array<[number, number, number]> {
 function sortItems(items: CargoItem[], ordering: Ordering): CargoItem[] {
   const vol = (i: CargoItem): number => i.l * i.w * i.h;
   const foot = (i: CargoItem): number => Math.max(i.l * i.w, i.l * i.h, i.w * i.h);
-  const key = (i: CargoItem): number => (ordering === 'WEIGHT' ? i.weightKg : ordering === 'FOOTPRINT' ? foot(i) : vol(i));
+  const key = (i: CargoItem): number =>
+    ordering === 'WEIGHT' ? i.weightKg : ordering === 'FOOTPRINT' ? foot(i) : vol(i);
   // Stop DESC first (last drop goes in deepest); within a stop, heavy/big first.
-  return [...items].sort((a, b) => b.stop - a.stop || key(b) - key(a) || b.weightKg - a.weightKg || a.id.localeCompare(b.id));
+  return [...items].sort(
+    (a, b) =>
+      b.stop - a.stop || key(b) - key(a) || b.weightKg - a.weightKg || a.id.localeCompare(b.id),
+  );
 }
 
 function overlap(a0: number, a1: number, b0: number, b1: number): boolean {
@@ -172,11 +176,19 @@ interface RunOutcome {
   aborted: boolean;
 }
 
-function runStrategy(items: CargoItem[], v: Vehicle, strat: Strategy, deadline: number, mustFinish: boolean): RunOutcome {
+function runStrategy(
+  items: CargoItem[],
+  v: Vehicle,
+  strat: Strategy,
+  deadline: number,
+  mustFinish: boolean,
+): RunOutcome {
   const ordered = sortItems(items, strat.ordering);
   const placed: Placed[] = [];
   const unplaced: PackResult['unplaced'] = [];
-  let spaces: Space[] = [{ x: 0, y: 0, z: 0, dx: v.length, dy: v.width, dz: v.height, support: -1 }];
+  let spaces: Space[] = [
+    { x: 0, y: 0, z: 0, dx: v.length, dy: v.width, dz: v.height, support: -1 },
+  ];
   let totalWeight = 0;
   let momentY = 0; // Σ w·cy
   const targetY = v.width / 2;
@@ -189,7 +201,9 @@ function runStrategy(items: CargoItem[], v: Vehicle, strat: Strategy, deadline: 
       continue;
     }
     const oris = orientations(it);
-    if (!oris.some(([a, b, c]) => a <= v.length + EPS && b <= v.width + EPS && c <= v.height + EPS)) {
+    if (
+      !oris.some(([a, b, c]) => a <= v.length + EPS && b <= v.width + EPS && c <= v.height + EPS)
+    ) {
       unplaced.push({ id: it.id, reason: 'TOO_LARGE' });
       continue;
     }
@@ -234,7 +248,8 @@ function runStrategy(items: CargoItem[], v: Vehicle, strat: Strategy, deadline: 
         const cy = sp.y + b / 2;
         const newCogY = (momentY + it.weightKg * cy) / (totalWeight + it.weightKg || 1);
         const waste = sp.dx * sp.dy * sp.dz - a * b * c;
-        const score = sp.x + sp.z * 0.5 + strat.balance * Math.abs(newCogY - targetY) + waste * 1e-9;
+        const score =
+          sp.x + sp.z * 0.5 + strat.balance * Math.abs(newCogY - targetY) + waste * 1e-9;
         if (!best || score < best.score - 1e-9) best = { si, o, score };
       }
     }
@@ -274,11 +289,43 @@ function runStrategy(items: CargoItem[], v: Vehicle, strat: Strategy, deadline: 
     const xFirst = strat.split === 'LONGER_FIRST' ? restX >= restY : restX < restY;
     const next: Space[] = [];
     if (xFirst) {
-      next.push({ x: sp.x + a, y: sp.y, z: sp.z, dx: restX, dy: sp.dy, dz: sp.dz, support: sp.support });
-      next.push({ x: sp.x, y: sp.y + b, z: sp.z, dx: a, dy: restY, dz: sp.dz, support: sp.support });
+      next.push({
+        x: sp.x + a,
+        y: sp.y,
+        z: sp.z,
+        dx: restX,
+        dy: sp.dy,
+        dz: sp.dz,
+        support: sp.support,
+      });
+      next.push({
+        x: sp.x,
+        y: sp.y + b,
+        z: sp.z,
+        dx: a,
+        dy: restY,
+        dz: sp.dz,
+        support: sp.support,
+      });
     } else {
-      next.push({ x: sp.x, y: sp.y + b, z: sp.z, dx: sp.dx, dy: restY, dz: sp.dz, support: sp.support });
-      next.push({ x: sp.x + a, y: sp.y, z: sp.z, dx: restX, dy: b, dz: sp.dz, support: sp.support });
+      next.push({
+        x: sp.x,
+        y: sp.y + b,
+        z: sp.z,
+        dx: sp.dx,
+        dy: restY,
+        dz: sp.dz,
+        support: sp.support,
+      });
+      next.push({
+        x: sp.x + a,
+        y: sp.y,
+        z: sp.z,
+        dx: restX,
+        dy: b,
+        dz: sp.dz,
+        support: sp.support,
+      });
     }
     next.push({ x: sp.x, y: sp.y, z: sp.z + c, dx: a, dy: b, dz: sp.dz - c, support: idx });
 
@@ -294,7 +341,10 @@ function runStrategy(items: CargoItem[], v: Vehicle, strat: Strategy, deadline: 
 
 // ── Evaluation ──────────────────────────────────────────────────────────────────
 
-function evaluate(v: Vehicle, placed: Placed[]): Pick<PackResult, 'metrics' | 'violations'> & { cogDev: number } {
+function evaluate(
+  v: Vehicle,
+  placed: Placed[],
+): Pick<PackResult, 'metrics' | 'violations'> & { cogDev: number } {
   const W = placed.reduce((s, p) => s + p.weightKg, 0);
   let cx = v.length * (v.cogTargetX ?? 0.5);
   let cy = v.width / 2;
@@ -306,7 +356,8 @@ function evaluate(v: Vehicle, placed: Placed[]): Pick<PackResult, 'metrics' | 'v
   }
 
   const hasAxles = v.frontAxleX != null && v.rearAxleX != null && v.rearAxleX > v.frontAxleX;
-  const targetX = v.length * (v.cogTargetX ?? (hasAxles ? ((v.frontAxleX! + v.rearAxleX!) / 2) / v.length : 0.5));
+  const targetX =
+    v.length * (v.cogTargetX ?? (hasAxles ? (v.frontAxleX! + v.rearAxleX!) / 2 / v.length : 0.5));
   const tolX = (v.cogToleranceX ?? 0.15) * v.length;
   const tolY = (v.cogToleranceY ?? 0.1) * v.width;
 
@@ -314,10 +365,16 @@ function evaluate(v: Vehicle, placed: Placed[]): Pick<PackResult, 'metrics' | 'v
   const offX = cx - targetX;
   const offY = cy - v.width / 2;
   if (W > 0 && Math.abs(offX) > tolX + EPS) {
-    violations.push({ code: 'COG_X_OUT_OF_TOLERANCE', message: `Центр тяжести смещён на ${Math.abs(Math.round(offX))} см к ${offX < 0 ? 'передней стенке' : 'дверям'} (допуск ${Math.round(tolX)} см)` });
+    violations.push({
+      code: 'COG_X_OUT_OF_TOLERANCE',
+      message: `Центр тяжести смещён на ${Math.abs(Math.round(offX))} см к ${offX < 0 ? 'передней стенке' : 'дверям'} (допуск ${Math.round(tolX)} см)`,
+    });
   }
   if (W > 0 && Math.abs(offY) > tolY + EPS) {
-    violations.push({ code: 'COG_Y_OUT_OF_TOLERANCE', message: `Центр тяжести смещён на ${Math.abs(Math.round(offY))} см к ${offY < 0 ? 'левому' : 'правому'} борту (допуск ${Math.round(tolY)} см)` });
+    violations.push({
+      code: 'COG_Y_OUT_OF_TOLERANCE',
+      message: `Центр тяжести смещён на ${Math.abs(Math.round(offY))} см к ${offY < 0 ? 'левому' : 'правому'} борту (допуск ${Math.round(tolY)} см)`,
+    });
   }
 
   let front: number | null = null;
@@ -329,10 +386,16 @@ function evaluate(v: Vehicle, placed: Placed[]): Pick<PackResult, 'metrics' | 'v
     rear = (W * (cx - v.frontAxleX!) + tare * (tareX - v.frontAxleX!)) / span;
     front = W + tare - rear;
     if (v.maxFrontAxleKg != null && front > v.maxFrontAxleKg + EPS) {
-      violations.push({ code: 'FRONT_AXLE_OVERLOAD', message: `Передняя ось перегружена: ${Math.round(front)} кг при допустимых ${v.maxFrontAxleKg} кг` });
+      violations.push({
+        code: 'FRONT_AXLE_OVERLOAD',
+        message: `Передняя ось перегружена: ${Math.round(front)} кг при допустимых ${v.maxFrontAxleKg} кг`,
+      });
     }
     if (v.maxRearAxleKg != null && rear > v.maxRearAxleKg + EPS) {
-      violations.push({ code: 'REAR_AXLE_OVERLOAD', message: `Задняя ось перегружена: ${Math.round(rear)} кг при допустимых ${v.maxRearAxleKg} кг` });
+      violations.push({
+        code: 'REAR_AXLE_OVERLOAD',
+        message: `Задняя ось перегружена: ${Math.round(rear)} кг при допустимых ${v.maxRearAxleKg} кг`,
+      });
     }
     if (front < 0) {
       violations.push({ code: 'FRONT_AXLE_UNLOADED', message: 'Груз приподнимет переднюю ось' });
@@ -359,7 +422,11 @@ function evaluate(v: Vehicle, placed: Placed[]): Pick<PackResult, 'metrics' | 'v
 
 // ── Public API ──────────────────────────────────────────────────────────────────
 
-export function packVehicle(items: CargoItem[], vehicle: Vehicle, options: PackOptions = {}): PackResult {
+export function packVehicle(
+  items: CargoItem[],
+  vehicle: Vehicle,
+  options: PackOptions = {},
+): PackResult {
   const t0 = performance.now();
   const deadline = t0 + (options.timeLimitMs ?? 5000);
 
@@ -380,14 +447,22 @@ export function packVehicle(items: CargoItem[], vehicle: Vehicle, options: PackO
     tried++;
     const ev = evaluate(vehicle, out.placed);
     // feasibility first, then fewest unplaced, then COG closeness, then fullness
-    const rank = [ev.violations.length > 0 ? 1 : 0, out.unplaced.length, ev.violations.length, ev.cogDev, -ev.metrics.volumeUtilizationPct];
+    const rank = [
+      ev.violations.length > 0 ? 1 : 0,
+      out.unplaced.length,
+      ev.violations.length,
+      ev.cogDev,
+      -ev.metrics.volumeUtilizationPct,
+    ];
     if (!best || lexLess(rank, best.rank)) best = { out, ev, rank };
     if (rank[0] === 0 && rank[1] === 0 && ev.cogDev < 0.02) break; // good enough
   }
 
   const b = best!;
   return {
-    placements: b.out.placed.map(({ item: _item, supportIdx: _s, maxLoad: _m, loadAbove: _l, ...pl }) => pl),
+    placements: b.out.placed.map(
+      ({ item: _item, supportIdx: _s, maxLoad: _m, loadAbove: _l, ...pl }) => pl,
+    ),
     unplaced: b.out.unplaced,
     metrics: b.ev.metrics,
     violations: b.ev.violations,
@@ -422,9 +497,18 @@ export function verifyPlan(items: CargoItem[], v: Vehicle, placements: Placement
     }
     const dims = [p.dx, p.dy, p.dz].sort((a, b) => a - b);
     const orig = [it.l, it.w, it.h].sort((a, b) => a - b);
-    if (dims.some((d, i) => Math.abs(d - orig[i]) > 1e-6)) problems.push(`${p.id}: dimensions changed`);
-    if (it.thisSideUp && Math.abs(p.dz - it.h) > 1e-6) problems.push(`${p.id}: this-side-up violated`);
-    if (p.x < -EPS || p.y < -EPS || p.z < -EPS || p.x + p.dx > v.length + EPS || p.y + p.dy > v.width + EPS || p.z + p.dz > v.height + EPS) {
+    if (dims.some((d, i) => Math.abs(d - orig[i]) > 1e-6))
+      problems.push(`${p.id}: dimensions changed`);
+    if (it.thisSideUp && Math.abs(p.dz - it.h) > 1e-6)
+      problems.push(`${p.id}: this-side-up violated`);
+    if (
+      p.x < -EPS ||
+      p.y < -EPS ||
+      p.z < -EPS ||
+      p.x + p.dx > v.length + EPS ||
+      p.y + p.dy > v.width + EPS ||
+      p.z + p.dz > v.height + EPS
+    ) {
       problems.push(`${p.id}: outside the cargo space`);
     }
   }
@@ -433,7 +517,11 @@ export function verifyPlan(items: CargoItem[], v: Vehicle, placements: Placement
     const a = placements[i];
     for (let j = i + 1; j < placements.length; j++) {
       const b = placements[j];
-      if (overlap(a.x, a.x + a.dx, b.x, b.x + b.dx) && overlap(a.y, a.y + a.dy, b.y, b.y + b.dy) && overlap(a.z, a.z + a.dz, b.z, b.z + b.dz)) {
+      if (
+        overlap(a.x, a.x + a.dx, b.x, b.x + b.dx) &&
+        overlap(a.y, a.y + a.dy, b.y, b.y + b.dy) &&
+        overlap(a.z, a.z + a.dz, b.z, b.z + b.dz)
+      ) {
         problems.push(`${a.id} overlaps ${b.id}`);
       }
     }
@@ -442,7 +530,14 @@ export function verifyPlan(items: CargoItem[], v: Vehicle, placements: Placement
   for (const p of placements) {
     if (p.z > EPS) {
       const s = p.supportId ? byId.get(p.supportId) : undefined;
-      if (!s || Math.abs(s.z + s.dz - p.z) > 1e-6 || p.x < s.x - EPS || p.y < s.y - EPS || p.x + p.dx > s.x + s.dx + EPS || p.y + p.dy > s.y + s.dy + EPS) {
+      if (
+        !s ||
+        Math.abs(s.z + s.dz - p.z) > 1e-6 ||
+        p.x < s.x - EPS ||
+        p.y < s.y - EPS ||
+        p.x + p.dx > s.x + s.dx + EPS ||
+        p.y + p.dy > s.y + s.dy + EPS
+      ) {
         problems.push(`${p.id}: not fully supported`);
       } else if (p.weightKg > s.weightKg + EPS) {
         problems.push(`${p.id}: heavier box on a lighter one (${s.id})`);
@@ -454,7 +549,13 @@ export function verifyPlan(items: CargoItem[], v: Vehicle, placements: Placement
 
   for (const a of placements) {
     for (const b of placements) {
-      if (a.id !== b.id && b.stop > a.stop && b.x >= a.x + a.dx - EPS && overlap(a.y, a.y + a.dy, b.y, b.y + b.dy) && overlap(a.z, a.z + a.dz, b.z, b.z + b.dz)) {
+      if (
+        a.id !== b.id &&
+        b.stop > a.stop &&
+        b.x >= a.x + a.dx - EPS &&
+        overlap(a.y, a.y + a.dy, b.y, b.y + b.dy) &&
+        overlap(a.z, a.z + a.dz, b.z, b.z + b.dz)
+      ) {
         problems.push(`LIFO: ${b.id} (stop ${b.stop}) blocks ${a.id} (stop ${a.stop})`);
       }
     }

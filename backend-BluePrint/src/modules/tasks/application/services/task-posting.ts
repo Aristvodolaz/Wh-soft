@@ -89,12 +89,23 @@ export function planPosting(task: PostingTask, scan: CompletionScan): PostingPla
       return { kind: 'TRANSFER', inventoryItemId, toCellId, quantity };
     }
     case 'COUNT': {
-      const inventoryItemId = requireUuid(scan.inventoryItemId, 'Отсканируйте пересчитываемый товар');
+      const inventoryItemId = requireUuid(
+        scan.inventoryItemId,
+        'Отсканируйте пересчитываемый товар',
+      );
       if (scan.quantity === undefined || !Number.isInteger(scan.quantity) || scan.quantity < 0) {
-        throw AppException.unprocessable('Укажите пересчитанное количество (целое, не меньше нуля)');
+        throw AppException.unprocessable(
+          'Укажите пересчитанное количество (целое, не меньше нуля)',
+        );
       }
-      if (scan.expectedQuantity === undefined || !Number.isInteger(scan.expectedQuantity) || scan.expectedQuantity < 0) {
-        throw AppException.unprocessable('Отсканируйте товар перед пересчётом: нужен остаток на момент скана');
+      if (
+        scan.expectedQuantity === undefined ||
+        !Number.isInteger(scan.expectedQuantity) ||
+        scan.expectedQuantity < 0
+      ) {
+        throw AppException.unprocessable(
+          'Отсканируйте товар перед пересчётом: нужен остаток на момент скана',
+        );
       }
       return {
         kind: 'COUNT',

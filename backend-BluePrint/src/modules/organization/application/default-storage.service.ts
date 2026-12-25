@@ -16,7 +16,11 @@ export const DEFAULT_STORAGE_STORE = Symbol('DEFAULT_STORAGE_STORE');
  */
 export interface DefaultStorageStore {
   /** With a manager, the write joins the caller's transaction and commits or rolls back with it. */
-  ensure(tenantId: string, ids: DefaultStorageIds, manager?: EntityManager): Promise<DefaultStorage>;
+  ensure(
+    tenantId: string,
+    ids: DefaultStorageIds,
+    manager?: EntityManager,
+  ): Promise<DefaultStorage>;
 }
 
 @Injectable()

@@ -13,19 +13,30 @@ import { Sql } from '../../../inventory/application/services/stock-move';
 
 interface PgClient {
   connect(): Promise<void>;
-  query(text: string, params?: unknown[]): Promise<{ rows: Array<Record<string, any>>; rowCount: number }>;
+  query(
+    text: string,
+    params?: unknown[],
+  ): Promise<{ rows: Array<Record<string, any>>; rowCount: number }>;
   end(): Promise<void>;
 }
 
+// eslint-disable-next-line @typescript-eslint/no-var-requires
 const { Client } = require('pg') as { Client: new (config: object) => PgClient };
 
 const enabled = process.env.RUN_STOCK_PG === '1';
 const describePg = enabled ? describe : describe.skip;
 
 function config(): object {
-  const required = ['ORDERS_PG_HOST', 'ORDERS_PG_PORT', 'ORDERS_PG_DATABASE', 'ORDERS_PG_USER', 'ORDERS_PG_PASSWORD'];
+  const required = [
+    'ORDERS_PG_HOST',
+    'ORDERS_PG_PORT',
+    'ORDERS_PG_DATABASE',
+    'ORDERS_PG_USER',
+    'ORDERS_PG_PASSWORD',
+  ];
   const missing = required.filter((name) => !process.env[name]);
-  if (missing.length > 0) throw new Error(`Set ${missing.join(', ')} to run the migrated-schema PG tests.`);
+  if (missing.length > 0)
+    throw new Error(`Set ${missing.join(', ')} to run the migrated-schema PG tests.`);
   const database = process.env.ORDERS_PG_DATABASE as string;
   if (!database.endsWith('_test')) throw new Error('ORDERS_PG_DATABASE must end with _test.');
   return {
@@ -85,20 +96,18 @@ describePg('migrated schema: fulfilment (PostgreSQL integration)', () => {
       `pg-${tenantId}`,
     ]);
     tenants.push(tenantId);
-    await admin.query(`INSERT INTO users (id, tenant_id, first_name, last_name, email) VALUES ($1,$2,'PG','Test',$3)`, [
-      userId,
-      tenantId,
-      `pg-${userId}@example.invalid`,
-    ]);
-    await admin.query(`INSERT INTO warehouses (id, tenant_id, name, code) VALUES ($1,$2,'WH','WH')`, [
-      warehouseId,
-      tenantId,
-    ]);
-    await admin.query(`INSERT INTO products (id, tenant_id, sku, name) VALUES ($1,$2,$3,'Product')`, [
-      productId,
-      tenantId,
-      sku,
-    ]);
+    await admin.query(
+      `INSERT INTO users (id, tenant_id, first_name, last_name, email) VALUES ($1,$2,'PG','Test',$3)`,
+      [userId, tenantId, `pg-${userId}@example.invalid`],
+    );
+    await admin.query(
+      `INSERT INTO warehouses (id, tenant_id, name, code) VALUES ($1,$2,'WH','WH')`,
+      [warehouseId, tenantId],
+    );
+    await admin.query(
+      `INSERT INTO products (id, tenant_id, sku, name) VALUES ($1,$2,$3,'Product')`,
+      [productId, tenantId, sku],
+    );
     return { tenantId, warehouseId, productId, sku, userId };
   }
 
@@ -113,7 +122,10 @@ describePg('migrated schema: fulfilment (PostgreSQL integration)', () => {
   }
 
   /** Draft order with one line. The line is reserved later with applyReserve. */
-  async function newOrder(t: Tenant, requested: number): Promise<{ orderId: string; lineId: string }> {
+  async function newOrder(
+    t: Tenant,
+    requested: number,
+  ): Promise<{ orderId: string; lineId: string }> {
     const orderId = randomUUID();
     const lineId = randomUUID();
     await admin.query(
@@ -147,7 +159,10 @@ describePg('migrated schema: fulfilment (PostgreSQL integration)', () => {
   }
 
   async function stock(lotId: string) {
-    const r = await admin.query(`SELECT quantity, reserved_quantity FROM inventory_items WHERE id = $1`, [lotId]);
+    const r = await admin.query(
+      `SELECT quantity, reserved_quantity FROM inventory_items WHERE id = $1`,
+      [lotId],
+    );
     return { quantity: Number(r.rows[0].quantity), reserved: Number(r.rows[0].reserved_quantity) };
   }
 
@@ -194,7 +209,14 @@ describePg('migrated schema: fulfilment (PostgreSQL integration)', () => {
     return Number(r.rows[0].q);
   }
 
-  function pickInput(t: Tenant, orderId: string, lineId: string, lotId: string, quantity: number, commandId = randomUUID()) {
+  function pickInput(
+    t: Tenant,
+    orderId: string,
+    lineId: string,
+    lotId: string,
+    quantity: number,
+    commandId = randomUUID(),
+  ) {
     return {
       commandId,
       tenantId: t.tenantId,
@@ -237,7 +259,9 @@ describePg('migrated schema: fulfilment (PostgreSQL integration)', () => {
       `SELECT name FROM typeorm_migrations WHERE name IN ('OrderPickShippedQuantity1710000000024','OrderPickShipmentReconcile1710000000025')`,
     );
     if (migrations.rowCount !== 2) {
-      throw new Error('Migrations 024 and 025 must be applied to the test database before these tests run.');
+      throw new Error(
+        'Migrations 024 and 025 must be applied to the test database before these tests run.',
+      );
     }
   }, 15000);
 
@@ -269,7 +293,10 @@ describePg('migrated schema: fulfilment (PostgreSQL integration)', () => {
        WHERE conrelid = 'order_picks'::regclass AND conname IN ('chk_order_picks_shipped','fk_order_picks_line_of_order')
        ORDER BY conname`,
     );
-    expect(guards.rows.map((r) => r.conname)).toEqual(['chk_order_picks_shipped', 'fk_order_picks_line_of_order']);
+    expect(guards.rows.map((r) => r.conname)).toEqual([
+      'chk_order_picks_shipped',
+      'fk_order_picks_line_of_order',
+    ]);
   });
 
   it('migrated schema: the database refuses shipped_quantity above the pick quantity', async () => {
@@ -280,7 +307,9 @@ describePg('migrated schema: fulfilment (PostgreSQL integration)', () => {
     await setStatus(orderId, 'IN_PICKING');
     await pick(await connection(), pickInput(t, orderId, lineId, lot, 5));
     await expect(
-      admin.query(`UPDATE order_picks SET shipped_quantity = quantity + 1 WHERE order_id = $1`, [orderId]),
+      admin.query(`UPDATE order_picks SET shipped_quantity = quantity + 1 WHERE order_id = $1`, [
+        orderId,
+      ]),
     ).rejects.toThrow(/chk_order_picks_shipped/);
   });
 
@@ -294,7 +323,9 @@ describePg('migrated schema: fulfilment (PostgreSQL integration)', () => {
     expect(await stock(lot)).toEqual({ quantity: 100, reserved: 100 });
     expect(await reservedBy(a.orderId, lot)).toBe(60);
     expect(await reservedBy(b.orderId, lot)).toBe(40);
-    await expect(reserve(t, (await newOrder(t, 1)).orderId)).rejects.toThrow(/Insufficient available quantity/);
+    await expect(reserve(t, (await newOrder(t, 1)).orderId)).rejects.toThrow(
+      /Insufficient available quantity/,
+    );
   });
 
   it('scenario B: with A holding 60 and B holding 40 of 100, A cannot pick or ship 70 and B cannot pick or ship 50', async () => {
@@ -310,11 +341,15 @@ describePg('migrated schema: fulfilment (PostgreSQL integration)', () => {
     await setStatus(b.orderId, 'IN_PICKING');
     const client = await connection();
     // A may pick and ship at most its own 60. Pick is bounded by the line and by the allocation.
-    await expect(pick(client, pickInput(t, a.orderId, a.lineId, lot, 70))).rejects.toThrow(/exceeds the line/);
+    await expect(pick(client, pickInput(t, a.orderId, a.lineId, lot, 70))).rejects.toThrow(
+      /exceeds the line/,
+    );
     await pick(client, pickInput(t, a.orderId, a.lineId, lot, 60));
     await expect(ship(client, t, a.orderId, { quantity: 70 })).rejects.toThrow(/no greater than/);
     // B has 50 requested but only 40 allocated: the 41st unit is refused by the allocation.
-    await expect(pick(client, pickInput(t, b.orderId, b.lineId, lot, 50))).rejects.toThrow(/allocated quantity/);
+    await expect(pick(client, pickInput(t, b.orderId, b.lineId, lot, 50))).rejects.toThrow(
+      /allocated quantity/,
+    );
     await pick(client, pickInput(t, b.orderId, b.lineId, lot, 40));
     await expect(ship(client, t, b.orderId, { quantity: 50 })).rejects.toThrow(/no greater than/);
     expect(await stock(lot)).toEqual({ quantity: 100, reserved: 100 });
@@ -347,8 +382,22 @@ describePg('migrated schema: fulfilment (PostgreSQL integration)', () => {
     const clientX = await connection();
     const clientY = await connection();
     const results = await Promise.allSettled([
-      inTx(clientX, (sql) => applyReserve(sql, { tenantId: t.tenantId, orderId: x.orderId, policy: 'FIFO', shortage: 'partial' })),
-      inTx(clientY, (sql) => applyReserve(sql, { tenantId: t.tenantId, orderId: y.orderId, policy: 'FIFO', shortage: 'partial' })),
+      inTx(clientX, (sql) =>
+        applyReserve(sql, {
+          tenantId: t.tenantId,
+          orderId: x.orderId,
+          policy: 'FIFO',
+          shortage: 'partial',
+        }),
+      ),
+      inTx(clientY, (sql) =>
+        applyReserve(sql, {
+          tenantId: t.tenantId,
+          orderId: y.orderId,
+          policy: 'FIFO',
+          shortage: 'partial',
+        }),
+      ),
     ]);
     expect(results.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
     const total = (await reservedBy(x.orderId, lot)) + (await reservedBy(y.orderId, lot));
@@ -453,7 +502,10 @@ describePg('migrated schema: fulfilment (PostgreSQL integration)', () => {
     expect(await stock(lot)).toEqual({ quantity: 60, reserved: 60 });
     expect(await reservedBy(x.orderId, lot)).toBe(60);
     expect(await shipped(x.orderId)).toBe(40);
-    const partialRows = await admin.query(`SELECT partial, deducted FROM order_shipments WHERE order_id = $1 ORDER BY deducted`, [x.orderId]);
+    const partialRows = await admin.query(
+      `SELECT partial, deducted FROM order_shipments WHERE order_id = $1 ORDER BY deducted`,
+      [x.orderId],
+    );
     expect(partialRows.rows).toEqual([{ partial: true, deducted: 40 }]);
 
     const second = await ship(client, t, x.orderId, { quantity: 60 });
@@ -463,7 +515,10 @@ describePg('migrated schema: fulfilment (PostgreSQL integration)', () => {
     expect(await reservedBy(x.orderId, lot)).toBe(0);
     expect(await shipped(x.orderId)).toBe(100);
     expect(await outbound(lot)).toBe(100);
-    const rows = await admin.query(`SELECT partial, deducted FROM order_shipments WHERE order_id = $1 ORDER BY deducted`, [x.orderId]);
+    const rows = await admin.query(
+      `SELECT partial, deducted FROM order_shipments WHERE order_id = $1 ORDER BY deducted`,
+      [x.orderId],
+    );
     expect(rows.rows).toEqual([
       { partial: true, deducted: 40 },
       { partial: false, deducted: 60 },
@@ -476,9 +531,9 @@ describePg('migrated schema: fulfilment (PostgreSQL integration)', () => {
     const x = await newOrder(t, 50);
     await reserve(t, x.orderId, 'partial');
     await setStatus(x.orderId, 'IN_PICKING');
-    await expect(pick(await connection(), pickInput(t, x.orderId, x.lineId, lot, 31))).rejects.toThrow(
-      /exceeds the allocated quantity/,
-    );
+    await expect(
+      pick(await connection(), pickInput(t, x.orderId, x.lineId, lot, 31)),
+    ).rejects.toThrow(/exceeds the allocated quantity/);
   });
 
   it('a shipment above the unshipped picked quantity is refused and changes nothing', async () => {

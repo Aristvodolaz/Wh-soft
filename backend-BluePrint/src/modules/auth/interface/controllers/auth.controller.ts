@@ -1,4 +1,14 @@
-import { Controller, Get, Header, HttpCode, HttpStatus, Post, Req, Res, UseGuards } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Header,
+  HttpCode,
+  HttpStatus,
+  Post,
+  Req,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import {
   ApiBearerAuth,
@@ -34,6 +44,7 @@ type IssuedTokens = TokenResponseDto | Omit<TokenResponseDto, 'refreshToken'>;
 function deliver(req: Request, res: Response, tokens: TokenResponseDto): IssuedTokens {
   if (!isWebClient(req)) return tokens;
   setRefreshCookie(res, tokens.refreshToken);
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const { refreshToken: _omit, ...rest } = tokens;
   return rest;
 }

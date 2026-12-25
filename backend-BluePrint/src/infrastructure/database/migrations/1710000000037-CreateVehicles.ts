@@ -37,9 +37,7 @@ export class CreateVehicles1710000000037 implements MigrationInterface {
     await queryRunner.query(
       `CREATE INDEX IF NOT EXISTS "idx_vehicles_tenant" ON "vehicles" ("tenant_id")`,
     );
-    await queryRunner.query(
-      `ALTER TYPE "public"."task_type_enum" ADD VALUE IF NOT EXISTS 'LOAD'`,
-    );
+    await queryRunner.query(`ALTER TYPE "public"."task_type_enum" ADD VALUE IF NOT EXISTS 'LOAD'`);
   }
 
   public async down(_queryRunner: QueryRunner): Promise<void> {

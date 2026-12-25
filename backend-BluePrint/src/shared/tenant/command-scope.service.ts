@@ -45,7 +45,9 @@ export class CommandScopeService {
     const zone = request.zoneId ? await this.zone(db, request.zoneId) : undefined;
     const cellIds = unique([...(request.cellIds ?? []), request.destinationCellId]);
     const cells = await Promise.all(cellIds.map((id) => this.cell(db, id)));
-    const products = await Promise.all(unique(request.productIds).map((id) => this.product(db, id)));
+    const products = await Promise.all(
+      unique(request.productIds).map((id) => this.product(db, id)),
+    );
     const order = request.orderId ? await this.order(db, request.orderId) : undefined;
     const inventoryItem = request.inventoryItemId
       ? await this.item(db, request.inventoryItemId)

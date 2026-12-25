@@ -240,7 +240,10 @@ export class AnalyticsService {
       shippedMonth: Number(orders.month),
       medianOrderHours: round(orders.hours),
       replenishment: moduleTasks('REPLENISH'),
-      slotting: { ...moduleTasks('TRANSFER'), savedTravelM: Math.round(Number(row('TRANSFER').saved ?? 0)) },
+      slotting: {
+        ...moduleTasks('TRANSFER'),
+        savedTravelM: Math.round(Number(row('TRANSFER').saved ?? 0)),
+      },
       loading: { ...moduleTasks('LOAD'), avgVolumePct: round(row('LOAD').volume) },
     };
   }

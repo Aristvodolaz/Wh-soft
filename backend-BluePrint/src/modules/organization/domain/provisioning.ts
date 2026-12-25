@@ -55,10 +55,14 @@ export interface ValidatedOrganization {
 /** Validates an administrator's draft. Unknown values are refused, never silently mapped. */
 export function validateOrganizationDraft(draft: OrganizationDraft): ValidatedOrganization {
   const name = draft.name?.trim() ?? '';
-  if (name.length < 2 || name.length > 255) throw new ProvisioningValidationError('name must be 2-255 characters');
-  if (!SLUG.test(draft.slug ?? '')) throw new ProvisioningValidationError('slug must be lowercase letters, digits and hyphens');
+  if (name.length < 2 || name.length > 255)
+    throw new ProvisioningValidationError('name must be 2-255 characters');
+  if (!SLUG.test(draft.slug ?? ''))
+    throw new ProvisioningValidationError('slug must be lowercase letters, digits and hyphens');
   if (!PROVISIONING_KEY.test(draft.provisioningKey ?? '')) {
-    throw new ProvisioningValidationError('provisioningKey must be 8-64 letters, digits, "-" or "_"');
+    throw new ProvisioningValidationError(
+      'provisioningKey must be 8-64 letters, digits, "-" or "_"',
+    );
   }
   const profile = draft.operationalProfile as OperationalProfile;
   if (!Object.values(OperationalProfile).includes(profile)) {
@@ -100,7 +104,11 @@ export function validateInvitationEmail(email: string): string {
 }
 
 export function validatePassword(password: string): void {
-  if (typeof password !== 'string' || password.length < MIN_PASSWORD_LENGTH || password.length > 128) {
+  if (
+    typeof password !== 'string' ||
+    password.length < MIN_PASSWORD_LENGTH ||
+    password.length > 128
+  ) {
     throw new ProvisioningValidationError(`password must be ${MIN_PASSWORD_LENGTH}-128 characters`);
   }
   if (!passwordFitsBcrypt(password)) {

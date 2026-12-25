@@ -11,7 +11,8 @@ import '../../../load-env';
 
 export async function deploy(): Promise<void> {
   const { DB_USER: user, DB_PASSWORD: password, DB_OWNER_USER: owner } = process.env;
-  if (!owner || !user || !password) throw new Error('DB_OWNER_USER, DB_USER and DB_PASSWORD are required');
+  if (!owner || !user || !password)
+    throw new Error('DB_OWNER_USER, DB_USER and DB_PASSWORD are required');
   if (owner === user) throw new Error('DB_USER must differ from DB_OWNER_USER');
 
   // Imported after the environment is loaded.
@@ -31,10 +32,14 @@ export async function deploy(): Promise<void> {
         [user, password],
       );
       if (privileged) throw new Error(`Role "${user}" is privileged. Name another role in DB_USER`);
-      await m.query(`${privileged === null ? 'CREATE' : 'ALTER'} ROLE ${role} LOGIN PASSWORD ${secret}`);
+      await m.query(
+        `${privileged === null ? 'CREATE' : 'ALTER'} ROLE ${role} LOGIN PASSWORD ${secret}`,
+      );
       await m.query(`GRANT CONNECT ON DATABASE ${db} TO ${role}`);
       await m.query(`GRANT USAGE ON SCHEMA public TO ${role}`);
-      await m.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${role}`);
+      await m.query(
+        `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${role}`,
+      );
       await m.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${role}`);
       await m.query(`REVOKE INSERT, UPDATE, DELETE ON typeorm_migrations FROM ${role}`);
     });

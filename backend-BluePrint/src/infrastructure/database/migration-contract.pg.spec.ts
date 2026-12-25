@@ -52,9 +52,15 @@ describeIfPg('migration contract (PostgreSQL, migration-created schema)', () => 
       `tb-${tenantB}`,
     ]);
     warehouseA = randomUUID();
-    await client.query(`INSERT INTO warehouses (id, tenant_id, name, code) VALUES ($1,$2,'WH A','WA')`, [warehouseA, tenantA]);
+    await client.query(
+      `INSERT INTO warehouses (id, tenant_id, name, code) VALUES ($1,$2,'WH A','WA')`,
+      [warehouseA, tenantA],
+    );
     productA = randomUUID();
-    await client.query(`INSERT INTO products (id, tenant_id, sku, name) VALUES ($1,$2,'SKU-A','Product A')`, [productA, tenantA]);
+    await client.query(
+      `INSERT INTO products (id, tenant_id, sku, name) VALUES ($1,$2,'SKU-A','Product A')`,
+      [productA, tenantA],
+    );
     inventoryItemA = randomUUID();
     await client.query(
       `INSERT INTO inventory_items (id, tenant_id, warehouse_id, product_id) VALUES ($1,$2,$3,$4)`,
@@ -80,7 +86,9 @@ describeIfPg('migration contract (PostgreSQL, migration-created schema)', () => 
 
   afterAll(async () => {
     if (client) {
-      await client.query(`DELETE FROM tasks WHERE tenant_id IN ($1,$2)`, [tenantA, tenantB]).catch(() => undefined);
+      await client
+        .query(`DELETE FROM tasks WHERE tenant_id IN ($1,$2)`, [tenantA, tenantB])
+        .catch(() => undefined);
       await client.end();
     }
   });
@@ -102,7 +110,10 @@ describeIfPg('migration contract (PostgreSQL, migration-created schema)', () => 
          VALUES ($1,$2,$3,$4,$5,40,'SKU-A')`,
         [randomUUID(), tenantA, orderA1, itemA1, inventoryItemA],
       );
-      const { rows } = await client.query(`SELECT count(*)::int n FROM order_picks WHERE order_id=$1`, [orderA1]);
+      const { rows } = await client.query(
+        `SELECT count(*)::int n FROM order_picks WHERE order_id=$1`,
+        [orderA1],
+      );
       expect(rows[0].n).toBe(1);
     } finally {
       await client.query('ROLLBACK');

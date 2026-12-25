@@ -140,7 +140,11 @@ export class InventoryController {
   @ApiQuery({ name: 'type', required: false })
   @ApiQuery({ name: 'productId', required: false })
   @ApiQuery({ name: 'performedBy', required: false, description: 'Employee (user id)' })
-  @ApiQuery({ name: 'zoneId', required: false, description: 'Zone of the source or the destination cell' })
+  @ApiQuery({
+    name: 'zoneId',
+    required: false,
+    description: 'Zone of the source or the destination cell',
+  })
   @ApiQuery({ name: 'start', required: false, description: 'First local day, YYYY-MM-DD' })
   @ApiQuery({ name: 'end_exclusive', required: false, description: 'Local day after the last one' })
   @ApiQuery({ name: 'timezone', required: false })

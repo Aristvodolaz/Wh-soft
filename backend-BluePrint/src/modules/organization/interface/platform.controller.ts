@@ -1,4 +1,17 @@
-import { Body, Controller, Get, Header, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query, Req, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  HttpCode,
+  HttpStatus,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { Throttle } from '@nestjs/throttler';
 import { CurrentUser, JwtPayload } from '../../../shared/decorators/current-user.decorator';
@@ -7,7 +20,11 @@ import { PlatformAdminsService } from '../application/platform-admins.service';
 import { ProvisioningService } from '../application/provisioning.service';
 import { SubscriptionAdminService } from '../application/subscription-admin.service';
 import { SubscriptionStatus } from '../domain/subscription-state';
-import { ALL_PLATFORM_PERMISSIONS, hasPlatformPermission, PlatformPermission } from '../domain/platform-permissions';
+import {
+  ALL_PLATFORM_PERMISSIONS,
+  hasPlatformPermission,
+  PlatformPermission,
+} from '../domain/platform-permissions';
 import {
   AcceptInvitationDto,
   ActivateOrganizationDto,
@@ -38,7 +55,9 @@ export class PlatformController {
   me(@Req() req: { platformRole: string }) {
     return {
       role: req.platformRole,
-      permissions: ALL_PLATFORM_PERMISSIONS.filter((p) => hasPlatformPermission(req.platformRole, p)),
+      permissions: ALL_PLATFORM_PERMISSIONS.filter((p) =>
+        hasPlatformPermission(req.platformRole, p),
+      ),
     };
   }
 
@@ -69,13 +88,23 @@ export class PlatformController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: ChangeSubscriptionDto,
   ) {
-    return this.subscriptions.changeStatus(actor.sub, id, dto.status as SubscriptionStatus, dto.reason, dto.idempotencyKey);
+    return this.subscriptions.changeStatus(
+      actor.sub,
+      id,
+      dto.status as SubscriptionStatus,
+      dto.reason,
+      dto.idempotencyKey,
+    );
   }
 
   @Post('organizations/:id/subscription/plan')
   @HttpCode(HttpStatus.OK)
   @RequirePlatformPermission(PlatformPermission.SUBSCRIPTIONS_MANAGE)
-  assignPlan(@CurrentUser() actor: JwtPayload, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AssignPlanDto) {
+  assignPlan(
+    @CurrentUser() actor: JwtPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AssignPlanDto,
+  ) {
     return this.subscriptions.assignPlan(actor.sub, id, {
       plan: dto.plan,
       modules: dto.modules,
@@ -98,7 +127,11 @@ export class PlatformController {
   @Post('organizations/:id/trial/extend')
   @HttpCode(HttpStatus.OK)
   @RequirePlatformPermission(PlatformPermission.TRIALS_MANAGE)
-  extendTrial(@CurrentUser() actor: JwtPayload, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ExtendTrialDto) {
+  extendTrial(
+    @CurrentUser() actor: JwtPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ExtendTrialDto,
+  ) {
     return this.subscriptions.extendTrial(actor.sub, id, {
       preset: dto.preset,
       until: dto.until,
@@ -127,7 +160,11 @@ export class PlatformController {
   @Post('organizations/:id/suspend')
   @HttpCode(HttpStatus.OK)
   @RequirePlatformPermission(PlatformPermission.ORGANIZATIONS_SUSPEND)
-  async suspend(@CurrentUser() actor: JwtPayload, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ReasonDto) {
+  async suspend(
+    @CurrentUser() actor: JwtPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ReasonDto,
+  ) {
     await this.provisioning.suspendOrganization(actor.sub, id, dto.reason);
     return { suspended: true };
   }
@@ -135,7 +172,11 @@ export class PlatformController {
   @Post('organizations/:id/reactivate')
   @HttpCode(HttpStatus.OK)
   @RequirePlatformPermission(PlatformPermission.ORGANIZATIONS_REACTIVATE)
-  async reactivate(@CurrentUser() actor: JwtPayload, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ReasonDto) {
+  async reactivate(
+    @CurrentUser() actor: JwtPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ReasonDto,
+  ) {
     await this.provisioning.reactivateOrganization(actor.sub, id, dto.reason);
     return { reactivated: true };
   }
@@ -157,7 +198,11 @@ export class PlatformController {
   @HttpCode(HttpStatus.OK)
   @Header('Cache-Control', 'no-store')
   @RequirePlatformPermission(PlatformPermission.INVITATIONS_CREATE)
-  reissueInvitation(@CurrentUser() actor: JwtPayload, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ReasonDto) {
+  reissueInvitation(
+    @CurrentUser() actor: JwtPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ReasonDto,
+  ) {
     return this.provisioning.reissueInvitation(actor.sub, id, dto.reason);
   }
 
@@ -169,7 +214,9 @@ export class PlatformController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: ReasonDto,
   ) {
-    return this.provisioning.revokeInvitation(actor.sub, id, dto.reason).then(() => ({ revoked: true }));
+    return this.provisioning
+      .revokeInvitation(actor.sub, id, dto.reason)
+      .then(() => ({ revoked: true }));
   }
 
   @Post('administrators')

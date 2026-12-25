@@ -182,7 +182,12 @@ export class ReplenishmentService {
       `SELECT to_char(CURRENT_DATE, 'YYYY-MM-DD') AS today`,
     );
     const byProduct = new Map<string, Array<{ day: string; qty: number }>>();
-    const loaded = await this.history.loadForForecast(tenantId, warehouseId, windowDays, demandRows);
+    const loaded = await this.history.loadForForecast(
+      tenantId,
+      warehouseId,
+      windowDays,
+      demandRows,
+    );
     for (const r of [...demandRows, ...loaded]) {
       const list = byProduct.get(r.product_id) ?? [];
       list.push({ day: r.day, qty: Number(r.qty) });
@@ -304,7 +309,8 @@ export class ReplenishmentService {
 
     await this.dataSource.transaction(async (manager) => {
       const sql = {
-        query: async (text: string, params?: unknown[]) => rowsOf(await manager.query(text, params)),
+        query: async (text: string, params?: unknown[]) =>
+          rowsOf(await manager.query(text, params)),
       };
       await lockWarehousePlans(sql, warehouseId);
       const open = (await sql.query(

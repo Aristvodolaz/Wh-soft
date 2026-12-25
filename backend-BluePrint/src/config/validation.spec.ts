@@ -11,20 +11,30 @@ describe('environment validation', () => {
     JWT_SECRET: 'a'.repeat(64),
     JWT_REFRESH_SECRET: 'b'.repeat(64),
   };
-  const error = (change: Record<string, unknown>) => validationSchema.validate({ ...env, ...change }).error?.message;
+  const error = (change: Record<string, unknown>) =>
+    validationSchema.validate({ ...env, ...change }).error?.message;
 
   it('production refuses short, example and repeated secrets', () => {
     expect(error({})).toBeUndefined();
     expect(error({ JWT_SECRET: 'short' })).toMatch(/JWT_SECRET/);
-    expect(error({ JWT_SECRET: 'your-super-secret-jwt-key-minimum-32-characters-long' })).toMatch(/example secret/);
+    expect(error({ JWT_SECRET: 'your-super-secret-jwt-key-minimum-32-characters-long' })).toMatch(
+      /example secret/,
+    );
     expect(error({ JWT_REFRESH_SECRET: env.JWT_SECRET })).toMatch(/JWT_REFRESH_SECRET/);
   });
 
   it('development keeps the example secrets working, and NODE_ENV=production is the default for APP_ENV', () => {
-    expect(error({ APP_ENV: 'development', JWT_SECRET: 'your-super-secret-jwt-key-minimum-32-characters-long' })).toBeUndefined();
+    expect(
+      error({
+        APP_ENV: 'development',
+        JWT_SECRET: 'your-super-secret-jwt-key-minimum-32-characters-long',
+      }),
+    ).toBeUndefined();
     const saved = process.env.NODE_ENV;
     process.env.NODE_ENV = 'production';
-    expect(validationSchema.validate({ ...env, APP_ENV: undefined }).value.APP_ENV).toBe('production');
+    expect(validationSchema.validate({ ...env, APP_ENV: undefined }).value.APP_ENV).toBe(
+      'production',
+    );
     process.env.NODE_ENV = saved;
   });
 });

@@ -35,7 +35,8 @@ function start(): Worker {
   const stopped = (reason: unknown) => {
     if (worker !== started) return;
     worker = null; // the next check starts a new thread
-    for (const { reject } of waiting.values()) reject(new Error(`password check stopped: ${reason}`));
+    for (const { reject } of waiting.values())
+      reject(new Error(`password check stopped: ${reason}`));
     waiting.clear();
   };
   started.on('error', stopped);

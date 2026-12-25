@@ -25,19 +25,27 @@ describe('validateOrganizationDraft', () => {
   });
 
   it('refuses an unknown operational profile instead of mapping it', () => {
-    expect(() => validateOrganizationDraft({ ...draft, operationalProfile: 'ENTERPRISE' })).toThrow(ProvisioningValidationError);
+    expect(() => validateOrganizationDraft({ ...draft, operationalProfile: 'ENTERPRISE' })).toThrow(
+      ProvisioningValidationError,
+    );
   });
 
   it('refuses an unsupported industry', () => {
-    expect(() => validateOrganizationDraft({ ...draft, industryProfile: 'MINING' })).toThrow(ProvisioningValidationError);
+    expect(() => validateOrganizationDraft({ ...draft, industryProfile: 'MINING' })).toThrow(
+      ProvisioningValidationError,
+    );
   });
 
   it('refuses an unknown capability rather than granting it', () => {
-    expect(() => validateOrganizationDraft({ ...draft, capabilities: ['FREE_EVERYTHING'] })).toThrow(/unknown capability/);
+    expect(() =>
+      validateOrganizationDraft({ ...draft, capabilities: ['FREE_EVERYTHING'] }),
+    ).toThrow(/unknown capability/);
   });
 
   it('refuses a slug that is not lowercase kebab-case', () => {
-    expect(() => validateOrganizationDraft({ ...draft, slug: 'Bad Slug' })).toThrow(ProvisioningValidationError);
+    expect(() => validateOrganizationDraft({ ...draft, slug: 'Bad Slug' })).toThrow(
+      ProvisioningValidationError,
+    );
   });
 });
 
@@ -61,16 +69,24 @@ describe('invitationIsOpen', () => {
   const past = new Date('2027-06-01T00:00:00Z');
 
   it('accepts an unused, unrevoked, unexpired invitation', () => {
-    expect(invitationIsOpen({ expiresAt: future, consumedAt: null, revokedAt: null }, now)).toBe(true);
+    expect(invitationIsOpen({ expiresAt: future, consumedAt: null, revokedAt: null }, now)).toBe(
+      true,
+    );
   });
   it('rejects an expired invitation', () => {
-    expect(invitationIsOpen({ expiresAt: past, consumedAt: null, revokedAt: null }, now)).toBe(false);
+    expect(invitationIsOpen({ expiresAt: past, consumedAt: null, revokedAt: null }, now)).toBe(
+      false,
+    );
   });
   it('rejects a consumed invitation (single use)', () => {
-    expect(invitationIsOpen({ expiresAt: future, consumedAt: now, revokedAt: null }, now)).toBe(false);
+    expect(invitationIsOpen({ expiresAt: future, consumedAt: now, revokedAt: null }, now)).toBe(
+      false,
+    );
   });
   it('rejects a revoked invitation', () => {
-    expect(invitationIsOpen({ expiresAt: future, consumedAt: null, revokedAt: now }, now)).toBe(false);
+    expect(invitationIsOpen({ expiresAt: future, consumedAt: null, revokedAt: now }, now)).toBe(
+      false,
+    );
   });
 });
 

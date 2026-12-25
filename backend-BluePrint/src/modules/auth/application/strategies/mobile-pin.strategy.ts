@@ -25,9 +25,15 @@ export class MobilePinStrategy extends PassportStrategy(Strategy, 'mobile-pin') 
 
   async validate(req: Request, email: string, pin: string): Promise<User> {
     const { tenantSlug } = req.body as MobilePinLoginDto;
-    if (typeof email !== 'string' || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
-        typeof pin !== 'string' || !/^\d{4,8}$/.test(pin) ||
-        typeof tenantSlug !== 'string' || !/^[a-z0-9][a-z0-9-]{0,62}$/.test(tenantSlug)) {
+    if (
+      typeof email !== 'string' ||
+      email.length > 254 ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+      typeof pin !== 'string' ||
+      !/^\d{4,8}$/.test(pin) ||
+      typeof tenantSlug !== 'string' ||
+      !/^[a-z0-9][a-z0-9-]{0,62}$/.test(tenantSlug)
+    ) {
       throw new BadRequestException('Invalid PIN login input');
     }
     return this.authService.validatePin(email.trim().toLowerCase(), pin, tenantSlug);

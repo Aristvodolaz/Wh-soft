@@ -105,7 +105,9 @@ export async function applyPick(
       [input.orderId, input.tenantId, input.orderItemId ?? null],
     ),
   );
-  const line = lines.find((item) => item.sku === code || (item.barcode && barcodeForms(code).includes(item.barcode)));
+  const line = lines.find(
+    (item) => item.sku === code || (item.barcode && barcodeForms(code).includes(item.barcode)),
+  );
   if (!line) throw AppException.unprocessable('Scan does not match an order line');
   const picked = Number(line.picked_quantity);
   const requested = Number(line.requested_quantity);
@@ -326,7 +328,11 @@ export async function applyShip(
 
   for (const lotId of [...perLot.keys()].sort()) {
     const deduct = perLot.get(lotId) ?? 0;
-    const rows = list<{ id: string; quantity: number | string; reserved_quantity: number | string }>(
+    const rows = list<{
+      id: string;
+      quantity: number | string;
+      reserved_quantity: number | string;
+    }>(
       await sql.query(
         `SELECT id, quantity, reserved_quantity FROM inventory_items
          WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,

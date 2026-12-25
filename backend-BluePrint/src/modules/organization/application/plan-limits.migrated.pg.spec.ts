@@ -30,7 +30,8 @@ import { SubscriptionAdminService } from './subscription-admin.service';
   afterAll(async () => {
     for (const t of tenants) {
       await ds.query(`DELETE FROM platform_audit_log WHERE target_tenant_id = $1`, [t]);
-      for (const table of ['warehouses', 'users']) await ds.query(`DELETE FROM ${table} WHERE tenant_id = $1`, [t]);
+      for (const table of ['warehouses', 'users'])
+        await ds.query(`DELETE FROM ${table} WHERE tenant_id = $1`, [t]);
       await ds.query(`DELETE FROM tenants WHERE id = $1`, [t]);
     }
     await ds?.destroy();
@@ -53,9 +54,13 @@ import { SubscriptionAdminService } from './subscription-admin.service';
       [t, `${randomUUID()}@example.invalid`, active],
     );
   const addWarehouse = (t: string) =>
-    ds.query(`INSERT INTO warehouses (tenant_id, name, code) VALUES ($1, 'W', $2)`, [t, randomUUID().slice(0, 8)]);
+    ds.query(`INSERT INTO warehouses (tenant_id, name, code) VALUES ($1, 'W', $2)`, [
+      t,
+      randomUUID().slice(0, 8),
+    ]);
   const activeUsers = async (t: string) =>
-    (await ds.query(`SELECT count(*)::int n FROM users WHERE tenant_id = $1 AND is_active`, [t]))[0].n;
+    (await ds.query(`SELECT count(*)::int n FROM users WHERE tenant_id = $1 AND is_active`, [t]))[0]
+      .n;
 
   it('an organisation without an assigned plan is not limited by the old column defaults', async () => {
     const t = await tenant();
@@ -67,14 +72,20 @@ import { SubscriptionAdminService } from './subscription-admin.service';
 
   it('STARTER: 10 active users and one warehouse, also for concurrent inserts and reactivation', async () => {
     const [t, other] = [await tenant(), await tenant()];
-    await service.assignPlan(actor, t, { plan: 'STARTER', modules: [PlanModule.SLOTTING], reason: 'test' });
+    await service.assignPlan(actor, t, {
+      plan: 'STARTER',
+      modules: [PlanModule.SLOTTING],
+      reason: 'test',
+    });
     for (let i = 0; i < 9; i++) await addUser(t);
     const [{ id: blocked }] = await addUser(t, false);
 
     const results = await Promise.allSettled([addUser(t), addUser(t), addUser(t)]);
     expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
     expect(await activeUsers(t)).toBe(10);
-    await expect(ds.query(`UPDATE users SET is_active = true WHERE id = $1`, [blocked])).rejects.toThrow('PLAN_USER_LIMIT');
+    await expect(
+      ds.query(`UPDATE users SET is_active = true WHERE id = $1`, [blocked]),
+    ).rejects.toThrow('PLAN_USER_LIMIT');
     await addUser(other); // another organisation is not affected
 
     await addWarehouse(t);
@@ -89,24 +100,46 @@ import { SubscriptionAdminService } from './subscription-admin.service';
     const json = jest.fn();
     const status = jest.fn(() => ({ json }));
     new HttpExceptionFilter().catch(error, {
-      switchToHttp: () => ({ getResponse: () => ({ status }), getRequest: () => ({ url: '/x', method: 'POST' }) }),
+      switchToHttp: () => ({
+        getResponse: () => ({ status }),
+        getRequest: () => ({ url: '/x', method: 'POST' }),
+      }),
     } as unknown as ArgumentsHost);
     expect(status).toHaveBeenCalledWith(409);
-    expect(json.mock.calls[0][0]).toMatchObject({ code: 'PLAN_WAREHOUSE_LIMIT', details: { limit: 1 } });
+    expect(json.mock.calls[0][0]).toMatchObject({
+      code: 'PLAN_WAREHOUSE_LIMIT',
+      details: { limit: 1 },
+    });
   });
 
   it('upgrade lifts the limit, downgrade below the usage is refused, a repeated key changes nothing', async () => {
     const t = await tenant();
-    await expect(service.changeStatus(actor, t, SubscriptionStatus.ACTIVE, 'no plan')).rejects.toThrow('assign a plan');
+    await expect(
+      service.changeStatus(actor, t, SubscriptionStatus.ACTIVE, 'no plan'),
+    ).rejects.toThrow('assign a plan');
     const assigned = { plan: 'ENTERPRISE' as const, reason: 'test', key: 'plan-key-0001' };
     expect((await service.assignPlan(actor, t, assigned)).changed).toBe(true);
     expect((await service.assignPlan(actor, t, assigned)).changed).toBe(false);
     for (let i = 0; i < 11; i++) await addUser(t);
     await addWarehouse(t);
     await addWarehouse(t);
-    await expect(service.assignPlan(actor, t, { plan: 'STARTER', reason: 'test' })).rejects.toThrow('the plan allows');
-    expect((await service.changeStatus(actor, t, SubscriptionStatus.ACTIVE, 'contract')).subscriptionStatus).toBe('ACTIVE');
-    expect(await service.card(t)).toMatchObject({ plan: 'ENTERPRISE', maxUsers: null, planModules: null, userCount: 11, warehouseCount: 2 });
-    expect((await service.history(t)).map((h: { operation: string }) => h.operation)).toEqual(['SUBSCRIPTION_STATUS_CHANGED', 'PLAN_ASSIGNED']);
+    await expect(service.assignPlan(actor, t, { plan: 'STARTER', reason: 'test' })).rejects.toThrow(
+      'the plan allows',
+    );
+    expect(
+      (await service.changeStatus(actor, t, SubscriptionStatus.ACTIVE, 'contract'))
+        .subscriptionStatus,
+    ).toBe('ACTIVE');
+    expect(await service.card(t)).toMatchObject({
+      plan: 'ENTERPRISE',
+      maxUsers: null,
+      planModules: null,
+      userCount: 11,
+      warehouseCount: 2,
+    });
+    expect((await service.history(t)).map((h: { operation: string }) => h.operation)).toEqual([
+      'SUBSCRIPTION_STATUS_CHANGED',
+      'PLAN_ASSIGNED',
+    ]);
   });
 });

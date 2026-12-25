@@ -35,7 +35,9 @@ export function localDateStartToUtcIso(dateStr: string, tzName: string): string 
     minute: '2-digit',
     second: '2-digit',
   });
-  const parts = Object.fromEntries(dtf.formatToParts(new Date(utcGuess)).map((p) => [p.type, p.value]));
+  const parts = Object.fromEntries(
+    dtf.formatToParts(new Date(utcGuess)).map((p) => [p.type, p.value]),
+  );
   const tzAsUtc = Date.UTC(
     Number(parts.year),
     Number(parts.month) - 1,
@@ -98,9 +100,10 @@ export class OrderRepository {
         osConds.push('os.created_at < :endUtc');
         conds.push('order.shipped_at < :endUtc');
       }
-      const shippedAtClause = conds.length > 0
-        ? `(order.shipped_at IS NOT NULL AND ${conds.join(' AND ')} AND order.status != 'CANCELLED')`
-        : 'FALSE';
+      const shippedAtClause =
+        conds.length > 0
+          ? `(order.shipped_at IS NOT NULL AND ${conds.join(' AND ')} AND order.status != 'CANCELLED')`
+          : 'FALSE';
       if (filters.status === OrderStatus.SHIPPED) {
         qb.andWhere(shippedAtClause, params);
       } else {
@@ -111,7 +114,10 @@ export class OrderRepository {
       }
     }
 
-    return limitToListPage(qb, filters, ['"order"."order_number"', '"order"."customer_name"']).getMany();
+    return limitToListPage(qb, filters, [
+      '"order"."order_number"',
+      '"order"."customer_name"',
+    ]).getMany();
   }
 
   findById(id: string, tenantId: string): Promise<Order | null> {

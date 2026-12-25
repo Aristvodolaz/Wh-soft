@@ -21,7 +21,10 @@ describePg('list pages (PostgreSQL, migrated schema)', () => {
   const [tenantId, warehouseId, otherWarehouseId] = [randomUUID(), randomUUID(), randomUUID()];
 
   /** Follows the cursor to the end, as the web does, and returns every id it was given. */
-  const walk = async (load: (query: ListQuery) => Promise<Array<{ id: string; createdAt: Date }>>, search?: string) => {
+  const walk = async (
+    load: (query: ListQuery) => Promise<Array<{ id: string; createdAt: Date }>>,
+    search?: string,
+  ) => {
     const ids: string[] = [];
     let cursor: string | undefined;
     do {
@@ -47,14 +50,20 @@ describePg('list pages (PostgreSQL, migrated schema)', () => {
       entities: [join(__dirname, '../../../**/*.entity.ts')],
     });
     await ds.initialize();
-    await ds.query(`INSERT INTO tenants (id, name, slug) VALUES ($1::uuid,'L',$2)`, [tenantId, `list-${tenantId}`]);
+    await ds.query(`INSERT INTO tenants (id, name, slug) VALUES ($1::uuid,'L',$2)`, [
+      tenantId,
+      `list-${tenantId}`,
+    ]);
     await ds.query(
       `INSERT INTO warehouses (id, tenant_id, name, code) VALUES ($1,$3,'W','W'), ($2,$3,'V','V')`,
       [warehouseId, otherWarehouseId, tenantId],
     );
     // One statement per table: rows of one transaction differ by microseconds only, or not at all.
     const at = `'2026-03-10T09:00:00.000100Z'::timestamptz + (n % 4) * interval '200 microseconds'`;
-    await ds.query(`INSERT INTO products (tenant_id, sku, name, created_at) SELECT $1, 'S-' || n, 'Кофе ' || n, ${at} FROM generate_series(1,8) n`, [tenantId]);
+    await ds.query(
+      `INSERT INTO products (tenant_id, sku, name, created_at) SELECT $1, 'S-' || n, 'Кофе ' || n, ${at} FROM generate_series(1,8) n`,
+      [tenantId],
+    );
     await ds.query(
       `INSERT INTO inventory_items (tenant_id, warehouse_id, product_id, quantity, created_at)
        SELECT p.tenant_id, $2, p.id, 5, ${at} FROM (SELECT *, row_number() OVER () n FROM products WHERE tenant_id = $1) p`,
@@ -79,7 +88,14 @@ describePg('list pages (PostgreSQL, migrated schema)', () => {
 
   afterAll(async () => {
     if (!ds?.isInitialized) return;
-    for (const table of ['tasks', 'orders', 'inventory_movements', 'inventory_items', 'products', 'warehouses'])
+    for (const table of [
+      'tasks',
+      'orders',
+      'inventory_movements',
+      'inventory_items',
+      'products',
+      'warehouses',
+    ])
       await ds.query(`DELETE FROM ${table} WHERE tenant_id = $1`, [tenantId]);
     await ds.query(`DELETE FROM tenants WHERE id = $1`, [tenantId]);
     await ds.destroy();
@@ -108,14 +124,20 @@ describePg('list pages (PostgreSQL, migrated schema)', () => {
     const movements = new InventoryMovementRepository(ds.getRepository(InventoryMovement));
     const ids = await walk((query) => {
       const [createdAt, id] = query.cursor?.split('|') ?? [];
-      return movements.findPage({ tenantId, warehouseId, limit: 4, cursor: id ? { createdAt, id } : undefined });
+      return movements.findPage({
+        tenantId,
+        warehouseId,
+        limit: 4,
+        cursor: id ? { createdAt, id } : undefined,
+      });
     });
     expect([ids.length, new Set(ids).size]).toEqual([8, 8]);
   });
 
   it('limits tasks to the allowed warehouses before it cuts the page', async () => {
     const tasks = new TaskRepository(ds.getRepository(Task));
-    const allowed = (allowedWarehouseIds: string[] | null) => walk((q) => tasks.findAllByTenant(tenantId, { ...q, allowedWarehouseIds }));
+    const allowed = (allowedWarehouseIds: string[] | null) =>
+      walk((q) => tasks.findAllByTenant(tenantId, { ...q, allowedWarehouseIds }));
     expect((await allowed([otherWarehouseId])).length).toBe(4);
     expect((await allowed([])).length).toBe(0);
     expect((await allowed(null)).length).toBe(12);

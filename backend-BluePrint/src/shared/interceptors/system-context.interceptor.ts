@@ -14,7 +14,8 @@ const SYSTEM_PREFIXES = ['platform', 'auth/invitations'];
 @Injectable()
 export class SystemContextInterceptor implements NestInterceptor {
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
-    if (!hasPrefix(Reflect.getMetadata(PATH_METADATA, context.getClass()), SYSTEM_PREFIXES)) return next.handle();
+    if (!hasPrefix(Reflect.getMetadata(PATH_METADATA, context.getClass()), SYSTEM_PREFIXES))
+      return next.handle();
     return new Observable((subscriber) => runAsSystem(() => next.handle().subscribe(subscriber)));
   }
 }

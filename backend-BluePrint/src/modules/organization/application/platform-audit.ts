@@ -16,6 +16,13 @@ export async function writePlatformAudit(
   await m.query(
     `INSERT INTO platform_audit_log (actor_user_id, target_tenant_id, operation, previous_values, new_values, reason)
      VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6)`,
-    [actorId, tenantId, operation, previous ? JSON.stringify(previous) : null, next ? JSON.stringify(next) : null, reason],
+    [
+      actorId,
+      tenantId,
+      operation,
+      previous ? JSON.stringify(previous) : null,
+      next ? JSON.stringify(next) : null,
+      reason,
+    ],
   );
 }

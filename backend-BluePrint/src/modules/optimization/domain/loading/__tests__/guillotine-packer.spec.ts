@@ -73,11 +73,16 @@ describe('packVehicle', () => {
   it('honours “this side up”', () => {
     const v: Vehicle = { length: 100, width: 50, height: 50, maxPayloadKg: 100 };
     // 40×90×40 could only fit lying with w along x — still possible keeping h=40 vertical
-    const items: CargoItem[] = [{ id: 'x', l: 40, w: 90, h: 40, weightKg: 5, stop: 1, thisSideUp: true }];
+    const items: CargoItem[] = [
+      { id: 'x', l: 40, w: 90, h: 40, weightKg: 5, stop: 1, thisSideUp: true },
+    ];
     const res = packVehicle(items, v);
     expect(res.placements[0].dz).toBe(40);
     // 60 tall cannot stand: only fits on its side, which is forbidden
-    const tall = packVehicle([{ id: 't', l: 80, w: 40, h: 60, weightKg: 5, stop: 1, thisSideUp: true }], v);
+    const tall = packVehicle(
+      [{ id: 't', l: 80, w: 40, h: 60, weightKg: 5, stop: 1, thisSideUp: true }],
+      v,
+    );
     expect(tall.unplaced[0].reason).toBe('TOO_LARGE');
   });
 
@@ -110,7 +115,14 @@ describe('packVehicle', () => {
 
   it('LIFO: first drop is closest to the door, last drop deepest', () => {
     const v: Vehicle = { length: 300, width: 60, height: 60, maxPayloadKg: 1000 };
-    const items: CargoItem[] = [1, 2, 3].map((s) => ({ id: `s${s}`, l: 80, w: 60, h: 60, weightKg: 20, stop: s }));
+    const items: CargoItem[] = [1, 2, 3].map((s) => ({
+      id: `s${s}`,
+      l: 80,
+      w: 60,
+      h: 60,
+      weightKg: 20,
+      stop: s,
+    }));
     const res = packVehicle(items, v);
     const x = (id: string) => res.placements.find((p) => p.id === id)!.x;
     expect(x('s3')).toBeLessThan(x('s2'));
@@ -120,7 +132,14 @@ describe('packVehicle', () => {
 
   it('enforces the payload limit', () => {
     const v: Vehicle = { length: 400, width: 200, height: 200, maxPayloadKg: 100 };
-    const items: CargoItem[] = Array.from({ length: 5 }, (_, i) => ({ id: `p${i}`, l: 50, w: 50, h: 50, weightKg: 30, stop: 1 }));
+    const items: CargoItem[] = Array.from({ length: 5 }, (_, i) => ({
+      id: `p${i}`,
+      l: 50,
+      w: 50,
+      h: 50,
+      weightKg: 30,
+      stop: 1,
+    }));
     const res = packVehicle(items, v);
     expect(res.metrics.loadedWeightKg).toBeLessThanOrEqual(100);
     expect(res.unplaced.every((u) => u.reason === 'PAYLOAD_EXCEEDED')).toBe(true);
@@ -135,7 +154,10 @@ describe('packVehicle', () => {
     expect(res.metrics.frontAxleKg!).toBeLessThanOrEqual(1800);
     expect(res.metrics.rearAxleKg!).toBeLessThanOrEqual(2000);
     // axle loads must add up to cargo + tare
-    expect(res.metrics.frontAxleKg! + res.metrics.rearAxleKg!).toBeCloseTo(res.metrics.loadedWeightKg + 2200, 0);
+    expect(res.metrics.frontAxleKg! + res.metrics.rearAxleKg!).toBeCloseTo(
+      res.metrics.loadedWeightKg + 2200,
+      0,
+    );
   });
 
   it('reports an axle violation when cargo is too concentrated to balance', () => {
@@ -143,7 +165,9 @@ describe('packVehicle', () => {
     const items: CargoItem[] = [{ id: 'dense', l: 100, w: 100, h: 100, weightKg: 1500, stop: 1 }];
     const res = packVehicle(items, v);
     expect(res.placements).toHaveLength(1);
-    expect(res.violations.some((x) => x.code.includes('AXLE') || x.code.includes('COG'))).toBe(true);
+    expect(res.violations.some((x) => x.code.includes('AXLE') || x.code.includes('COG'))).toBe(
+      true,
+    );
     expect(res.feasible).toBe(false);
   });
 });

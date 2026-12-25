@@ -1,4 +1,12 @@
-import { Controller, Get, Param, ParseEnumPipe, ParseUUIDPipe, Query, UseGuards } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Param,
+  ParseEnumPipe,
+  ParseUUIDPipe,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import {
   ApiBearerAuth,
@@ -115,7 +123,8 @@ export class AnalyticsController {
   @Get('performance')
   @Roles(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER, Role.ANALYST)
   @ApiOperation({
-    summary: 'Точность сборки, скорость обработки заказов и итоги трёх модулей оптимизации за 30 дней',
+    summary:
+      'Точность сборки, скорость обработки заказов и итоги трёх модулей оптимизации за 30 дней',
   })
   @ApiQuery({ name: 'warehouseId', type: String, required: true })
   @ApiOkResponse({ type: PerformanceDto })
@@ -128,11 +137,23 @@ export class AnalyticsController {
 
   @Get('reports/:kind')
   @Roles(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER, Role.ANALYST)
-  @ApiOperation({ summary: 'Строки отчёта для выгрузки: остатки, операции, заказы, работа сотрудников' })
+  @ApiOperation({
+    summary: 'Строки отчёта для выгрузки: остатки, операции, заказы, работа сотрудников',
+  })
   @ApiParam({ name: 'kind', enum: REPORT_KINDS })
   @ApiQuery({ name: 'warehouseId', type: String, required: true })
-  @ApiQuery({ name: 'from', required: false, example: '2026-12-01', description: 'Первый день; для остатков не нужен' })
-  @ApiQuery({ name: 'to', required: false, example: '2026-12-24', description: 'Последний день включительно' })
+  @ApiQuery({
+    name: 'from',
+    required: false,
+    example: '2026-12-01',
+    description: 'Первый день; для остатков не нужен',
+  })
+  @ApiQuery({
+    name: 'to',
+    required: false,
+    example: '2026-12-24',
+    description: 'Последний день включительно',
+  })
   @ApiOkResponse({ type: ReportDto })
   getReport(
     @CurrentUser() user: JwtPayload,
@@ -177,6 +198,12 @@ export class AnalyticsController {
     @Query('from') from: string,
     @Query('to') to?: string,
   ): Promise<EmployeeKpiDto> {
-    return this.analyticsService.getEmployeeKpi(user.tenantId, userId, from, to, user.read_warehouses);
+    return this.analyticsService.getEmployeeKpi(
+      user.tenantId,
+      userId,
+      from,
+      to,
+      user.read_warehouses,
+    );
   }
 }

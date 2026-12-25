@@ -1,4 +1,9 @@
-import { Capability, entitlementsForModules, effectiveCapabilities, OperationalProfile } from './capability.model';
+import {
+  Capability,
+  entitlementsForModules,
+  effectiveCapabilities,
+  OperationalProfile,
+} from './capability.model';
 import { buildCapabilityView } from './capability-view';
 import { SubscriptionStatus } from './subscription-state';
 import { PlanModule } from './plan';
@@ -56,13 +61,23 @@ describe('entitlements are separate from user permissions', () => {
 
   it('the trial opens every module; afterwards the assigned ones apply', () => {
     const base = {
-      subscriptionPlan: 'STARTER', operationalProfile: 'WMS', industryProfile: 'GENERAL',
-      trialEndsAt: null, enabledCapabilities: [], planModules: ['SLOTTING'],
+      subscriptionPlan: 'STARTER',
+      operationalProfile: 'WMS',
+      industryProfile: 'GENERAL',
+      trialEndsAt: null,
+      enabledCapabilities: [],
+      planModules: ['SLOTTING'],
     };
     const at = new Date('2027-06-01T00:00:00Z');
-    expect(buildCapabilityView({ ...base, subscriptionStatus: 'TRIAL' }, at).modules).toHaveLength(4);
-    expect(buildCapabilityView({ ...base, subscriptionStatus: 'ACTIVE' }, at).modules).toEqual(['SLOTTING']);
-    expect(buildCapabilityView({ ...base, planModules: null, subscriptionStatus: 'ACTIVE' }, at).modules).toHaveLength(4);
+    expect(buildCapabilityView({ ...base, subscriptionStatus: 'TRIAL' }, at).modules).toHaveLength(
+      4,
+    );
+    expect(buildCapabilityView({ ...base, subscriptionStatus: 'ACTIVE' }, at).modules).toEqual([
+      'SLOTTING',
+    ]);
+    expect(
+      buildCapabilityView({ ...base, planModules: null, subscriptionStatus: 'ACTIVE' }, at).modules,
+    ).toHaveLength(4);
   });
 
   it('a narrower entitlement set removes capabilities regardless of the profile preset', () => {

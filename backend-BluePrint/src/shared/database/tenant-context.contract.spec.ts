@@ -1,6 +1,12 @@
 import { readdirSync, readFileSync } from 'fs';
 import { join, relative, sep } from 'path';
-import { bindTenant, databaseSettings, runAsSystem, runAsTenant, runRequest } from './tenant-context';
+import {
+  bindTenant,
+  databaseSettings,
+  runAsSystem,
+  runAsTenant,
+  runRequest,
+} from './tenant-context';
 
 const SRC = join(__dirname, '..', '..');
 
@@ -18,8 +24,11 @@ describe('tenant context', () => {
     const files = readdirSync(SRC, { recursive: true, encoding: 'utf8' })
       .filter((f) => f.endsWith('.ts') && !f.endsWith('.spec.ts'))
       .map((f) => relative(SRC, join(SRC, f)).split(sep).join('/'));
-    const using = (pattern: RegExp) => files.filter((f) => pattern.test(readFileSync(join(SRC, f), 'utf8')));
-    const callers = using(/\brunAsSystem\b/).filter((f) => f !== 'shared/database/tenant-context.ts');
+    const using = (pattern: RegExp) =>
+      files.filter((f) => pattern.test(readFileSync(join(SRC, f), 'utf8')));
+    const callers = using(/\brunAsSystem\b/).filter(
+      (f) => f !== 'shared/database/tenant-context.ts',
+    );
     expect(callers.filter((f) => !SYSTEM_CALLERS.includes(f))).toEqual([]);
     expect(using(/app\.system/).sort()).toEqual([
       'infrastructure/database/data-source.ts', // operator tools: migrations, seeds, bootstrap

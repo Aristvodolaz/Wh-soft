@@ -5,7 +5,10 @@ import { MicroStockService } from './application/micro-stock.service';
 import { MicroZonesService } from './application/micro-zones.service';
 import { MicroAnalysisService } from './application/micro-analysis.service';
 import { MicroController } from './interface/micro.controller';
-import { DefaultStorageService, DEFAULT_STORAGE_STORE } from './application/default-storage.service';
+import {
+  DefaultStorageService,
+  DEFAULT_STORAGE_STORE,
+} from './application/default-storage.service';
 import { ORGANIZATION_CLOCK, OrganizationService } from './application/organization.service';
 import { OrganizationProfile } from './domain/organization-profile.entity';
 import { TypeOrmDefaultStorageStore } from './infrastructure/typeorm-default-storage.store';

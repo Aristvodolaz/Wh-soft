@@ -169,7 +169,11 @@ export async function recoverExpiredLeases(sql: Sql): Promise<number> {
  * retention window, at most `limit` per call. PROCESSING rows and young rows of any tenant stay.
  * The CTE keeps the result a plain SELECT row whatever the driver does with DELETE.
  */
-export async function purgeExpiredLedger(sql: Sql, now = new Date(), limit = 1000): Promise<number> {
+export async function purgeExpiredLedger(
+  sql: Sql,
+  now = new Date(),
+  limit = 1000,
+): Promise<number> {
   const cutoff = new Date(now.getTime() - LEDGER_RETENTION_MS).toISOString();
   const rows = (await sql.query(
     `WITH gone AS (

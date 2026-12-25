@@ -97,7 +97,13 @@ export function isValidTimeZone(timeZone: string): boolean {
   }
 }
 
-export const TRIAL_EXTENSION_PRESETS = ['DAYS_7', 'DAYS_14', 'DAYS_30', 'MONTH_1', 'MONTH_3'] as const;
+export const TRIAL_EXTENSION_PRESETS = [
+  'DAYS_7',
+  'DAYS_14',
+  'DAYS_30',
+  'MONTH_1',
+  'MONTH_3',
+] as const;
 export type TrialExtensionPreset = (typeof TRIAL_EXTENSION_PRESETS)[number];
 
 /**
@@ -113,7 +119,8 @@ export function extendedTrialEnd(
 ): Date {
   const base = currentEnd && currentEnd.getTime() > now.getTime() ? currentEnd : now;
   const days = { DAYS_7: 7, DAYS_14: 14, DAYS_30: 30 } as const;
-  if (preset in days) return new Date(base.getTime() + days[preset as keyof typeof days] * 86_400_000);
+  if (preset in days)
+    return new Date(base.getTime() + days[preset as keyof typeof days] * 86_400_000);
   const months = preset === 'MONTH_1' ? 1 : 3;
   return zonedCivilToInstant(addCalendarMonths(civilInZone(base, timeZone), months), timeZone);
 }

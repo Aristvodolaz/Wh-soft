@@ -1,4 +1,19 @@
-import { Body, Controller, Delete, Get, Header, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Req, Res, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Header,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Put,
+  Query,
+  Req,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { ApiBearerAuth, ApiHeader, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
@@ -9,7 +24,13 @@ import { RolesGuard } from '../../shared/guards/roles.guard';
 import { AllowWhenReadOnly } from '../../shared/subscription/subscription.decorators';
 import { Role } from '../../shared/types/role.enum';
 import { ApiKeyGuard, IntegrationRequest } from './api-key.guard';
-import { CreateKeyDto, IntegrationOrderDto, OrderFeedQueryDto, StockQueryDto, UpsertProductsDto } from './integration.dto';
+import {
+  CreateKeyDto,
+  IntegrationOrderDto,
+  OrderFeedQueryDto,
+  StockQueryDto,
+  UpsertProductsDto,
+} from './integration.dto';
 import { IntegrationKeysService } from './integration-keys.service';
 import { IntegrationService } from './integration.service';
 
@@ -36,7 +57,11 @@ export class IntegrationController {
 
   @Post('orders')
   @ApiOperation({ summary: 'Передать заказ; повтор с тем же номером и составом ничего не создаёт' })
-  async createOrder(@Req() req: IntegrationRequest, @Body() dto: IntegrationOrderDto, @Res({ passthrough: true }) res: Response) {
+  async createOrder(
+    @Req() req: IntegrationRequest,
+    @Body() dto: IntegrationOrderDto,
+    @Res({ passthrough: true }) res: Response,
+  ) {
     const result = await this.service.createOrder(req.integration.tenantId, dto);
     res.status(result.created ? 201 : 200);
     return result;

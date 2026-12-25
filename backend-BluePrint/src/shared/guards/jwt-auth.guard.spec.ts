@@ -1,4 +1,10 @@
-import { Controller, Get, INestApplication, UnauthorizedException, ExecutionContext } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  INestApplication,
+  UnauthorizedException,
+  ExecutionContext,
+} from '@nestjs/common';
 import { APP_GUARD, Reflector } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { JwtService } from '@nestjs/jwt';
@@ -87,7 +93,9 @@ describe('JwtAuthGuard.handleRequest', () => {
   });
 
   it('returns the user when present', () => {
-    expect(guard.handleRequest(null as unknown as Error, { sub: 'u' } as never)).toEqual({ sub: 'u' });
+    expect(guard.handleRequest(null as unknown as Error, { sub: 'u' } as never)).toEqual({
+      sub: 'u',
+    });
   });
 
   it('skips passport for @Public handlers', async () => {

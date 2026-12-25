@@ -10,9 +10,14 @@ function build(over: { assertCapability?: jest.Mock; provision?: jest.Mock; role
   const dataSource = { query, transaction: jest.fn() };
   const organization = {
     assertCapability: over.assertCapability ?? jest.fn().mockResolvedValue(undefined),
-    provisionDefaultStorage: over.provision ?? jest.fn().mockResolvedValue({ warehouseId: 'w', zoneId: 'z', cellId: 'c' }),
+    provisionDefaultStorage:
+      over.provision ?? jest.fn().mockResolvedValue({ warehouseId: 'w', zoneId: 'z', cellId: 'c' }),
   };
-  const service = new MicroStockService(dataSource as never, organization as unknown as OrganizationService, {} as never);
+  const service = new MicroStockService(
+    dataSource as never,
+    organization as unknown as OrganizationService,
+    {} as never,
+  );
   return { service, dataSource, organization };
 }
 
@@ -22,10 +27,14 @@ describe('MicroStockService guards (no database)', () => {
   it('refuses an organisation without the capability before any write or provisioning', async () => {
     const provision = jest.fn();
     const { service, dataSource } = build({
-      assertCapability: jest.fn().mockRejectedValue(new ForbiddenException('Capability RECEIVING is not available')),
+      assertCapability: jest
+        .fn()
+        .mockRejectedValue(new ForbiddenException('Capability RECEIVING is not available')),
       provision,
     });
-    await expect(service.receive('t', 'u', { idempotencyKey: KEY, productId: PRODUCT, quantity: 1 })).rejects.toMatchObject({
+    await expect(
+      service.receive('t', 'u', { idempotencyKey: KEY, productId: PRODUCT, quantity: 1 }),
+    ).rejects.toMatchObject({
       status: 403,
     });
     expect(provision).not.toHaveBeenCalled();
@@ -48,9 +57,9 @@ describe('MicroStockService guards (no database)', () => {
     const { service, dataSource } = build({
       assertCapability: jest.fn().mockRejectedValue(new ForbiddenException('read only')),
     });
-    await expect(service.issue('t', 'u', { idempotencyKey: KEY, productId: PRODUCT, quantity: 1 })).rejects.toBeInstanceOf(
-      ForbiddenException,
-    );
+    await expect(
+      service.issue('t', 'u', { idempotencyKey: KEY, productId: PRODUCT, quantity: 1 }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
     expect(dataSource.transaction).not.toHaveBeenCalled();
   });
 

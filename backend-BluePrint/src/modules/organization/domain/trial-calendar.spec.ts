@@ -32,15 +32,27 @@ describe('daysInMonth', () => {
 
 describe('addCalendarMonths (three months)', () => {
   it('clamps Jan 31 to Apr 30', () => {
-    expect(addCalendarMonths(civil(2027, 1, 31), 3)).toMatchObject({ year: 2027, month: 4, day: 30 });
+    expect(addCalendarMonths(civil(2027, 1, 31), 3)).toMatchObject({
+      year: 2027,
+      month: 4,
+      day: 30,
+    });
   });
 
   it('clamps Nov 30 to Feb 28 in a common year', () => {
-    expect(addCalendarMonths(civil(2026, 11, 30), 3)).toMatchObject({ year: 2027, month: 2, day: 28 });
+    expect(addCalendarMonths(civil(2026, 11, 30), 3)).toMatchObject({
+      year: 2027,
+      month: 2,
+      day: 28,
+    });
   });
 
   it('clamps Nov 30 to Feb 29 when the target year is a leap year', () => {
-    expect(addCalendarMonths(civil(2027, 11, 30), 3)).toMatchObject({ year: 2028, month: 2, day: 29 });
+    expect(addCalendarMonths(civil(2027, 11, 30), 3)).toMatchObject({
+      year: 2028,
+      month: 2,
+      day: 29,
+    });
   });
 
   it('May 31 + 3 months is Aug 31 (no clamp: August has 31 days)', () => {
@@ -48,12 +60,23 @@ describe('addCalendarMonths (three months)', () => {
   });
 
   it('crosses the year boundary in December', () => {
-    expect(addCalendarMonths(civil(2026, 12, 16), 3)).toMatchObject({ year: 2027, month: 3, day: 16 });
-    expect(addCalendarMonths(civil(2026, 12, 31), 3)).toMatchObject({ year: 2027, month: 3, day: 31 });
+    expect(addCalendarMonths(civil(2026, 12, 16), 3)).toMatchObject({
+      year: 2027,
+      month: 3,
+      day: 16,
+    });
+    expect(addCalendarMonths(civil(2026, 12, 31), 3)).toMatchObject({
+      year: 2027,
+      month: 3,
+      day: 31,
+    });
   });
 
   it('keeps the time of day', () => {
-    expect(addCalendarMonths(civil(2027, 1, 15, 13, 45), 3)).toMatchObject({ hour: 13, minute: 45 });
+    expect(addCalendarMonths(civil(2027, 1, 15, 13, 45), 3)).toMatchObject({
+      hour: 13,
+      minute: 45,
+    });
   });
 });
 
@@ -99,18 +122,31 @@ describe('extendedTrialEnd', () => {
     expect(extendedTrialEnd(now, end, 'DAYS_30').toISOString()).toBe('2027-03-31T00:00:00.000Z');
   });
   it('restarts from now when the trial already lapsed or has no end', () => {
-    expect(extendedTrialEnd(now, new Date('2026-12-01T00:00:00Z'), 'DAYS_14').toISOString()).toBe('2027-02-14T12:00:00.000Z');
+    expect(extendedTrialEnd(now, new Date('2026-12-01T00:00:00Z'), 'DAYS_14').toISOString()).toBe(
+      '2027-02-14T12:00:00.000Z',
+    );
     expect(extendedTrialEnd(now, null, 'DAYS_7').toISOString()).toBe('2027-02-07T12:00:00.000Z');
   });
   it('clamps one month from 31 January to 28 February, and to 29 in a leap year', () => {
     expect(extendedTrialEnd(now, null, 'MONTH_1').toISOString()).toBe('2027-02-28T12:00:00.000Z');
-    expect(extendedTrialEnd(new Date('2028-01-31T12:00:00Z'), null, 'MONTH_1').toISOString()).toBe('2028-02-29T12:00:00.000Z');
+    expect(extendedTrialEnd(new Date('2028-01-31T12:00:00Z'), null, 'MONTH_1').toISOString()).toBe(
+      '2028-02-29T12:00:00.000Z',
+    );
   });
   it('adds three calendar months across the year boundary', () => {
-    expect(extendedTrialEnd(new Date('2026-11-30T12:00:00Z'), null, 'MONTH_3').toISOString()).toBe('2027-02-28T12:00:00.000Z');
+    expect(extendedTrialEnd(new Date('2026-11-30T12:00:00Z'), null, 'MONTH_3').toISOString()).toBe(
+      '2027-02-28T12:00:00.000Z',
+    );
   });
   it('uses the organisation zone for month arithmetic', () => {
     // 31 Jan 23:00Z is 1 Feb 08:00 in Tokyo; +1 month is 1 Mar 08:00 JST = 28 Feb 23:00Z.
-    expect(extendedTrialEnd(new Date('2027-01-31T23:00:00Z'), null, 'MONTH_1', 'Asia/Tokyo').toISOString()).toBe('2027-02-28T23:00:00.000Z');
+    expect(
+      extendedTrialEnd(
+        new Date('2027-01-31T23:00:00Z'),
+        null,
+        'MONTH_1',
+        'Asia/Tokyo',
+      ).toISOString(),
+    ).toBe('2027-02-28T23:00:00.000Z');
   });
 });

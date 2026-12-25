@@ -78,7 +78,12 @@ export class MicroZonesService {
     return { items: rows };
   }
 
-  async create(tenantId: string, name: string, code: string, allowed: string[] | null = null): Promise<MicroZone> {
+  async create(
+    tenantId: string,
+    name: string,
+    code: string,
+    allowed: string[] | null = null,
+  ): Promise<MicroZone> {
     await this.organization.assertCapability(tenantId, Capability.INVENTORY_WRITE);
     const normalised = code.trim().toUpperCase();
     if (
@@ -112,10 +117,22 @@ export class MicroZonesService {
         [randomUUID(), tenantId, wh.id, id],
       );
     });
-    return { id, code: normalised, name: name.trim(), products: 0, quantity: 0, racks: 0, cells: 0 };
+    return {
+      id,
+      code: normalised,
+      name: name.trim(),
+      products: 0,
+      quantity: 0,
+      racks: 0,
+      cells: 0,
+    };
   }
 
-  async cells(tenantId: string, zoneId: string, allowed: string[] | null = null): Promise<{ items: MicroCell[] }> {
+  async cells(
+    tenantId: string,
+    zoneId: string,
+    allowed: string[] | null = null,
+  ): Promise<{ items: MicroCell[] }> {
     await this.organization.assertCapability(tenantId, Capability.INVENTORY_VIEW);
     const rows = await this.dataSource.query(
       `SELECT c.code, c.aisle::int AS rack, c.level::int AS level, c.position::int AS position
@@ -173,7 +190,11 @@ export class MicroZonesService {
           plan.map((c) => String(c.position)),
         ],
       );
-      return { created: plan.length, firstCode: plan[0].code, lastCode: plan[plan.length - 1].code };
+      return {
+        created: plan.length,
+        firstCode: plan[0].code,
+        lastCode: plan[plan.length - 1].code,
+      };
     });
   }
 }

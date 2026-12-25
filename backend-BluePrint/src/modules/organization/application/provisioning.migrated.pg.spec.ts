@@ -32,10 +32,17 @@ describePg('Platform provisioning (PostgreSQL, migrated schema)', () => {
   });
 
   beforeAll(async () => {
-    const need = ['PROVISIONING_PG_HOST', 'PROVISIONING_PG_PORT', 'PROVISIONING_PG_DATABASE', 'PROVISIONING_PG_USER', 'PROVISIONING_PG_PASSWORD'];
+    const need = [
+      'PROVISIONING_PG_HOST',
+      'PROVISIONING_PG_PORT',
+      'PROVISIONING_PG_DATABASE',
+      'PROVISIONING_PG_USER',
+      'PROVISIONING_PG_PASSWORD',
+    ];
     const missing = need.filter((n) => !process.env[n]);
     if (missing.length) throw new Error(`Set ${missing.join(', ')}`);
-    if (!process.env.PROVISIONING_PG_DATABASE!.endsWith('_test')) throw new Error('Database name must end with _test');
+    if (!process.env.PROVISIONING_PG_DATABASE!.endsWith('_test'))
+      throw new Error('Database name must end with _test');
     ds = new DataSource({
       type: 'postgres',
       host: process.env.PROVISIONING_PG_HOST,
@@ -78,11 +85,22 @@ describePg('Platform provisioning (PostgreSQL, migrated schema)', () => {
   });
 
   const warehouses = async (tenantId: string) =>
-    (await ds.query(`SELECT count(*)::int n FROM warehouses WHERE tenant_id = $1`, [tenantId]))[0].n as number;
+    (await ds.query(`SELECT count(*)::int n FROM warehouses WHERE tenant_id = $1`, [tenantId]))[0]
+      .n as number;
   const activated = async (tenantId: string) =>
-    (await ds.query(`SELECT activated_at, trial_started_at, trial_ends_at, subscription_status FROM tenants WHERE id = $1`, [tenantId]))[0];
+    (
+      await ds.query(
+        `SELECT activated_at, trial_started_at, trial_ends_at, subscription_status FROM tenants WHERE id = $1`,
+        [tenantId],
+      )
+    )[0];
   const audits = async (tenantId: string, operation: string) =>
-    (await ds.query(`SELECT count(*)::int n FROM platform_audit_log WHERE target_tenant_id = $1 AND operation = $2`, [tenantId, operation]))[0].n as number;
+    (
+      await ds.query(
+        `SELECT count(*)::int n FROM platform_audit_log WHERE target_tenant_id = $1 AND operation = $2`,
+        [tenantId, operation],
+      )
+    )[0].n as number;
 
   describe('creation', () => {
     it('creates a PENDING organisation with no trial and records one audit row', async () => {
@@ -90,8 +108,17 @@ describePg('Platform provisioning (PostgreSQL, migrated schema)', () => {
       const { tenantId, created } = await service.createOrganization(ACTOR, d);
       tenantIds.push(tenantId);
       expect(created).toBe(true);
-      const row = (await ds.query(`SELECT subscription_status, activated_at, trial_ends_at FROM tenants WHERE id = $1`, [tenantId]))[0];
-      expect(row).toMatchObject({ subscription_status: 'PENDING', activated_at: null, trial_ends_at: null });
+      const row = (
+        await ds.query(
+          `SELECT subscription_status, activated_at, trial_ends_at FROM tenants WHERE id = $1`,
+          [tenantId],
+        )
+      )[0];
+      expect(row).toMatchObject({
+        subscription_status: 'PENDING',
+        activated_at: null,
+        trial_ends_at: null,
+      });
       expect(await audits(tenantId, 'ORGANIZATION_CREATED')).toBe(1);
     });
 
@@ -100,32 +127,48 @@ describePg('Platform provisioning (PostgreSQL, migrated schema)', () => {
       const first = draft({ provisioningKey: k, capabilities: ['INVENTORY_VIEW', 'RECEIVING'] });
       const a = await service.createOrganization(ACTOR, first);
       tenantIds.push(a.tenantId);
-      const b = await service.createOrganization(ACTOR, { ...first, capabilities: ['RECEIVING', 'INVENTORY_VIEW', 'RECEIVING'] });
+      const b = await service.createOrganization(ACTOR, {
+        ...first,
+        capabilities: ['RECEIVING', 'INVENTORY_VIEW', 'RECEIVING'],
+      });
       expect(b).toEqual({ tenantId: a.tenantId, created: false });
       expect(await audits(a.tenantId, 'ORGANIZATION_CREATED')).toBe(1);
     });
 
     it('refuses a reused key with different capabilities', async () => {
       const k = key();
-      const a = await service.createOrganization(ACTOR, draft({ provisioningKey: k, capabilities: ['INVENTORY_VIEW'] }));
+      const a = await service.createOrganization(
+        ACTOR,
+        draft({ provisioningKey: k, capabilities: ['INVENTORY_VIEW'] }),
+      );
       tenantIds.push(a.tenantId);
-      await expect(service.createOrganization(ACTOR, draft({ provisioningKey: k, capabilities: ['INVENTORY_VIEW', 'RECEIVING'] })))
-        .rejects.toBeInstanceOf(ConflictException);
+      await expect(
+        service.createOrganization(
+          ACTOR,
+          draft({ provisioningKey: k, capabilities: ['INVENTORY_VIEW', 'RECEIVING'] }),
+        ),
+      ).rejects.toBeInstanceOf(ConflictException);
     });
 
     it('refuses a reused key with a different operational profile', async () => {
       const k = key();
       const a = await service.createOrganization(ACTOR, draft({ provisioningKey: k }));
       tenantIds.push(a.tenantId);
-      await expect(service.createOrganization(ACTOR, draft({ provisioningKey: k, operationalProfile: 'WMS' })))
-        .rejects.toBeInstanceOf(ConflictException);
+      await expect(
+        service.createOrganization(ACTOR, draft({ provisioningKey: k, operationalProfile: 'WMS' })),
+      ).rejects.toBeInstanceOf(ConflictException);
     });
 
     it('creates exactly one organisation when identical requests race', async () => {
       const k = key();
       const d = draft({ provisioningKey: k });
-      const results = await Promise.allSettled([1, 2, 3, 4].map(() => service.createOrganization(ACTOR, d)));
-      const ok = results.filter((r): r is PromiseFulfilledResult<{ tenantId: string; created: boolean }> => r.status === 'fulfilled');
+      const results = await Promise.allSettled(
+        [1, 2, 3, 4].map(() => service.createOrganization(ACTOR, d)),
+      );
+      const ok = results.filter(
+        (r): r is PromiseFulfilledResult<{ tenantId: string; created: boolean }> =>
+          r.status === 'fulfilled',
+      );
       expect(ok.length).toBe(4);
       expect(new Set(ok.map((r) => r.value.tenantId)).size).toBe(1);
       expect(ok.filter((r) => r.value.created).length).toBe(1);
@@ -143,20 +186,31 @@ describePg('Platform provisioning (PostgreSQL, migrated schema)', () => {
 
     it('lists organisations with a literal search and reports the total past the last page', async () => {
       const token = `Listing${randomUUID().slice(0, 8)}`;
-      const { tenantId } = await service.createOrganization(ACTOR, draft({ name: `Synthetic ${token}` }));
+      const { tenantId } = await service.createOrganization(
+        ACTOR,
+        draft({ name: `Synthetic ${token}` }),
+      );
       tenantIds.push(tenantId);
       const found = await service.listOrganizations({ page: 1, pageSize: 10, search: token });
       expect(found.total).toBe(1);
-      expect(found.items[0]).toMatchObject({ id: tenantId, subscriptionStatus: 'PENDING', isActive: true, userCount: 0 });
+      expect(found.items[0]).toMatchObject({
+        id: tenantId,
+        subscriptionStatus: 'PENDING',
+        isActive: true,
+        userCount: 0,
+      });
       // A LIKE metacharacter must match literally, not as a wildcard.
-      expect((await service.listOrganizations({ page: 1, pageSize: 10, search: '%' })).total).toBe(0);
+      expect((await service.listOrganizations({ page: 1, pageSize: 10, search: '%' })).total).toBe(
+        0,
+      );
       const beyond = await service.listOrganizations({ page: 999, pageSize: 10, search: token });
       expect(beyond).toMatchObject({ items: [], total: 1 });
     });
 
     it('refuses an unknown capability before any write', async () => {
-      await expect(service.createOrganization(ACTOR, draft({ capabilities: ['FREE_EVERYTHING'] })))
-        .rejects.toBeInstanceOf(BadRequestException);
+      await expect(
+        service.createOrganization(ACTOR, draft({ capabilities: ['FREE_EVERYTHING'] })),
+      ).rejects.toBeInstanceOf(BadRequestException);
     });
   });
 
@@ -184,8 +238,14 @@ describePg('Platform provisioning (PostgreSQL, migrated schema)', () => {
           throw new Error('injected storage failure');
         },
       };
-      const broken = new ProvisioningService(ds, () => new Date(), new DefaultStorageService(failing));
-      await expect(broken.activateOrganization(ACTOR, tenantId)).rejects.toThrow('injected storage failure');
+      const broken = new ProvisioningService(
+        ds,
+        () => new Date(),
+        new DefaultStorageService(failing),
+      );
+      await expect(broken.activateOrganization(ACTOR, tenantId)).rejects.toThrow(
+        'injected storage failure',
+      );
       const row = await activated(tenantId);
       expect(row.activated_at).toBeNull();
       expect(row.subscription_status).toBe('PENDING');
@@ -197,9 +257,18 @@ describePg('Platform provisioning (PostgreSQL, migrated schema)', () => {
     it('completes safely when the failed activation is retried', async () => {
       const { tenantId } = await service.createOrganization(ACTOR, draft());
       tenantIds.push(tenantId);
-      const failing: DefaultStorageStore = { ensure: async () => { throw new Error('injected'); } };
-      await expect(new ProvisioningService(ds, () => new Date(), new DefaultStorageService(failing)).activateOrganization(ACTOR, tenantId))
-        .rejects.toThrow();
+      const failing: DefaultStorageStore = {
+        ensure: async () => {
+          throw new Error('injected');
+        },
+      };
+      await expect(
+        new ProvisioningService(
+          ds,
+          () => new Date(),
+          new DefaultStorageService(failing),
+        ).activateOrganization(ACTOR, tenantId),
+      ).rejects.toThrow();
       const retry = await service.activateOrganization(ACTOR, tenantId);
       expect(retry.activated).toBe(true);
       expect(await warehouses(tenantId)).toBe(1);
@@ -208,9 +277,15 @@ describePg('Platform provisioning (PostgreSQL, migrated schema)', () => {
     it('creates one set of storage and one activation when activations race', async () => {
       const { tenantId } = await service.createOrganization(ACTOR, draft());
       tenantIds.push(tenantId);
-      const results = await Promise.allSettled([1, 2, 3, 4, 5].map(() => service.activateOrganization(ACTOR, tenantId)));
+      const results = await Promise.allSettled(
+        [1, 2, 3, 4, 5].map(() => service.activateOrganization(ACTOR, tenantId)),
+      );
       expect(results.every((r) => r.status === 'fulfilled')).toBe(true);
-      expect(results.filter((r) => r.status === 'fulfilled' && (r.value as { activated: boolean }).activated).length).toBe(1);
+      expect(
+        results.filter(
+          (r) => r.status === 'fulfilled' && (r.value as { activated: boolean }).activated,
+        ).length,
+      ).toBe(1);
       expect(await warehouses(tenantId)).toBe(1);
       expect(await audits(tenantId, 'ORGANIZATION_ACTIVATED')).toBe(1);
     });
@@ -238,57 +313,104 @@ describePg('Platform provisioning (PostgreSQL, migrated schema)', () => {
     it('accepts an invitation once and creates a single account in the organisation', async () => {
       const tenantId = await activatedTenant();
       const email = `owner-${randomUUID().slice(0, 6)}@example.invalid`;
-      const { token } = await service.inviteAdministrator(ACTOR, tenantId, { email, firstName: 'Synthetic', lastName: 'Owner' });
+      const { token } = await service.inviteAdministrator(ACTOR, tenantId, {
+        email,
+        firstName: 'Synthetic',
+        lastName: 'Owner',
+      });
       const accepted = await service.acceptInvitation(token, 'correct horse battery');
       userIds.push(accepted.userId);
       expect(accepted.tenantId).toBe(tenantId);
-      const [user] = await ds.query(`SELECT role, tenant_id FROM users WHERE id = $1`, [accepted.userId]);
+      const [user] = await ds.query(`SELECT role, tenant_id FROM users WHERE id = $1`, [
+        accepted.userId,
+      ]);
       expect(user).toEqual({ role: 'SUPER_ADMIN', tenant_id: tenantId });
-      await expect(service.acceptInvitation(token, 'correct horse battery')).rejects.toBeInstanceOf(UnauthorizedException);
+      await expect(service.acceptInvitation(token, 'correct horse battery')).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
     });
 
     it('lets exactly one of several concurrent acceptances create an account', async () => {
       const tenantId = await activatedTenant();
       const email = `race-${randomUUID().slice(0, 6)}@example.invalid`;
-      const { token } = await service.inviteAdministrator(ACTOR, tenantId, { email, firstName: 'Synthetic', lastName: 'Race' });
-      const results = await Promise.allSettled([1, 2, 3].map(() => service.acceptInvitation(token, 'correct horse battery')));
+      const { token } = await service.inviteAdministrator(ACTOR, tenantId, {
+        email,
+        firstName: 'Synthetic',
+        lastName: 'Race',
+      });
+      const results = await Promise.allSettled(
+        [1, 2, 3].map(() => service.acceptInvitation(token, 'correct horse battery')),
+      );
       const won = results.filter((r) => r.status === 'fulfilled');
       expect(won.length).toBe(1);
       userIds.push((won[0] as PromiseFulfilledResult<{ userId: string }>).value.userId);
-      const [{ n }] = await ds.query(`SELECT count(*)::int n FROM users WHERE tenant_id = $1 AND email = $2`, [tenantId, email]);
+      const [{ n }] = await ds.query(
+        `SELECT count(*)::int n FROM users WHERE tenant_id = $1 AND email = $2`,
+        [tenantId, email],
+      );
       expect(n).toBe(1);
     });
 
     it('refuses an invitation to an organisation that is not activated', async () => {
       const { tenantId } = await service.createOrganization(ACTOR, draft());
       tenantIds.push(tenantId);
-      await expect(service.inviteAdministrator(ACTOR, tenantId, { email: 'x@example.invalid', firstName: 'A', lastName: 'B' }))
-        .rejects.toBeInstanceOf(ConflictException);
+      await expect(
+        service.inviteAdministrator(ACTOR, tenantId, {
+          email: 'x@example.invalid',
+          firstName: 'A',
+          lastName: 'B',
+        }),
+      ).rejects.toBeInstanceOf(ConflictException);
     });
 
     it('refuses an expired invitation with the generic answer', async () => {
       const tenantId = await activatedTenant();
       const { token, invitationId } = await service
-        .inviteAdministrator(ACTOR, tenantId, { email: `exp-${randomUUID().slice(0, 6)}@example.invalid`, firstName: 'A', lastName: 'B' })
+        .inviteAdministrator(ACTOR, tenantId, {
+          email: `exp-${randomUUID().slice(0, 6)}@example.invalid`,
+          firstName: 'A',
+          lastName: 'B',
+        })
         .then((r) => ({ ...r, invitationId: r.invitationId }));
-      await ds.query(`UPDATE organization_invitations SET created_at = now() - interval '2 days', expires_at = now() - interval '1 minute' WHERE id = $1`, [invitationId]);
-      await expect(service.acceptInvitation(token, 'correct horse battery')).rejects.toBeInstanceOf(UnauthorizedException);
+      await ds.query(
+        `UPDATE organization_invitations SET created_at = now() - interval '2 days', expires_at = now() - interval '1 minute' WHERE id = $1`,
+        [invitationId],
+      );
+      await expect(service.acceptInvitation(token, 'correct horse battery')).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
     });
 
     it('refuses a revoked invitation', async () => {
       const tenantId = await activatedTenant();
-      const { token, invitationId } = await service.inviteAdministrator(ACTOR, tenantId, { email: `rev-${randomUUID().slice(0, 6)}@example.invalid`, firstName: 'A', lastName: 'B' });
+      const { token, invitationId } = await service.inviteAdministrator(ACTOR, tenantId, {
+        email: `rev-${randomUUID().slice(0, 6)}@example.invalid`,
+        firstName: 'A',
+        lastName: 'B',
+      });
       await service.revokeInvitation(ACTOR, invitationId, 'Synthetic revocation test');
-      await expect(service.acceptInvitation(token, 'correct horse battery')).rejects.toBeInstanceOf(UnauthorizedException);
+      await expect(service.acceptInvitation(token, 'correct horse battery')).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
       expect(await audits(tenantId, 'INVITATION_REVOKED')).toBe(1);
     });
 
     it('reissue invalidates the old token and the new one is accepted once', async () => {
       const tenantId = await activatedTenant();
       const email = `reissue-${randomUUID().slice(0, 6)}@example.invalid`;
-      const first = await service.inviteAdministrator(ACTOR, tenantId, { email, firstName: 'A', lastName: 'B' });
-      const second = await service.reissueInvitation(ACTOR, first.invitationId, 'Synthetic reissue test');
-      await expect(service.acceptInvitation(first.token, 'correct horse battery')).rejects.toBeInstanceOf(UnauthorizedException);
+      const first = await service.inviteAdministrator(ACTOR, tenantId, {
+        email,
+        firstName: 'A',
+        lastName: 'B',
+      });
+      const second = await service.reissueInvitation(
+        ACTOR,
+        first.invitationId,
+        'Synthetic reissue test',
+      );
+      await expect(
+        service.acceptInvitation(first.token, 'correct horse battery'),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
       const accepted = await service.acceptInvitation(second.token, 'correct horse battery');
       userIds.push(accepted.userId);
       expect(await audits(tenantId, 'INVITATION_REISSUED')).toBe(1);
@@ -298,8 +420,12 @@ describePg('Platform provisioning (PostgreSQL, migrated schema)', () => {
       const tenantId = await activatedTenant();
       const before = await activated(tenantId);
       await service.suspendOrganization(ACTOR, tenantId, 'Synthetic suspension test');
-      expect((await ds.query(`SELECT is_active FROM tenants WHERE id = $1`, [tenantId]))[0].is_active).toBe(false);
-      await expect(service.suspendOrganization(ACTOR, tenantId, 'again')).rejects.toBeInstanceOf(ConflictException);
+      expect(
+        (await ds.query(`SELECT is_active FROM tenants WHERE id = $1`, [tenantId]))[0].is_active,
+      ).toBe(false);
+      await expect(service.suspendOrganization(ACTOR, tenantId, 'again')).rejects.toBeInstanceOf(
+        ConflictException,
+      );
       await service.reactivateOrganization(ACTOR, tenantId, 'Synthetic reactivation test');
       const after = await activated(tenantId);
       expect(after.trial_ends_at.getTime()).toBe(before.trial_ends_at.getTime());

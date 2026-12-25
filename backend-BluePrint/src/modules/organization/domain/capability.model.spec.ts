@@ -1,4 +1,10 @@
-import { Capability, CAPABILITIES, effectiveCapabilities, OperationalProfile, PROFILE_PRESETS } from './capability.model';
+import {
+  Capability,
+  CAPABILITIES,
+  effectiveCapabilities,
+  OperationalProfile,
+  PROFILE_PRESETS,
+} from './capability.model';
 import { SubscriptionStatus } from './subscription-state';
 
 const ALL = [...CAPABILITIES];
@@ -62,7 +68,12 @@ describe('capability model', () => {
         subscriptionStatus: status,
       });
       expect(effective).toEqual(
-        ALL.filter((c) => c === Capability.INVENTORY_VIEW || c === Capability.ANALYTICS_VIEW || c === Capability.DATA_EXPORT),
+        ALL.filter(
+          (c) =>
+            c === Capability.INVENTORY_VIEW ||
+            c === Capability.ANALYTICS_VIEW ||
+            c === Capability.DATA_EXPORT,
+        ),
       );
       expect(effective).toContain(Capability.DATA_EXPORT);
     }

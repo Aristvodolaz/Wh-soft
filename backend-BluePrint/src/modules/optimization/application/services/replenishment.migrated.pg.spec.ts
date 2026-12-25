@@ -22,7 +22,12 @@ describePg('replenishment (PostgreSQL, ordinary role, row-level security)', () =
   const tenants: string[] = [];
   let owner: DataSource;
   /** Two API processes: each has its own pool and scheduler. */
-  let apps: Array<{ db: DataSource; history: DemandHistoryService; service: ReplenishmentService; scheduler: ReplenishmentScheduler }>;
+  let apps: Array<{
+    db: DataSource;
+    history: DemandHistoryService;
+    service: ReplenishmentService;
+    scheduler: ReplenishmentScheduler;
+  }>;
   let tasks: TasksService;
 
   const connect = (username: string, password: string | undefined, extra = {}) =>
@@ -43,7 +48,9 @@ describePg('replenishment (PostgreSQL, ordinary role, row-level security)', () =
     }
     owner = await connect(process.env.ORDERS_PG_USER!, process.env.ORDERS_PG_PASSWORD);
     await owner.query(`CREATE ROLE ${role} LOGIN PASSWORD 'x'`);
-    await owner.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${role}`);
+    await owner.query(
+      `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${role}`,
+    );
     apps = await Promise.all(
       [1, 2].map(async () => {
         const db = await connect(role, 'x', { Client: TenantClient, max: 4 });
@@ -66,7 +73,15 @@ describePg('replenishment (PostgreSQL, ordinary role, row-level security)', () =
     for (const app of apps ?? []) await app.db.destroy();
     if (!owner?.isInitialized) return;
     for (const id of tenants) {
-      for (const table of ['task_effects', 'task_events', 'demand_history', 'inventory_movements', 'tasks', 'inventory_items', 'products']) {
+      for (const table of [
+        'task_effects',
+        'task_events',
+        'demand_history',
+        'inventory_movements',
+        'tasks',
+        'inventory_items',
+        'products',
+      ]) {
         await owner.query(`DELETE FROM ${table} WHERE tenant_id = $1`, [id]);
       }
       await owner.query(`DELETE FROM tenants WHERE id = $1`, [id]);
@@ -77,28 +92,56 @@ describePg('replenishment (PostgreSQL, ordinary role, row-level security)', () =
   });
 
   /** 10 units a day; `pick` units in the cell goods are shipped from, `reserve` units in another cell. */
-  async function world(opts: { pick?: number; reserve?: number; status?: string; modules?: string[] | null; lastDay?: number; shipped?: boolean } = {}) {
+  async function world(
+    opts: {
+      pick?: number;
+      reserve?: number;
+      status?: string;
+      modules?: string[] | null;
+      lastDay?: number;
+      shipped?: boolean;
+    } = {},
+  ) {
     const w = {
-      tenantId: randomUUID(), warehouseId: randomUUID(), zoneId: randomUUID(), productId: randomUUID(),
-      pickCell: randomUUID(), reserveCell: randomUUID(), pickItem: randomUUID(),
+      tenantId: randomUUID(),
+      warehouseId: randomUUID(),
+      zoneId: randomUUID(),
+      productId: randomUUID(),
+      pickCell: randomUUID(),
+      reserveCell: randomUUID(),
+      pickItem: randomUUID(),
     };
     const worker = { id: randomUUID(), tenantId: w.tenantId, role: 'WORKER' };
     tenants.push(w.tenantId);
     await owner.query(
       `INSERT INTO tenants (id, name, slug, subscription_status, activated_at, plan_modules) VALUES ($1,'R',$2,$3,now(),$4)`,
-      [w.tenantId, `repl-${w.tenantId}`, opts.status ?? 'ACTIVE', opts.modules ? JSON.stringify(opts.modules) : null],
+      [
+        w.tenantId,
+        `repl-${w.tenantId}`,
+        opts.status ?? 'ACTIVE',
+        opts.modules ? JSON.stringify(opts.modules) : null,
+      ],
     );
     await owner.query(
       `INSERT INTO users (id, tenant_id, email, first_name, last_name, role) VALUES ($1,$2,$3,'И','И','WORKER')`,
       [worker.id, w.tenantId, `${worker.id}@example.test`],
     );
-    await owner.query(`INSERT INTO warehouses (id, tenant_id, name, code) VALUES ($1,$2,'W','W')`, [w.warehouseId, w.tenantId]);
+    await owner.query(`INSERT INTO warehouses (id, tenant_id, name, code) VALUES ($1,$2,'W','W')`, [
+      w.warehouseId,
+      w.tenantId,
+    ]);
     await owner.query(
       `INSERT INTO zones (id, tenant_id, warehouse_id, name, code, type) VALUES ($1,$2,$3,'Z','Z','STORAGE')`,
       [w.zoneId, w.tenantId, w.warehouseId],
     );
-    await owner.query(`INSERT INTO products (id, tenant_id, sku, name, weight) VALUES ($1,$2,'S-1','Товар',1)`, [w.productId, w.tenantId]);
-    for (const [cell, code] of [[w.pickCell, 'PICK'], [w.reserveCell, 'TOP']]) {
+    await owner.query(
+      `INSERT INTO products (id, tenant_id, sku, name, weight) VALUES ($1,$2,'S-1','Товар',1)`,
+      [w.productId, w.tenantId],
+    );
+    for (const [cell, code] of [
+      [w.pickCell, 'PICK'],
+      [w.reserveCell, 'TOP'],
+    ]) {
       await owner.query(
         `INSERT INTO cells (id, tenant_id, warehouse_id, zone_id, code) VALUES ($1,$2,$3,$4,$5)`,
         [cell, w.tenantId, w.warehouseId, w.zoneId, code],
@@ -120,20 +163,34 @@ describePg('replenishment (PostgreSQL, ordinary role, row-level security)', () =
     }
     const lines = ['артикул;дата;количество'];
     for (let n = 89; n >= (opts.lastDay ?? 1); n -= 1) {
-      const [{ day }] = await owner.query(`SELECT to_char(CURRENT_DATE - $1::int, 'YYYY-MM-DD') AS day`, [n]);
+      const [{ day }] = await owner.query(
+        `SELECT to_char(CURRENT_DATE - $1::int, 'YYYY-MM-DD') AS day`,
+        [n],
+      );
       lines.push(`S-1;${day};10`);
     }
-    await runAsTenant(w.tenantId, () => apps[0].history.importCsv(w.tenantId, w.warehouseId, Buffer.from(lines.join('\n')), false));
+    await runAsTenant(w.tenantId, () =>
+      apps[0].history.importCsv(w.tenantId, w.warehouseId, Buffer.from(lines.join('\n')), false),
+    );
     const open = (): Promise<Array<Record<string, unknown>>> =>
-      owner.query(`SELECT id, type, status, quantity, from_cell_id, to_cell_id, title, metadata FROM tasks WHERE tenant_id = $1`, [w.tenantId]);
+      owner.query(
+        `SELECT id, type, status, quantity, from_cell_id, to_cell_id, title, metadata FROM tasks WHERE tenant_id = $1`,
+        [w.tenantId],
+      );
     const cells = async () =>
       Object.fromEntries(
-        (await owner.query(`SELECT c.code, SUM(i.quantity)::int AS n FROM inventory_items i JOIN cells c ON c.id = i.cell_id WHERE i.tenant_id = $1 GROUP BY 1`, [w.tenantId]))
-          .map((r: { code: string; n: number }) => [r.code, r.n]),
+        (
+          await owner.query(
+            `SELECT c.code, SUM(i.quantity)::int AS n FROM inventory_items i JOIN cells c ON c.id = i.cell_id WHERE i.tenant_id = $1 GROUP BY 1`,
+            [w.tenantId],
+          )
+        ).map((r: { code: string; n: number }) => [r.code, r.n]),
       );
     const item = async () =>
-      (await runAsTenant(w.tenantId, () => apps[0].service.forecast(w.tenantId, w.warehouseId))).items[0];
-    const generate = (app = apps[0]) => runAsTenant(w.tenantId, () => app.service.generateTasks(w.tenantId, w.warehouseId));
+      (await runAsTenant(w.tenantId, () => apps[0].service.forecast(w.tenantId, w.warehouseId)))
+        .items[0];
+    const generate = (app = apps[0]) =>
+      runAsTenant(w.tenantId, () => app.service.generateTasks(w.tenantId, w.warehouseId));
     return { ...w, worker, open, cells, item, generate };
   }
 
@@ -142,15 +199,30 @@ describePg('replenishment (PostgreSQL, ordinary role, row-level security)', () =
     const noModule = await world({ modules: ['LOADING'] });
     const suspended = await world({ status: 'SUSPENDED' });
     expect(await apps[0].db.query('SELECT id FROM warehouses')).toEqual([]); // no context, no rows
-    expect(await w.item()).toMatchObject({ pickCellId: w.pickCell, pickQty: 8, reserveQty: 500, availableQty: 508, needsReplenishment: true });
+    expect(await w.item()).toMatchObject({
+      pickCellId: w.pickCell,
+      pickQty: 8,
+      reserveQty: 500,
+      availableQty: 508,
+      needsReplenishment: true,
+    });
 
-    await Promise.all([apps[0].scheduler.tick(), apps[1].scheduler.tick(), w.generate(apps[0]), w.generate(apps[1])]);
+    await Promise.all([
+      apps[0].scheduler.tick(),
+      apps[1].scheduler.tick(),
+      w.generate(apps[0]),
+      w.generate(apps[1]),
+    ]);
     await apps[1].scheduler.tick();
     const [task, ...more] = await w.open();
     expect(more).toEqual([]);
     expect(task).toMatchObject({
-      type: 'REPLENISH', status: 'PENDING', from_cell_id: w.reserveCell, to_cell_id: w.pickCell,
-      title: 'Пополнить S-1: TOP → PICK', metadata: { sku: 'S-1', barcode: 'S-1', fromCellCode: 'TOP', toCellCode: 'PICK' },
+      type: 'REPLENISH',
+      status: 'PENDING',
+      from_cell_id: w.reserveCell,
+      to_cell_id: w.pickCell,
+      title: 'Пополнить S-1: TOP → PICK',
+      metadata: { sku: 'S-1', barcode: 'S-1', fromCellCode: 'TOP', toCellCode: 'PICK' },
     });
     expect(await noModule.open()).toEqual([]);
     expect(await suspended.open()).toEqual([]);
@@ -159,7 +231,10 @@ describePg('replenishment (PostgreSQL, ordinary role, row-level security)', () =
     await runAsTenant(w.tenantId, async () => {
       expect(await tasks.getTask(w.worker, id)).toMatchObject({ status: 'PENDING' });
       const other = { ...w.worker, id: randomUUID() };
-      const claims = await Promise.allSettled([tasks.claimTask(w.worker, id), tasks.claimTask(other, id)]);
+      const claims = await Promise.allSettled([
+        tasks.claimTask(w.worker, id),
+        tasks.claimTask(other, id),
+      ]);
       expect(claims.filter((c) => c.status === 'fulfilled')).toHaveLength(1);
     });
     await owner.query(`UPDATE tasks SET assigned_to = $2 WHERE id = $1`, [id, w.worker.id]);
@@ -170,7 +245,10 @@ describePg('replenishment (PostgreSQL, ordinary role, row-level security)', () =
     });
     const quantity = Number(task.quantity);
     expect(await w.cells()).toEqual({ PICK: 8 + quantity, TOP: 500 - quantity });
-    const moves = await owner.query(`SELECT quantity FROM inventory_movements WHERE tenant_id = $1 AND type = 'TRANSFER'`, [w.tenantId]);
+    const moves = await owner.query(
+      `SELECT quantity FROM inventory_movements WHERE tenant_id = $1 AND type = 'TRANSFER'`,
+      [w.tenantId],
+    );
     expect(moves).toEqual([{ quantity }]);
 
     await apps[0].scheduler.tick();
@@ -191,13 +269,20 @@ describePg('replenishment (PostgreSQL, ordinary role, row-level security)', () =
     expect(await none.item()).toMatchObject({ needsReplenishment: true, reserveQty: 0 });
     expect(await none.generate()).toMatchObject({ created: 0, skipped: 1 });
     const expired = await world();
-    await owner.query(`UPDATE inventory_items SET expiry_date = CURRENT_DATE - 1 WHERE tenant_id = $1 AND cell_id = $2`, [expired.tenantId, expired.reserveCell]);
+    await owner.query(
+      `UPDATE inventory_items SET expiry_date = CURRENT_DATE - 1 WHERE tenant_id = $1 AND cell_id = $2`,
+      [expired.tenantId, expired.reserveCell],
+    );
     expect((await expired.generate()).created).toBe(0);
   });
 
   it('refills a cell emptied by shipments, but not the old cell after a relocation', async () => {
     const w = await world({ pick: 0 });
-    expect(await w.item()).toMatchObject({ pickCellId: w.pickCell, urgency: 'URGENT', needsReplenishment: true });
+    expect(await w.item()).toMatchObject({
+      pickCellId: w.pickCell,
+      urgency: 'URGENT',
+      needsReplenishment: true,
+    });
     await owner.query(
       `INSERT INTO inventory_movements (tenant_id, warehouse_id, product_id, inventory_item_id, type, status, quantity, from_cell_id, to_cell_id, completed_at)
        VALUES ($1,$2,$3,$4,'TRANSFER','COMPLETED',10,$5,$6, now())`,

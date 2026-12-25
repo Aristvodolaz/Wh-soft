@@ -97,7 +97,9 @@ export async function createNextStep(sql: Sql, chain: SlottingChain): Promise<st
         step.fromCellId,
         step.toCellId,
         'Динамическое размещение: товар переезжает в более удобную ячейку.' +
-          (rest.length > 1 ? ` После этого перемещения появятся следующие, всего ещё: ${rest.length - 1}.` : ''),
+          (rest.length > 1
+            ? ` После этого перемещения появятся следующие, всего ещё: ${rest.length - 1}.`
+            : ''),
         rows[0].quantity,
         JSON.stringify({
           source: 'dynamic-slotting',

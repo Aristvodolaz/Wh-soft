@@ -255,12 +255,21 @@ export class LoadingPlanDto {
 }
 
 export class AxlesDto {
-  @ApiProperty({ description: 'From the front wall, cm; may be negative' }) @IsNumber() frontAxleX: number;
+  @ApiProperty({ description: 'From the front wall, cm; may be negative' })
+  @IsNumber()
+  frontAxleX: number;
   @ApiProperty({ description: 'From the front wall, cm' }) @IsNumber() rearAxleX: number;
   @ApiPropertyOptional() @IsOptional() @IsPositive() @IsNumber() maxFrontAxleKg?: number;
   @ApiPropertyOptional() @IsOptional() @IsPositive() @IsNumber() maxRearAxleKg?: number;
-  @ApiPropertyOptional({ description: 'Empty vehicle, kg' }) @IsOptional() @Min(0) @IsNumber() tareKg?: number;
-  @ApiPropertyOptional({ description: 'cm from the front wall' }) @IsOptional() @IsNumber() tareCogX?: number;
+  @ApiPropertyOptional({ description: 'Empty vehicle, kg' })
+  @IsOptional()
+  @Min(0)
+  @IsNumber()
+  tareKg?: number;
+  @ApiPropertyOptional({ description: 'cm from the front wall' })
+  @IsOptional()
+  @IsNumber()
+  tareCogX?: number;
 }
 
 /** Limits keep a typing mistake (metres or millimetres for centimetres) out of the catalogue. */

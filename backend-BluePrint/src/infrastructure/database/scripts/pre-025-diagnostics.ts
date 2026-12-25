@@ -21,7 +21,10 @@ import { OrderPickShipmentReconcile1710000000025 } from '../migrations/171000000
 
 export type Query = (sql: string, params?: unknown[]) => Promise<any[]>;
 
-export type Reason = 'shipped_more_than_picked' | 'missing_shipments_with_shipped' | 'shipped_differs_from_deducted';
+export type Reason =
+  | 'shipped_more_than_picked'
+  | 'missing_shipments_with_shipped'
+  | 'shipped_differs_from_deducted';
 
 export interface PickRow {
   id: string;
@@ -55,9 +58,13 @@ export interface Pre025Report {
   orders: OrderFinding[];
 }
 
-const INCONSISTENT_ORDERS: string = (OrderPickShipmentReconcile1710000000025 as any).INCONSISTENT_ORDERS;
+const INCONSISTENT_ORDERS: string = (OrderPickShipmentReconcile1710000000025 as any)
+  .INCONSISTENT_ORDERS;
 
-export async function collectPre025Diagnostics(query: Query, now: Date = new Date()): Promise<Pre025Report> {
+export async function collectPre025Diagnostics(
+  query: Query,
+  now: Date = new Date(),
+): Promise<Pre025Report> {
   const [db] = await query(`SELECT current_database() AS name`);
   const names: string[] = (
     await query(`SELECT name FROM typeorm_migrations`).catch(() => [] as Array<{ name: string }>)
@@ -73,7 +80,9 @@ export async function collectPre025Diagnostics(query: Query, now: Date = new Dat
      WHERE table_schema = current_schema() AND table_name = 'order_picks' AND column_name = 'shipped_quantity'`,
   );
   if (!col) {
-    throw new Error('order_picks.shipped_quantity does not exist: run migration 024 first, then this diagnostic.');
+    throw new Error(
+      'order_picks.shipped_quantity does not exist: run migration 024 first, then this diagnostic.',
+    );
   }
 
   const rows = await query(
@@ -136,7 +145,10 @@ export async function collectPre025Diagnostics(query: Query, now: Date = new Dat
       inconsistent_orders: orders.length,
       critical_orders: orders.filter((o) => o.critical).length,
       picks_025_would_change: orders.reduce(
-        (n, o) => n + o.picks.filter((p) => p.projected_025 !== null && p.projected_025 !== p.shipped_quantity).length,
+        (n, o) =>
+          n +
+          o.picks.filter((p) => p.projected_025 !== null && p.projected_025 !== p.shipped_quantity)
+            .length,
         0,
       ),
     },
@@ -144,7 +156,8 @@ export async function collectPre025Diagnostics(query: Query, now: Date = new Dat
   };
 }
 
-export const exitCodeFor = (report: Pre025Report): number => (report.summary.critical_orders > 0 ? 2 : 0);
+export const exitCodeFor = (report: Pre025Report): number =>
+  report.summary.critical_orders > 0 ? 2 : 0;
 
 async function main(argv: string[]): Promise<number> {
   const i = argv.indexOf('--out');
@@ -152,7 +165,11 @@ async function main(argv: string[]): Promise<number> {
   const out =
     i >= 0 && argv[i + 1]
       ? resolve(argv[i + 1])
-      : resolve(__dirname, '../../../../../artifacts/pre-025', `${process.env.DB_NAME ?? 'db'}-${stamp}.json`);
+      : resolve(
+          __dirname,
+          '../../../../../artifacts/pre-025',
+          `${process.env.DB_NAME ?? 'db'}-${stamp}.json`,
+        );
 
   const { AppDataSource } = await import('../data-source');
   await AppDataSource.initialize();

@@ -18,12 +18,15 @@ function cargo(n: number, seed: number): CargoItem[] {
     stop: 1 + r(4),
   }));
 }
-const cross = (a0: number, a1: number, b0: number, b1: number): boolean => a0 < b1 - 1e-6 && b0 < a1 - 1e-6;
+const cross = (a0: number, a1: number, b0: number, b1: number): boolean =>
+  a0 < b1 - 1e-6 && b0 < a1 - 1e-6;
 
 describe('loading scheme', () => {
   it('never asks to put a box behind, or under, one that is already in', () => {
     for (let seed = 1; seed <= 10; seed++) {
-      const steps = loadOrder(packVehicle(cargo(45, seed * 7919), VAN, { timeLimitMs: 500 }).placements);
+      const steps = loadOrder(
+        packVehicle(cargo(45, seed * 7919), VAN, { timeLimitMs: 500 }).placements,
+      );
       expect(steps.length).toBeGreaterThan(30);
       steps.forEach((box, i) => {
         const before = steps.slice(0, i);
@@ -58,7 +61,18 @@ describe('loading scheme', () => {
   });
 
   it('tells the worker the place in words', () => {
-    const p = { id: 'a', x: 0, y: 0, z: 0, dx: 60, dy: 40, dz: 30, weightKg: 9, stop: 1, supportId: null };
+    const p = {
+      id: 'a',
+      x: 0,
+      y: 0,
+      z: 0,
+      dx: 60,
+      dy: 40,
+      dz: 30,
+      weightKg: 9,
+      stop: 1,
+      supportId: null,
+    };
     const steps = loadSteps(
       [p, { ...p, id: 'b', z: 30, weightKg: 5, supportId: 'a' }, { ...p, id: 'c', x: 60, y: 170 }],
       210,

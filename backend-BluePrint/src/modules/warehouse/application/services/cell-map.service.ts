@@ -61,7 +61,11 @@ function fillPct(row: CellMapRow, totalQuantity: number): number | null {
 /** Pure mapping of one aggregated row. An inactive cell stays inactive even when it still holds stock. */
 export function toCellMapItem(row: CellMapRow): CellMapItem {
   const totalQuantity = Number(row.total_quantity);
-  const status: CellMapStatus = !row.is_active ? 'INACTIVE' : totalQuantity > 0 ? 'OCCUPIED' : 'EMPTY';
+  const status: CellMapStatus = !row.is_active
+    ? 'INACTIVE'
+    : totalQuantity > 0
+      ? 'OCCUPIED'
+      : 'EMPTY';
   return {
     cellId: row.cell_id,
     cellCode: row.cell_code,

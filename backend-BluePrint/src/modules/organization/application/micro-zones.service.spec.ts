@@ -28,7 +28,11 @@ describe('micro zone racks', () => {
       firstCode: '03-01-01',
       lastCode: '03-02-02',
     });
-    expect(query).toHaveBeenNthCalledWith(1, expect.stringContaining('FOR UPDATE'), ['z', 'tenant', expect.any(String)]);
+    expect(query).toHaveBeenNthCalledWith(1, expect.stringContaining('FOR UPDATE'), [
+      'z',
+      'tenant',
+      expect.any(String),
+    ]);
   });
 
   it('writes nothing for a foreign zone', async () => {

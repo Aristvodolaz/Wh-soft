@@ -1,7 +1,16 @@
-import { CanActivate, ExecutionContext, HttpStatus, Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  CanActivate,
+  ExecutionContext,
+  HttpStatus,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { bindTenant } from '../../shared/database/tenant-context';
 import { AppException } from '../../shared/exceptions/app.exception';
-import { clientAccess, effectiveSubscriptionStatus } from '../organization/domain/subscription-state';
+import {
+  clientAccess,
+  effectiveSubscriptionStatus,
+} from '../organization/domain/subscription-state';
 import { IntegrationKeysService } from './integration-keys.service';
 
 export interface IntegrationRequest {
@@ -18,7 +27,11 @@ export class ApiKeyGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest<IntegrationRequest>();
     const access = await this.keys.findAccess(String(req.headers['x-api-key'] ?? ''));
-    if (!access) throw new UnauthorizedException({ code: 'API_KEY_INVALID', message: 'Unknown or revoked API key' });
+    if (!access)
+      throw new UnauthorizedException({
+        code: 'API_KEY_INVALID',
+        message: 'Unknown or revoked API key',
+      });
 
     const subscription = clientAccess(
       effectiveSubscriptionStatus({
@@ -28,9 +41,11 @@ export class ApiKeyGuard implements CanActivate {
         activatedAt: access.activated_at,
       }),
     );
-    if (subscription === 'NONE') throw denied('SUBSCRIPTION_INACTIVE', 'Access for this organisation is not available');
+    if (subscription === 'NONE')
+      throw denied('SUBSCRIPTION_INACTIVE', 'Access for this organisation is not available');
     if (req.method !== 'GET') {
-      if (subscription !== 'WRITE') throw denied('SUBSCRIPTION_READ_ONLY', 'The organisation subscription is read-only');
+      if (subscription !== 'WRITE')
+        throw denied('SUBSCRIPTION_READ_ONLY', 'The organisation subscription is read-only');
       if (!access.can_write) throw denied('API_KEY_READ_ONLY', 'This key may only read');
     }
     bindTenant(access.tenant_id);
@@ -39,4 +54,5 @@ export class ApiKeyGuard implements CanActivate {
   }
 }
 
-const denied = (code: string, message: string) => new AppException(code, message, HttpStatus.FORBIDDEN);
+const denied = (code: string, message: string) =>
+  new AppException(code, message, HttpStatus.FORBIDDEN);

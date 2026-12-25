@@ -44,7 +44,12 @@ export function buildCapabilityView(
     : null;
   // isActive: an inactive tenant never gets here (JwtStrategy rejects it with 401).
   const status = effectiveSubscriptionStatus(
-    { subscriptionStatus: profile.subscriptionStatus, trialEndsAt: profile.trialEndsAt, isActive: true, activatedAt: null },
+    {
+      subscriptionStatus: profile.subscriptionStatus,
+      trialEndsAt: profile.trialEndsAt,
+      isActive: true,
+      activatedAt: null,
+    },
     now,
   );
   const enabled = profile.enabledCapabilities.filter(isCapability);

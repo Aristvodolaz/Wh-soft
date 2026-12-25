@@ -1,5 +1,14 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsDateString, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, MaxLength, Min } from 'class-validator';
+import {
+  IsDateString,
+  IsInt,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  IsUUID,
+  MaxLength,
+  Min,
+} from 'class-validator';
 
 export class CompleteTaskDto {
   @ApiPropertyOptional({ description: 'Optional completion notes or scan confirmation details.' })
@@ -12,17 +21,25 @@ export class CompleteTaskDto {
   @IsUUID()
   inventoryItemId?: string;
 
-  @ApiPropertyOptional({ format: 'uuid', description: 'Scanned product (RECEIVE tasks without a product).' })
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'Scanned product (RECEIVE tasks without a product).',
+  })
   @IsOptional()
   @IsUUID()
   productId?: string;
 
-  @ApiPropertyOptional({ format: 'uuid', description: 'Scanned cell: receiving cell (RECEIVE) or destination (PUT_AWAY).' })
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'Scanned cell: receiving cell (RECEIVE) or destination (PUT_AWAY).',
+  })
   @IsOptional()
   @IsUUID()
   cellId?: string;
 
-  @ApiPropertyOptional({ description: 'COUNT: stock quantity the worker saw when scanning the item.' })
+  @ApiPropertyOptional({
+    description: 'COUNT: stock quantity the worker saw when scanning the item.',
+  })
   @IsOptional()
   @IsInt()
   @Min(0)

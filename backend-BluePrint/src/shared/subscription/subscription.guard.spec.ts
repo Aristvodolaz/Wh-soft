@@ -16,7 +16,12 @@ import { SubscriptionStatus as S } from '../../modules/organization/domain/subsc
 import { AllowWhenReadOnly, RequirePlanModule, SkipSubscription } from './subscription.decorators';
 import { isExemptControllerPath, SubscriptionGuard } from './subscription.guard';
 
-type Row = { subscription_status: string; trial_ends_at: Date | null; is_active: boolean; activated_at: Date | null };
+type Row = {
+  subscription_status: string;
+  trial_ends_at: Date | null;
+  is_active: boolean;
+  activated_at: Date | null;
+};
 const row = (over: Partial<Row> = {}): Row => ({
   subscription_status: 'ACTIVE',
   trial_ends_at: null,
@@ -27,54 +32,84 @@ const row = (over: Partial<Row> = {}): Row => ({
 
 @Controller('items')
 class ItemsController {
-  @Get() list() { return { ok: true }; }
-  @Post() create() { return { ok: true }; }
-  @Post('export') @AllowWhenReadOnly() exportAll() { return { ok: true }; }
-  @Post('skip') @SkipSubscription() skipped() { return { ok: true }; }
+  @Get() list() {
+    return { ok: true };
+  }
+  @Post() create() {
+    return { ok: true };
+  }
+  @Post('export') @AllowWhenReadOnly() exportAll() {
+    return { ok: true };
+  }
+  @Post('skip') @SkipSubscription() skipped() {
+    return { ok: true };
+  }
 }
 
 @Controller('sync')
 class SyncProbeController {
-  @Post('push') push() { return { ok: true }; }
-  @Get('pull') pull() { return { ok: true }; }
+  @Post('push') push() {
+    return { ok: true };
+  }
+  @Get('pull') pull() {
+    return { ok: true };
+  }
 }
 
 @Controller('auth')
 class AuthProbeController {
-  @Post('logout') logout() { return { ok: true }; }
+  @Post('logout') logout() {
+    return { ok: true };
+  }
 }
 
 @Controller('auth/invitations')
 class InvitationProbeController {
-  @Public() @Post('accept') accept() { return { ok: true }; }
+  @Public() @Post('accept') accept() {
+    return { ok: true };
+  }
 }
 
 @Controller('platform')
 class PlatformProbeController {
-  @Post('organizations') create() { return { ok: true }; }
+  @Post('organizations') create() {
+    return { ok: true };
+  }
 }
 
 @Controller('health')
 class HealthProbeController {
-  @Public() @Get() health() { return { ok: true }; }
+  @Public() @Get() health() {
+    return { ok: true };
+  }
 }
 
 // ---------------------------------------------------------------------------------------------
 // Unit: status x method matrix, no HTTP stack.
 // ---------------------------------------------------------------------------------------------
 
-function ctx(method: string, handler: (...a: unknown[]) => unknown, cls: object, tenantId: string | null = 't1') {
+function ctx(
+  method: string,
+  handler: (...a: unknown[]) => unknown,
+  cls: object,
+  tenantId: string | null = 't1',
+) {
   return {
     getType: () => 'http',
     getHandler: () => handler,
     getClass: () => cls,
-    switchToHttp: () => ({ getRequest: () => ({ method, user: tenantId ? { tenantId } : undefined }) }),
+    switchToHttp: () => ({
+      getRequest: () => ({ method, user: tenantId ? { tenantId } : undefined }),
+    }),
   } as unknown as ExecutionContext;
 }
 
 function guardWith(result: Row | null) {
   const query = jest.fn().mockResolvedValue(result ? [result] : []);
-  return { guard: new SubscriptionGuard(new Reflector(), { query } as unknown as DataSource), query };
+  return {
+    guard: new SubscriptionGuard(new Reflector(), { query } as unknown as DataSource),
+    query,
+  };
 }
 
 const proto = ItemsController.prototype;
@@ -93,10 +128,17 @@ describe('SubscriptionGuard (unit)', () => {
       @RequirePlanModule(PlanModule.SLOTTING)
       plan() {}
     }
-    const { guard } = guardWith({ ...row({ subscription_status: status }), plan_modules: modules } as never);
+    const { guard } = guardWith({
+      ...row({ subscription_status: status }),
+      plan_modules: modules,
+    } as never);
     const run = guard.canActivate(ctx('GET', Slotting.prototype.plan, Slotting));
     if (allowed) await expect(run).resolves.toBe(true);
-    else await expect(run).rejects.toMatchObject({ status: 403, response: { code: 'PLAN_MODULE_REQUIRED' } });
+    else
+      await expect(run).rejects.toMatchObject({
+        status: 403,
+        response: { code: 'PLAN_MODULE_REQUIRED' },
+      });
   });
 
   const expectations: Array<[S, 'WRITE' | 'READ' | 'NONE', string | null]> = [
@@ -128,16 +170,25 @@ describe('SubscriptionGuard (unit)', () => {
 
   it('an expired trial (stored TRIAL) is treated as EXPIRED: reads pass, writes 403', async () => {
     const expired = row({ subscription_status: 'TRIAL', trial_ends_at: new Date(Date.now() - 1) });
-    await expect(guardWith(expired).guard.canActivate(ctx('GET', proto.list, ItemsController))).resolves.toBe(true);
-    await expect(guardWith(expired).guard.canActivate(ctx('POST', proto.create, ItemsController))).rejects.toMatchObject({
+    await expect(
+      guardWith(expired).guard.canActivate(ctx('GET', proto.list, ItemsController)),
+    ).resolves.toBe(true);
+    await expect(
+      guardWith(expired).guard.canActivate(ctx('POST', proto.create, ItemsController)),
+    ).rejects.toMatchObject({
       status: 403,
       response: { code: 'SUBSCRIPTION_READ_ONLY', details: { subscriptionStatus: S.EXPIRED } },
     });
   });
 
   it('a running trial allows writes', async () => {
-    const running = row({ subscription_status: 'TRIAL', trial_ends_at: new Date(Date.now() + 86_400_000) });
-    await expect(guardWith(running).guard.canActivate(ctx('POST', proto.create, ItemsController))).resolves.toBe(true);
+    const running = row({
+      subscription_status: 'TRIAL',
+      trial_ends_at: new Date(Date.now() + 86_400_000),
+    });
+    await expect(
+      guardWith(running).guard.canActivate(ctx('POST', proto.create, ItemsController)),
+    ).resolves.toBe(true);
   });
 
   it('is_active=false is SUSPENDED: even GET is refused', async () => {
@@ -150,45 +201,73 @@ describe('SubscriptionGuard (unit)', () => {
   it('@AllowWhenReadOnly passes a POST in READ_ONLY/EXPIRED but not in SUSPENDED', async () => {
     for (const s of [S.READ_ONLY, S.EXPIRED]) {
       await expect(
-        guardWith(row({ subscription_status: s })).guard.canActivate(ctx('POST', proto.exportAll, ItemsController)),
+        guardWith(row({ subscription_status: s })).guard.canActivate(
+          ctx('POST', proto.exportAll, ItemsController),
+        ),
       ).resolves.toBe(true);
     }
     await expect(
-      guardWith(row({ subscription_status: S.SUSPENDED })).guard.canActivate(ctx('POST', proto.exportAll, ItemsController)),
+      guardWith(row({ subscription_status: S.SUSPENDED })).guard.canActivate(
+        ctx('POST', proto.exportAll, ItemsController),
+      ),
     ).rejects.toMatchObject({ status: 403 });
   });
 
   it('sync: push refused and pull allowed in READ_ONLY; both refused in SUSPENDED', async () => {
     const sp = SyncProbeController.prototype;
     const ro = row({ subscription_status: S.READ_ONLY });
-    await expect(guardWith(ro).guard.canActivate(ctx('POST', sp.push, SyncProbeController))).rejects.toMatchObject({
+    await expect(
+      guardWith(ro).guard.canActivate(ctx('POST', sp.push, SyncProbeController)),
+    ).rejects.toMatchObject({
       response: { code: 'SUBSCRIPTION_READ_ONLY' },
     });
-    await expect(guardWith(ro).guard.canActivate(ctx('GET', sp.pull, SyncProbeController))).resolves.toBe(true);
+    await expect(
+      guardWith(ro).guard.canActivate(ctx('GET', sp.pull, SyncProbeController)),
+    ).resolves.toBe(true);
     const su = row({ subscription_status: S.SUSPENDED });
-    await expect(guardWith(su).guard.canActivate(ctx('GET', sp.pull, SyncProbeController))).rejects.toMatchObject({ status: 403 });
-    await expect(guardWith(su).guard.canActivate(ctx('POST', sp.push, SyncProbeController))).rejects.toMatchObject({ status: 403 });
+    await expect(
+      guardWith(su).guard.canActivate(ctx('GET', sp.pull, SyncProbeController)),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      guardWith(su).guard.canActivate(ctx('POST', sp.push, SyncProbeController)),
+    ).rejects.toMatchObject({ status: 403 });
   });
 
   it('exempt controllers and @Public/@SkipSubscription do not query the database', async () => {
     const { guard, query } = guardWith(row({ subscription_status: S.SUSPENDED }));
-    await expect(guard.canActivate(ctx('POST', AuthProbeController.prototype.logout, AuthProbeController))).resolves.toBe(true);
     await expect(
-      guard.canActivate(ctx('POST', PlatformProbeController.prototype.create, PlatformProbeController)),
+      guard.canActivate(ctx('POST', AuthProbeController.prototype.logout, AuthProbeController)),
     ).resolves.toBe(true);
     await expect(
-      guard.canActivate(ctx('POST', InvitationProbeController.prototype.accept, InvitationProbeController, null)),
+      guard.canActivate(
+        ctx('POST', PlatformProbeController.prototype.create, PlatformProbeController),
+      ),
     ).resolves.toBe(true);
-    await expect(guard.canActivate(ctx('GET', HealthProbeController.prototype.health, HealthProbeController, null))).resolves.toBe(true);
-    await expect(guard.canActivate(ctx('POST', proto.skipped, ItemsController))).resolves.toBe(true);
+    await expect(
+      guard.canActivate(
+        ctx('POST', InvitationProbeController.prototype.accept, InvitationProbeController, null),
+      ),
+    ).resolves.toBe(true);
+    await expect(
+      guard.canActivate(
+        ctx('GET', HealthProbeController.prototype.health, HealthProbeController, null),
+      ),
+    ).resolves.toBe(true);
+    await expect(guard.canActivate(ctx('POST', proto.skipped, ItemsController))).resolves.toBe(
+      true,
+    );
     expect(query).not.toHaveBeenCalled();
   });
 
   it('fails closed without a tenant on a protected route, or for an unknown tenant', async () => {
-    await expect(guardWith(row()).guard.canActivate(ctx('GET', proto.list, ItemsController, null))).rejects.toMatchObject({
+    await expect(
+      guardWith(row()).guard.canActivate(ctx('GET', proto.list, ItemsController, null)),
+    ).rejects.toMatchObject({
       status: 403,
     });
-    await expect(guardWith(null).guard.canActivate(ctx('GET', proto.list, ItemsController))).rejects.toMatchObject({
+    await expect(
+      guardWith(null).guard.canActivate(ctx('GET', proto.list, ItemsController)),
+    ).rejects.toMatchObject({
       status: 403,
       response: { code: 'SUBSCRIPTION_INACTIVE' },
     });
@@ -197,12 +276,16 @@ describe('SubscriptionGuard (unit)', () => {
   it('reads the tenant from the verified user, by id', async () => {
     const { guard, query } = guardWith(row());
     await guard.canActivate(ctx('GET', proto.list, ItemsController, 'tenant-from-token'));
-    expect(query).toHaveBeenCalledWith(expect.stringContaining('FROM tenants WHERE id = $1'), ['tenant-from-token']);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('FROM tenants WHERE id = $1'), [
+      'tenant-from-token',
+    ]);
   });
 
   it('ignores non-HTTP contexts (WebSocket is checked in the gateway)', async () => {
     const { guard, query } = guardWith(null);
-    await expect(guard.canActivate({ getType: () => 'ws' } as unknown as ExecutionContext)).resolves.toBe(true);
+    await expect(
+      guard.canActivate({ getType: () => 'ws' } as unknown as ExecutionContext),
+    ).resolves.toBe(true);
     expect(query).not.toHaveBeenCalled();
   });
 
@@ -220,7 +303,10 @@ describe('SubscriptionGuard (unit)', () => {
 
 describe('AppModule registers SubscriptionGuard after JwtAuthGuard', () => {
   it('global guard order', () => {
-    const providers = Reflect.getMetadata('providers', AppModule) as Array<{ provide?: unknown; useClass?: unknown }>;
+    const providers = Reflect.getMetadata('providers', AppModule) as Array<{
+      provide?: unknown;
+      useClass?: unknown;
+    }>;
     const guards = providers.filter((p) => p.provide === APP_GUARD).map((p) => p.useClass);
     expect(guards.indexOf(SubscriptionGuard)).toBeGreaterThan(guards.indexOf(JwtAuthGuard));
     expect(guards.indexOf(JwtAuthGuard)).toBeGreaterThanOrEqual(0);
@@ -237,17 +323,34 @@ describe('SubscriptionGuard over HTTP (supertest)', () => {
   const tenantRow = { current: row() };
   const dataSource = { query: jest.fn(async () => [tenantRow.current]) };
   const sessions = {
-    findOpenAccess: jest.fn(async () => ({ role: 'WAREHOUSE_ADMIN', email: null, ...tenantRow.current })),
+    findOpenAccess: jest.fn(async () => ({
+      role: 'WAREHOUSE_ADMIN',
+      email: null,
+      ...tenantRow.current,
+    })),
   };
   // Issued while the organisation was ACTIVE and never reissued: the guard must judge it by the current status.
   const oldToken = new JwtService({}).sign(
-    { sub: 'u1', tenantId: 't1', sid: 's1', role: 'WAREHOUSE_ADMIN', typ: 'access', subscriptionStatus: 'ACTIVE' },
+    {
+      sub: 'u1',
+      tenantId: 't1',
+      sid: 's1',
+      role: 'WAREHOUSE_ADMIN',
+      typ: 'access',
+      subscriptionStatus: 'ACTIVE',
+    },
     { secret: SECRET },
   );
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
-      controllers: [ItemsController, SyncProbeController, AuthProbeController, PlatformProbeController, HealthProbeController],
+      controllers: [
+        ItemsController,
+        SyncProbeController,
+        AuthProbeController,
+        PlatformProbeController,
+        HealthProbeController,
+      ],
       providers: [
         { provide: APP_GUARD, useClass: JwtAuthGuard },
         { provide: APP_GUARD, useClass: SubscriptionGuard },
@@ -279,10 +382,16 @@ describe('SubscriptionGuard over HTTP (supertest)', () => {
   });
 
   it('old JWT after the trial expired: GET 200, POST 403 SUBSCRIPTION_READ_ONLY', async () => {
-    tenantRow.current = row({ subscription_status: 'TRIAL', trial_ends_at: new Date(Date.now() - 1000) });
+    tenantRow.current = row({
+      subscription_status: 'TRIAL',
+      trial_ends_at: new Date(Date.now() - 1000),
+    });
     await http().get('/items').set(auth).expect(200);
     const res = await http().post('/items').set(auth).expect(403);
-    expect(res.body).toMatchObject({ code: 'SUBSCRIPTION_READ_ONLY', details: { subscriptionStatus: 'EXPIRED' } });
+    expect(res.body).toMatchObject({
+      code: 'SUBSCRIPTION_READ_ONLY',
+      details: { subscriptionStatus: 'EXPIRED' },
+    });
   });
 
   it('READ_ONLY: sync/pull 200, sync/push 403, marked export 201', async () => {

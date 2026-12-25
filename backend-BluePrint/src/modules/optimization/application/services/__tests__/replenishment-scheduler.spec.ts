@@ -1,4 +1,8 @@
-import { ReplenishmentScheduler, replenishmentAutoConfig, REPLENISHMENT_AUTO_LOCK } from '../replenishment-scheduler';
+import {
+  ReplenishmentScheduler,
+  replenishmentAutoConfig,
+  REPLENISHMENT_AUTO_LOCK,
+} from '../replenishment-scheduler';
 
 type Row = { tenant_id: string; id: string; subscription_status?: string };
 
@@ -32,18 +36,23 @@ describe('replenishmentAutoConfig', () => {
   it('is off by default and enforces a one-minute floor on the interval', () => {
     expect(replenishmentAutoConfig({}).enabled).toBe(false);
     expect(replenishmentAutoConfig({ REPLENISHMENT_AUTO_ENABLED: '1' }).enabled).toBe(true);
-    expect(replenishmentAutoConfig({ REPLENISHMENT_AUTO_INTERVAL_MS: '1000' }).intervalMs).toBe(15 * 60_000);
-    expect(replenishmentAutoConfig({ REPLENISHMENT_AUTO_INTERVAL_MS: '120000' }).intervalMs).toBe(120_000);
+    expect(replenishmentAutoConfig({ REPLENISHMENT_AUTO_INTERVAL_MS: '1000' }).intervalMs).toBe(
+      15 * 60_000,
+    );
+    expect(replenishmentAutoConfig({ REPLENISHMENT_AUTO_INTERVAL_MS: '120000' }).intervalMs).toBe(
+      120_000,
+    );
   });
 });
 
 describe('ReplenishmentScheduler.tick', () => {
   it('runs generateTasks for every active warehouse and releases the lock', async () => {
     const generate = jest.fn(async () => ({ created: 2, skipped: 0, taskIds: [] }));
-    const { service, calls, runner } = build(true, [
-      active('t1', 'w1'),
-      active('t2', 'w2'),
-    ], generate);
+    const { service, calls, runner } = build(
+      true,
+      [active('t1', 'w1'), active('t2', 'w2')],
+      generate,
+    );
 
     await expect(service.tick()).resolves.toBe(4);
 
@@ -56,10 +65,11 @@ describe('ReplenishmentScheduler.tick', () => {
 
   it('skips tenants without write access (suspended)', async () => {
     const generate = jest.fn(async () => ({ created: 1, skipped: 0, taskIds: [] }));
-    const { service } = build(true, [
-      active('t-ok', 'w1'),
-      active('t-suspended', 'w2', 'SUSPENDED'),
-    ], generate);
+    const { service } = build(
+      true,
+      [active('t-ok', 'w1'), active('t-suspended', 'w2', 'SUSPENDED')],
+      generate,
+    );
 
     await expect(service.tick()).resolves.toBe(1);
     expect(generate).toHaveBeenCalledTimes(1);
@@ -79,10 +89,7 @@ describe('ReplenishmentScheduler.tick', () => {
       .fn()
       .mockRejectedValueOnce(new Error('boom'))
       .mockResolvedValueOnce({ created: 1, skipped: 0, taskIds: [] });
-    const { service } = build(true, [
-      active('t1', 'bad'),
-      active('t1', 'good'),
-    ], generate);
+    const { service } = build(true, [active('t1', 'bad'), active('t1', 'good')], generate);
 
     await expect(service.tick()).resolves.toBe(1);
     expect(generate).toHaveBeenCalledTimes(2);

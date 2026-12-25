@@ -1,8 +1,27 @@
 import { Type } from 'class-transformer';
-import { IsDateString, IsIn, IsOptional, IsString, Length, Matches, IsArray, ArrayMaxSize, IsUUID, IsInt, Min, Max, registerDecorator, ValidationOptions } from 'class-validator';
+import {
+  IsDateString,
+  IsIn,
+  IsOptional,
+  IsString,
+  Length,
+  Matches,
+  IsArray,
+  ArrayMaxSize,
+  IsUUID,
+  IsInt,
+  Min,
+  Max,
+  registerDecorator,
+  ValidationOptions,
+} from 'class-validator';
 import { ASSIGNABLE_PLANS, AssignablePlan, PLAN_MODULES, PlanModule } from '../domain/plan';
 import { INDUSTRY_PROFILES } from '../domain/provisioning';
-import { isValidTimeZone, TRIAL_EXTENSION_PRESETS, TrialExtensionPreset } from '../domain/trial-calendar';
+import {
+  isValidTimeZone,
+  TRIAL_EXTENSION_PRESETS,
+  TrialExtensionPreset,
+} from '../domain/trial-calendar';
 import { PLATFORM_ROLES, PlatformRole } from '../domain/platform-permissions';
 
 export class CreateOrganizationDto {
@@ -26,7 +45,10 @@ function IsIanaTimeZone(options?: ValidationOptions) {
       name: 'isIanaTimeZone',
       target: target.constructor,
       propertyName,
-      options: { message: 'timeZone must be a valid IANA time zone, e.g. Europe/Moscow', ...options },
+      options: {
+        message: 'timeZone must be a valid IANA time zone, e.g. Europe/Moscow',
+        ...options,
+      },
       validator: { validate: (v: unknown) => typeof v === 'string' && isValidTimeZone(v) },
     });
 }
@@ -81,7 +103,11 @@ export class ResumeSubscriptionDto {
 export class AssignPlanDto {
   @IsIn([...ASSIGNABLE_PLANS]) plan!: AssignablePlan;
   /** Only for STARTER, which includes at most two modules. Other plans include all of them. */
-  @IsOptional() @IsArray() @ArrayMaxSize(PLAN_MODULES.length) @IsIn([...PLAN_MODULES], { each: true }) modules?: PlanModule[];
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(PLAN_MODULES.length)
+  @IsIn([...PLAN_MODULES], { each: true })
+  modules?: PlanModule[];
   @IsString() @Length(3, 500) reason!: string;
   @IsOptional() @IsString() @Matches(idempotencyKey) idempotencyKey?: string;
 }

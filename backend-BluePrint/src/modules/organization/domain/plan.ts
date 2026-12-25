@@ -24,7 +24,10 @@ export type AssignablePlan = keyof typeof PLAN_TERMS;
 export const ASSIGNABLE_PLANS = Object.keys(PLAN_TERMS) as AssignablePlan[];
 
 /** The trial shows every module. `modules` null = the plan does not restrict them. */
-export function allowedModules(modules: unknown, status: SubscriptionStatus): readonly PlanModule[] {
+export function allowedModules(
+  modules: unknown,
+  status: SubscriptionStatus,
+): readonly PlanModule[] {
   if (status === SubscriptionStatus.TRIAL || modules == null) return PLAN_MODULES;
   return Array.isArray(modules) ? PLAN_MODULES.filter((m) => modules.includes(m)) : [];
 }

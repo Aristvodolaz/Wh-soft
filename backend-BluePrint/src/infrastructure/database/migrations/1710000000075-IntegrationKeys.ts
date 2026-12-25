@@ -18,7 +18,9 @@ export class IntegrationKeys1710000000075 implements MigrationInterface {
         last_used_at timestamptz,
         revoked_at timestamptz
       )`);
-    await q.query(`CREATE INDEX idx_integration_keys_tenant ON integration_keys (tenant_id, created_at DESC)`);
+    await q.query(
+      `CREATE INDEX idx_integration_keys_tenant ON integration_keys (tenant_id, created_at DESC)`,
+    );
     await q.query(`CREATE INDEX idx_orders_integration_feed ON orders (tenant_id, updated_at, id)`);
     await q.query(`SELECT app_protect_tenant_tables()`);
   }

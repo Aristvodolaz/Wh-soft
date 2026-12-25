@@ -59,7 +59,9 @@ describeIfPg('pre-025 diagnostics (PostgreSQL)', () => {
   async function snapshot(): Promise<Record<string, string>> {
     const out: Record<string, string> = {};
     for (const t of SNAPSHOT_TABLES) {
-      const [r] = await q(`SELECT md5(COALESCE(string_agg(x::text, '|' ORDER BY x::text), '')) AS h FROM ${t} x`);
+      const [r] = await q(
+        `SELECT md5(COALESCE(string_agg(x::text, '|' ORDER BY x::text), '')) AS h FROM ${t} x`,
+      );
       out[t] = r.h;
     }
     return out;
@@ -81,14 +83,18 @@ describeIfPg('pre-025 diagnostics (PostgreSQL)', () => {
     const product = randomUUID();
     const inv = randomUUID();
     await q(`INSERT INTO tenants (id, name, slug) VALUES ($1, 'T', $2)`, [id, `t-${id}`]);
-    await q(`INSERT INTO warehouses (id, tenant_id, name, code) VALUES ($1, $2, 'WH', 'W1')`, [wh, id]);
-    await q(`INSERT INTO products (id, tenant_id, sku, name) VALUES ($1, $2, 'SKU', 'P')`, [product, id]);
-    await q(`INSERT INTO inventory_items (id, tenant_id, warehouse_id, product_id) VALUES ($1, $2, $3, $4)`, [
-      inv,
-      id,
+    await q(`INSERT INTO warehouses (id, tenant_id, name, code) VALUES ($1, $2, 'WH', 'W1')`, [
       wh,
-      product,
+      id,
     ]);
+    await q(`INSERT INTO products (id, tenant_id, sku, name) VALUES ($1, $2, 'SKU', 'P')`, [
+      product,
+      id,
+    ]);
+    await q(
+      `INSERT INTO inventory_items (id, tenant_id, warehouse_id, product_id) VALUES ($1, $2, $3, $4)`,
+      [inv, id, wh, product],
+    );
     return { id, wh, product, inv };
   }
 
@@ -100,12 +106,10 @@ describeIfPg('pre-025 diagnostics (PostgreSQL)', () => {
   ): Promise<{ orderId: string; pickIds: string[] }> {
     const orderId = randomUUID();
     const item = randomUUID();
-    await q(`INSERT INTO orders (id, tenant_id, warehouse_id, order_number) VALUES ($1, $2, $3, $4)`, [
-      orderId,
-      t.id,
-      t.wh,
-      `O-${orderId.slice(0, 8)}`,
-    ]);
+    await q(
+      `INSERT INTO orders (id, tenant_id, warehouse_id, order_number) VALUES ($1, $2, $3, $4)`,
+      [orderId, t.id, t.wh, `O-${orderId.slice(0, 8)}`],
+    );
     await q(
       `INSERT INTO order_items (id, tenant_id, order_id, product_id, requested_quantity) VALUES ($1, $2, $3, $4, 1000)`,
       [item, t.id, orderId, t.product],
@@ -121,21 +125,22 @@ describeIfPg('pre-025 diagnostics (PostgreSQL)', () => {
       );
     }
     for (const deducted of shipments) {
-      await q(`INSERT INTO order_shipments (id, tenant_id, order_id, deducted, partial) VALUES ($1, $2, $3, $4, false)`, [
-        randomUUID(),
-        t.id,
-        orderId,
-        deducted,
-      ]);
+      await q(
+        `INSERT INTO order_shipments (id, tenant_id, order_id, deducted, partial) VALUES ($1, $2, $3, $4, false)`,
+        [randomUUID(), t.id, orderId, deducted],
+      );
     }
     return { orderId, pickIds };
   }
 
   const find = (r: Pre025Report, orderId: string) => r.orders.find((o) => o.order_id === orderId);
   const shippedOf = async (orderId: string): Promise<number[]> =>
-    (await q(`SELECT shipped_quantity FROM order_picks WHERE order_id = $1 ORDER BY created_at, id`, [orderId])).map(
-      (r) => r.shipped_quantity,
-    );
+    (
+      await q(
+        `SELECT shipped_quantity FROM order_picks WHERE order_id = $1 ORDER BY created_at, id`,
+        [orderId],
+      )
+    ).map((r) => r.shipped_quantity);
 
   it('does not report consistent shipments (full and not yet shipped)', () =>
     inTx(async () => {
@@ -153,8 +158,16 @@ describeIfPg('pre-025 diagnostics (PostgreSQL)', () => {
       const o = await order(t, [[40, 40]], []);
       const r = await collectPre025Diagnostics(q);
       const f = find(r, o.orderId)!;
-      expect(f).toMatchObject({ reason: 'missing_shipments_with_shipped', critical: true, shipped: 40, deducted: 0, shipment_rows: 0 });
-      expect(f.picks).toEqual([expect.objectContaining({ id: o.pickIds[0], shipped_quantity: 40, projected_025: 0 })]);
+      expect(f).toMatchObject({
+        reason: 'missing_shipments_with_shipped',
+        critical: true,
+        shipped: 40,
+        deducted: 0,
+        shipment_rows: 0,
+      });
+      expect(f.picks).toEqual([
+        expect.objectContaining({ id: o.pickIds[0], shipped_quantity: 40, projected_025: 0 }),
+      ]);
       expect(exitCodeFor(r)).toBe(2);
     }));
 
@@ -163,17 +176,35 @@ describeIfPg('pre-025 diagnostics (PostgreSQL)', () => {
       const t = await tenant();
       const o = await order(t, [[10, 10]], [15]);
       const f = find(await collectPre025Diagnostics(q), o.orderId)!;
-      expect(f).toMatchObject({ reason: 'shipped_more_than_picked', critical: true, picked: 10, deducted: 15 });
+      expect(f).toMatchObject({
+        reason: 'shipped_more_than_picked',
+        critical: true,
+        picked: 10,
+        deducted: 15,
+      });
       expect(f.picks[0].projected_025).toBeNull();
     }));
 
   it('reports a quantity mismatch as non-critical with the 025 allocation in pick order', () =>
     inTx(async () => {
       const t = await tenant();
-      const o = await order(t, [[30, 30], [20, 20]], [35]);
+      const o = await order(
+        t,
+        [
+          [30, 30],
+          [20, 20],
+        ],
+        [35],
+      );
       const r = await collectPre025Diagnostics(q);
       const f = find(r, o.orderId)!;
-      expect(f).toMatchObject({ reason: 'shipped_differs_from_deducted', critical: false, picked: 50, shipped: 50, deducted: 35 });
+      expect(f).toMatchObject({
+        reason: 'shipped_differs_from_deducted',
+        critical: false,
+        picked: 50,
+        shipped: 50,
+        deducted: 35,
+      });
       expect(f.picks.map((p) => [p.shipped_quantity, p.projected_025])).toEqual([
         [30, 30],
         [20, 5],
@@ -184,7 +215,14 @@ describeIfPg('pre-025 diagnostics (PostgreSQL)', () => {
     inTx(async () => {
       const t = await tenant();
       const ok = await order(t, [[40, 25]], [10, 15]);
-      const bad = await order(t, [[10, 10], [10, 0]], [15]);
+      const bad = await order(
+        t,
+        [
+          [10, 10],
+          [10, 0],
+        ],
+        [15],
+      );
       const r = await collectPre025Diagnostics(q);
       expect(find(r, ok.orderId)).toBeUndefined();
       expect(find(r, bad.orderId)!.picks.map((p) => p.projected_025)).toEqual([10, 5]);
@@ -204,7 +242,10 @@ describeIfPg('pre-025 diagnostics (PostgreSQL)', () => {
       expect(find(r, ob.orderId)!.tenant_id).toBe(b.id);
       expect(find(r, oc.orderId)!.tenant_id).toBe(c.id);
       for (const f of r.orders) {
-        const owners = await q(`SELECT DISTINCT tenant_id FROM order_picks WHERE id = ANY($1::uuid[])`, [f.picks.map((p) => p.id)]);
+        const owners = await q(
+          `SELECT DISTINCT tenant_id FROM order_picks WHERE id = ANY($1::uuid[])`,
+          [f.picks.map((p) => p.id)],
+        );
         expect(owners.every((o) => o.tenant_id === f.tenant_id)).toBe(true);
       }
     }));
@@ -213,7 +254,14 @@ describeIfPg('pre-025 diagnostics (PostgreSQL)', () => {
     inTx(async () => {
       const t = await tenant();
       await order(t, [[40, 40]], []);
-      await order(t, [[30, 30], [20, 20]], [35]);
+      await order(
+        t,
+        [
+          [30, 30],
+          [20, 20],
+        ],
+        [35],
+      );
       const before = await snapshot();
       const first = await collectPre025Diagnostics(q, new Date(0));
       const second = await collectPre025Diagnostics(q, new Date(0));
@@ -224,8 +272,17 @@ describeIfPg('pre-025 diagnostics (PostgreSQL)', () => {
   it('030 journals the original values, 025 writes exactly the projection, a re-run changes nothing, stock is untouched', () =>
     inTx(async () => {
       const t = await tenant();
-      const o = await order(t, [[30, 30], [20, 20]], [35]);
-      const projected = find(await collectPre025Diagnostics(q), o.orderId)!.picks.map((p) => p.projected_025);
+      const o = await order(
+        t,
+        [
+          [30, 30],
+          [20, 20],
+        ],
+        [35],
+      );
+      const projected = find(await collectPre025Diagnostics(q), o.orderId)!.picks.map(
+        (p) => p.projected_025,
+      );
       const stock = async () => {
         const s = await snapshot();
         return [s.order_shipments, s.inventory_items, s.inventory_movements];
@@ -239,7 +296,13 @@ describeIfPg('pre-025 diagnostics (PostgreSQL)', () => {
         [o.orderId],
       );
       expect(journal).toEqual([
-        { source: '030_detect', picked_total: 50, shipped_total: 50, deducted_total: 35, reason: 'shipped_differs_from_deducted' },
+        {
+          source: '030_detect',
+          picked_total: 50,
+          shipped_total: 50,
+          deducted_total: 35,
+          reason: 'shipped_differs_from_deducted',
+        },
       ]);
 
       await new OrderPickShipmentReconcile1710000000025().up(runner);
@@ -267,7 +330,9 @@ describeIfPg('pre-025 diagnostics (PostgreSQL)', () => {
       const t = await tenant();
       const o = await order(t, [[10, 10]], [15]);
       const before = await snapshot();
-      await expect(new OrderPickShipmentReconcile1710000000025().up(runner)).rejects.toThrow(/shipped more than was picked/);
+      await expect(new OrderPickShipmentReconcile1710000000025().up(runner)).rejects.toThrow(
+        /shipped more than was picked/,
+      );
       expect(await shippedOf(o.orderId)).toEqual([10]);
       expect(await snapshot()).toEqual(before);
     }));
@@ -287,11 +352,18 @@ describeIfPg('pre-025 diagnostics (PostgreSQL)', () => {
   }, 180_000);
 
   it('re-running the migration chain is a no-op on a fully migrated database', async () => {
-    const files = readdirSync(resolve(__dirname, '../migrations')).filter((f) => f.endsWith('.ts')).length;
+    const files = readdirSync(resolve(__dirname, '../migrations')).filter((f) =>
+      f.endsWith('.ts'),
+    ).length;
     const [{ n }] = await q(`SELECT COUNT(*)::int AS n FROM typeorm_migrations`);
     expect(n).toBe(files); // precondition: nothing pending, so migration:run must not change data
     const before = await snapshot();
-    const res = spawnSync('npm run migration:run', { cwd: BACKEND, env: process.env, shell: true, encoding: 'utf8' });
+    const res = spawnSync('npm run migration:run', {
+      cwd: BACKEND,
+      env: process.env,
+      shell: true,
+      encoding: 'utf8',
+    });
     expect(res.status).toBe(0);
     expect(res.stdout).toMatch(/No migrations are pending/);
     expect(await snapshot()).toEqual(before);

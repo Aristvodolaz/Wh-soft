@@ -29,9 +29,15 @@ const LOCK_KEY = 'inventum:platform-bootstrap';
 /** Reads a password from the terminal without echo. Refuses when there is no terminal (handled by caller). */
 function promptHidden(question: string): Promise<string> {
   return new Promise((done) => {
-    const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: true });
+    const rl = readline.createInterface({
+      input: process.stdin,
+      output: process.stdout,
+      terminal: true,
+    });
     // Suppress echo of the typed characters. readline has no public switch for this.
-    const write = (rl as unknown as { _writeToOutput: (s: string) => void })._writeToOutput.bind(rl);
+    const write = (rl as unknown as { _writeToOutput: (s: string) => void })._writeToOutput.bind(
+      rl,
+    );
     (rl as unknown as { _writeToOutput: (s: string) => void })._writeToOutput = (s: string) => {
       if (s.includes(question)) write(s);
     };
@@ -66,7 +72,8 @@ async function readPassword(): Promise<string> {
 async function bootstrap(): Promise<void> {
   const envFile = process.env.ENV_FILE ?? '.env';
   const envPath = resolve(process.cwd(), envFile);
-  if (!existsSync(envPath)) throw new Error(`${envFile} not found; create it for this local environment first`);
+  if (!existsSync(envPath))
+    throw new Error(`${envFile} not found; create it for this local environment first`);
   config({ path: envPath, override: Boolean(process.env.ENV_FILE) });
   // Do not set ENV_FILE here: data-source.ts would then reload .env with override and replace the
   // DB_* values the caller (e.g. run-with-env.cjs) already set. It applies the same rule as above.
@@ -101,7 +108,10 @@ async function bootstrap(): Promise<void> {
       }
       const tenantId = operator.id as string;
 
-      const [taken] = await m.query(`SELECT 1 FROM users WHERE tenant_id = $1 AND lower(email) = $2`, [tenantId, email]);
+      const [taken] = await m.query(
+        `SELECT 1 FROM users WHERE tenant_id = $1 AND lower(email) = $2`,
+        [tenantId, email],
+      );
       if (taken) return { code: 3 as const };
 
       const userId = randomUUID();
@@ -111,16 +121,30 @@ async function bootstrap(): Promise<void> {
          VALUES ($1, $2, $3, $4, 'Platform', 'Super Administrator', 'SUPER_ADMIN', true)`,
         [userId, tenantId, email, passwordHash],
       );
-      await m.query(`INSERT INTO platform_admins (user_id, role) VALUES ($1, 'PLATFORM_SUPER_ADMIN')`, [userId]);
-      await writePlatformAudit(m, userId, tenantId, 'PLATFORM_BOOTSTRAPPED', null,
-        { userId, role: 'PLATFORM_SUPER_ADMIN' }, 'initial platform super administrator');
+      await m.query(
+        `INSERT INTO platform_admins (user_id, role) VALUES ($1, 'PLATFORM_SUPER_ADMIN')`,
+        [userId],
+      );
+      await writePlatformAudit(
+        m,
+        userId,
+        tenantId,
+        'PLATFORM_BOOTSTRAPPED',
+        null,
+        { userId, role: 'PLATFORM_SUPER_ADMIN' },
+        'initial platform super administrator',
+      );
       return { code: 0 as const, userId };
     });
 
     if (outcome.code === 0) {
-      console.log(`Platform super administrator created: ${email} (user ${outcome.userId}). The password was not printed.`);
+      console.log(
+        `Platform super administrator created: ${email} (user ${outcome.userId}). The password was not printed.`,
+      );
     } else if (outcome.code === 2) {
-      console.error('Refused: a platform super administrator already exists. Use the platform administrators screen.');
+      console.error(
+        'Refused: a platform super administrator already exists. Use the platform administrators screen.',
+      );
     } else {
       console.error('Refused: that email already has an account in the platform organisation.');
     }
@@ -132,6 +156,9 @@ async function bootstrap(): Promise<void> {
 
 bootstrap().catch((error: unknown) => {
   // Messages here never contain the password: validation messages name rules, not values.
-  console.error('[platform:bootstrap]', error instanceof Error ? error.message : 'unexpected error');
+  console.error(
+    '[platform:bootstrap]',
+    error instanceof Error ? error.message : 'unexpected error',
+  );
   process.exit(1);
 });

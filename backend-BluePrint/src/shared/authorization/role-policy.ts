@@ -8,7 +8,13 @@ import { Role } from '../types/role.enum';
  * Platform roles (PLATFORM_SUPER_ADMIN, PLATFORM_ADMIN) are not tenant roles and are never manageable here.
  */
 export const MANAGEABLE_ROLES: Readonly<Record<string, readonly Role[]>> = {
-  [Role.SUPER_ADMIN]: [Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER, Role.WORKER, Role.ANALYST],
+  [Role.SUPER_ADMIN]: [
+    Role.SUPER_ADMIN,
+    Role.WAREHOUSE_ADMIN,
+    Role.MANAGER,
+    Role.WORKER,
+    Role.ANALYST,
+  ],
   [Role.WAREHOUSE_ADMIN]: [Role.MANAGER, Role.WORKER, Role.ANALYST],
   [Role.MANAGER]: [Role.WORKER],
 };

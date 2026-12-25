@@ -1,4 +1,10 @@
-import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { ASSIGNABLE_PLANS, AssignablePlan, PLAN_TERMS, PlanModule } from '../domain/plan';
 import { extendedTrialEnd, TrialExtensionPreset } from '../domain/trial-calendar';
@@ -20,7 +26,13 @@ export interface SubscriptionResult {
 }
 
 /** Audit operations this service writes. The history endpoint reads exactly these. */
-export const SUBSCRIPTION_OPERATIONS = ['SUBSCRIPTION_STATUS_CHANGED', 'SUBSCRIPTION_RESUMED', 'TRIAL_EXTENDED', 'ORGANIZATION_ACTIVATED', 'PLAN_ASSIGNED'] as const;
+export const SUBSCRIPTION_OPERATIONS = [
+  'SUBSCRIPTION_STATUS_CHANGED',
+  'SUBSCRIPTION_RESUMED',
+  'TRIAL_EXTENDED',
+  'ORGANIZATION_ACTIVATED',
+  'PLAN_ASSIGNED',
+] as const;
 
 const MAX_TRIAL_HORIZON_MS = 5 * 365 * 86_400_000;
 
@@ -57,23 +69,44 @@ export class SubscriptionAdminService {
       if (target === SubscriptionStatus.ACTIVE && t.trialEndsAt && !t.planAssignedAt) {
         throw new ConflictException('assign a plan before starting the commercial subscription');
       }
-      await m.query(`UPDATE tenants SET subscription_status = $2 WHERE id = $1`, [tenantId, target]);
-      await writePlatformAudit(m, actorId, tenantId, 'SUBSCRIPTION_STATUS_CHANGED',
-        { status: from }, { status: target, ...(key ? { idempotencyKey: key } : {}) }, reason);
+      await m.query(`UPDATE tenants SET subscription_status = $2 WHERE id = $1`, [
+        tenantId,
+        target,
+      ]);
+      await writePlatformAudit(
+        m,
+        actorId,
+        tenantId,
+        'SUBSCRIPTION_STATUS_CHANGED',
+        { status: from },
+        { status: target, ...(key ? { idempotencyKey: key } : {}) },
+        reason,
+      );
       return this.result({ ...t, subscriptionStatus: target }, true);
     });
   }
 
   /** Back to the status held before the last READ_ONLY/SUSPENDED (TRIAL or ACTIVE); TRIAL/ACTIVE by trial data when unknown. */
-  async resume(actorId: string, tenantId: string, reason: string, key?: string): Promise<SubscriptionResult> {
+  async resume(
+    actorId: string,
+    tenantId: string,
+    reason: string,
+    key?: string,
+  ): Promise<SubscriptionResult> {
     return this.dataSource.transaction(async (m) => {
       const t = await this.lock(m, tenantId);
       const replay = await this.replay(m, tenantId, 'SUBSCRIPTION_RESUMED', key, t);
       if (replay) return replay;
-      if (t.subscriptionStatus === SubscriptionStatus.TRIAL || t.subscriptionStatus === SubscriptionStatus.ACTIVE) {
+      if (
+        t.subscriptionStatus === SubscriptionStatus.TRIAL ||
+        t.subscriptionStatus === SubscriptionStatus.ACTIVE
+      ) {
         return this.result(t, false);
       }
-      if (t.subscriptionStatus !== SubscriptionStatus.READ_ONLY && t.subscriptionStatus !== SubscriptionStatus.SUSPENDED) {
+      if (
+        t.subscriptionStatus !== SubscriptionStatus.READ_ONLY &&
+        t.subscriptionStatus !== SubscriptionStatus.SUSPENDED
+      ) {
         throw new ConflictException(`a ${t.subscriptionStatus} subscription cannot be resumed`);
       }
       if (!t.isActive) throw new ConflictException('organisation is blocked: reactivate it first');
@@ -85,12 +118,22 @@ export class SubscriptionAdminService {
         [tenantId],
       );
       const prev = last?.prev as string | undefined;
-      const to = prev === SubscriptionStatus.TRIAL || prev === SubscriptionStatus.ACTIVE
-        ? prev
-        : t.trialEndsAt ? SubscriptionStatus.TRIAL : SubscriptionStatus.ACTIVE;
+      const to =
+        prev === SubscriptionStatus.TRIAL || prev === SubscriptionStatus.ACTIVE
+          ? prev
+          : t.trialEndsAt
+            ? SubscriptionStatus.TRIAL
+            : SubscriptionStatus.ACTIVE;
       await m.query(`UPDATE tenants SET subscription_status = $2 WHERE id = $1`, [tenantId, to]);
-      await writePlatformAudit(m, actorId, tenantId, 'SUBSCRIPTION_RESUMED',
-        { status: t.subscriptionStatus }, { status: to, ...(key ? { idempotencyKey: key } : {}) }, reason);
+      await writePlatformAudit(
+        m,
+        actorId,
+        tenantId,
+        'SUBSCRIPTION_RESUMED',
+        { status: t.subscriptionStatus },
+        { status: to, ...(key ? { idempotencyKey: key } : {}) },
+        reason,
+      );
       return this.result({ ...t, subscriptionStatus: to }, true);
     });
   }
@@ -100,15 +143,22 @@ export class SubscriptionAdminService {
     tenantId: string,
     input: { preset?: TrialExtensionPreset; until?: string; reason: string; key?: string },
   ): Promise<SubscriptionResult> {
-    if (!!input.preset === !!input.until) throw new BadRequestException('give exactly one of preset or until');
+    if (!!input.preset === !!input.until)
+      throw new BadRequestException('give exactly one of preset or until');
     return this.dataSource.transaction(async (m) => {
       const t = await this.lock(m, tenantId);
       const replay = await this.replay(m, tenantId, 'TRIAL_EXTENDED', input.key, t);
       if (replay) return replay;
-      if (!t.activatedAt) throw new ConflictException('activate the organisation before extending its trial');
+      if (!t.activatedAt)
+        throw new ConflictException('activate the organisation before extending its trial');
       // EXPIRED rows are accepted too: extending is how an expired trial is restored.
-      if (t.subscriptionStatus !== SubscriptionStatus.TRIAL && t.subscriptionStatus !== SubscriptionStatus.EXPIRED) {
-        throw new ConflictException(`the trial of a ${t.subscriptionStatus} subscription cannot be extended`);
+      if (
+        t.subscriptionStatus !== SubscriptionStatus.TRIAL &&
+        t.subscriptionStatus !== SubscriptionStatus.EXPIRED
+      ) {
+        throw new ConflictException(
+          `the trial of a ${t.subscriptionStatus} subscription cannot be extended`,
+        );
       }
       const now = this.now();
       let end: Date;
@@ -116,8 +166,10 @@ export class SubscriptionAdminService {
         end = extendedTrialEnd(now, t.trialEndsAt, input.preset, t.timeZone);
       } else {
         end = new Date(input.until as string);
-        if (!(end.getTime() > now.getTime())) throw new BadRequestException('until must be in the future');
-        if (end.getTime() - now.getTime() > MAX_TRIAL_HORIZON_MS) throw new BadRequestException('until is more than 5 years ahead');
+        if (!(end.getTime() > now.getTime()))
+          throw new BadRequestException('until must be in the future');
+        if (end.getTime() - now.getTime() > MAX_TRIAL_HORIZON_MS)
+          throw new BadRequestException('until is more than 5 years ahead');
       }
       await m.query(
         `UPDATE tenants SET trial_ends_at = $2, subscription_status = 'TRIAL',
@@ -125,11 +177,24 @@ export class SubscriptionAdminService {
           WHERE id = $1`,
         [tenantId, end, t.activatedAt],
       );
-      await writePlatformAudit(m, actorId, tenantId, 'TRIAL_EXTENDED',
+      await writePlatformAudit(
+        m,
+        actorId,
+        tenantId,
+        'TRIAL_EXTENDED',
         { status: t.subscriptionStatus, trialEndsAt: t.trialEndsAt?.toISOString() ?? null },
-        { status: SubscriptionStatus.TRIAL, trialEndsAt: end.toISOString(), ...(input.preset ? { preset: input.preset } : {}), ...(input.key ? { idempotencyKey: input.key } : {}) },
-        input.reason);
-      return this.result({ ...t, subscriptionStatus: SubscriptionStatus.TRIAL, trialEndsAt: end }, true);
+        {
+          status: SubscriptionStatus.TRIAL,
+          trialEndsAt: end.toISOString(),
+          ...(input.preset ? { preset: input.preset } : {}),
+          ...(input.key ? { idempotencyKey: input.key } : {}),
+        },
+        input.reason,
+      );
+      return this.result(
+        { ...t, subscriptionStatus: SubscriptionStatus.TRIAL, trialEndsAt: end },
+        true,
+      );
     });
   }
 
@@ -158,7 +223,10 @@ export class SubscriptionAdminService {
                 (SELECT count(*)::int FROM warehouses WHERE tenant_id = $1 AND is_active) AS warehouses`,
         [tenantId],
       );
-      if (used.users > (terms.maxUsers ?? Infinity) || used.warehouses > (terms.maxWarehouses ?? Infinity)) {
+      if (
+        used.users > (terms.maxUsers ?? Infinity) ||
+        used.warehouses > (terms.maxWarehouses ?? Infinity)
+      ) {
         throw new ConflictException(
           `the organisation has ${used.users} active users and ${used.warehouses} warehouses, the plan allows ${terms.maxUsers} and ${terms.maxWarehouses}`,
         );
@@ -166,11 +234,24 @@ export class SubscriptionAdminService {
       await m.query(
         `UPDATE tenants SET plan = $2, max_users = $3, max_warehouses = $4, plan_modules = $5::jsonb, plan_assigned_at = $6
           WHERE id = $1`,
-        [tenantId, input.plan, terms.maxUsers, terms.maxWarehouses, modules && JSON.stringify(modules), this.now()],
+        [
+          tenantId,
+          input.plan,
+          terms.maxUsers,
+          terms.maxWarehouses,
+          modules && JSON.stringify(modules),
+          this.now(),
+        ],
       );
-      await writePlatformAudit(m, actorId, tenantId, 'PLAN_ASSIGNED',
+      await writePlatformAudit(
+        m,
+        actorId,
+        tenantId,
+        'PLAN_ASSIGNED',
         t.planAssignedAt ? { plan: t.plan, modules: t.planModules } : null,
-        { plan: input.plan, modules, ...(input.key ? { idempotencyKey: input.key } : {}) }, input.reason);
+        { plan: input.plan, modules, ...(input.key ? { idempotencyKey: input.key } : {}) },
+        input.reason,
+      );
       return this.result(t, true);
     });
   }
@@ -226,14 +307,21 @@ export class SubscriptionAdminService {
   }
 
   /** A key seen before for this tenant returns its outcome; the same key for another action is refused. */
-  private async replay(m: EntityManager, tenantId: string, operation: string, key: string | undefined, t: Locked) {
+  private async replay(
+    m: EntityManager,
+    tenantId: string,
+    operation: string,
+    key: string | undefined,
+    t: Locked,
+  ) {
     if (!key) return null;
     const [seen] = await m.query(
       `SELECT operation FROM platform_audit_log WHERE target_tenant_id = $1 AND new_values->>'idempotencyKey' = $2 LIMIT 1`,
       [tenantId, key],
     );
     if (!seen) return null;
-    if (seen.operation !== operation) throw new ConflictException('idempotencyKey was already used for a different action');
+    if (seen.operation !== operation)
+      throw new ConflictException('idempotencyKey was already used for a different action');
     return this.result(t, false);
   }
 
@@ -259,9 +347,13 @@ type Locked = {
 };
 
 /** `subscriptionStatus` stays the stored value; the status every consumer must use is the added field. */
-export function withEffectiveStatus<T extends { subscriptionStatus: string; isActive: boolean; activatedAt: Date | null; trialEndsAt: Date | null }>(
-  row: T,
-  now: Date,
-): T & { effectiveSubscriptionStatus: string } {
+export function withEffectiveStatus<
+  T extends {
+    subscriptionStatus: string;
+    isActive: boolean;
+    activatedAt: Date | null;
+    trialEndsAt: Date | null;
+  },
+>(row: T, now: Date): T & { effectiveSubscriptionStatus: string } {
   return { ...row, effectiveSubscriptionStatus: effectiveSubscriptionStatus(row, now) };
 }

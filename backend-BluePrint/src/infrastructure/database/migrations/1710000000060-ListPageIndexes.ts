@@ -11,10 +11,16 @@ const INDEXES: Array<[name: string, target: string]> = [
   ['idx_tasks_list_page', `"tasks" ("tenant_id", "warehouse_id", ${AT})`],
   ['idx_inventory_items_list_page', `"inventory_items" ("tenant_id", "warehouse_id", ${AT})`],
   ['idx_products_list_page', `"products" ("tenant_id", ${AT}) WHERE "is_active"`],
-  ['idx_movements_list_page', `"inventory_movements" ("tenant_id", "warehouse_id", ${AT}) WHERE "status" = 'COMPLETED'`],
+  [
+    'idx_movements_list_page',
+    `"inventory_movements" ("tenant_id", "warehouse_id", ${AT}) WHERE "status" = 'COMPLETED'`,
+  ],
   // Dashboard and KPI ranges: tasks of the day, orders shipped in a period.
   ['idx_tasks_warehouse_created', `"tasks" ("tenant_id", "warehouse_id", "created_at")`],
-  ['idx_orders_warehouse_shipped', `"orders" ("tenant_id", "warehouse_id", "shipped_at") WHERE "shipped_at" IS NOT NULL`],
+  [
+    'idx_orders_warehouse_shipped',
+    `"orders" ("tenant_id", "warehouse_id", "shipped_at") WHERE "shipped_at" IS NOT NULL`,
+  ],
 ];
 
 export class ListPageIndexes1710000000060 implements MigrationInterface {

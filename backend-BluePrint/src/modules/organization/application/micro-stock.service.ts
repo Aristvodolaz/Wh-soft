@@ -105,16 +105,26 @@ export class MicroStockService {
     const storage = await this.guard(tenantId, userId, 'stock.receive', Capability.RECEIVING);
     // Without an opening balance the product is only a catalogue entry, which belongs to no warehouse.
     if (cmd.openingBalance > 0) assertWarehouseAllowed(allowed, storage.warehouseId);
-    const cellId = cmd.zoneId ? await resolveZoneCellId(this.dataSource, tenantId, cmd.zoneId, allowed) : storage.cellId;
+    const cellId = cmd.zoneId
+      ? await resolveZoneCellId(this.dataSource, tenantId, cmd.zoneId, allowed)
+      : storage.cellId;
     const out = await this.run(tenantId, userId, 'MICRO_CREATE_PRODUCT', cmd, async (m) => {
       const sku = (cmd.sku?.trim() || `P-${randomUUID().slice(0, 8)}`).toUpperCase();
       const barcode = cmd.barcode?.trim() || null;
-      if ((await m.query(`SELECT 1 FROM products WHERE tenant_id = $1 AND sku = $2`, [tenantId, sku])).length) {
+      if (
+        (await m.query(`SELECT 1 FROM products WHERE tenant_id = $1 AND sku = $2`, [tenantId, sku]))
+          .length
+      ) {
         throw AppException.conflict(`Product with SKU "${sku}" already exists`);
       }
       if (
         barcode &&
-        (await m.query(`SELECT 1 FROM products WHERE tenant_id = $1 AND barcode = $2`, [tenantId, barcode])).length
+        (
+          await m.query(`SELECT 1 FROM products WHERE tenant_id = $1 AND barcode = $2`, [
+            tenantId,
+            barcode,
+          ])
+        ).length
       ) {
         throw AppException.conflict(`Product with barcode "${barcode}" already exists`);
       }
@@ -122,34 +132,98 @@ export class MicroStockService {
       await m.query(
         `INSERT INTO products (id, tenant_id, sku, name, barcode, unit, min_stock_level)
          VALUES ($1,$2,$3,$4,$5,$6::product_unit_enum,$7)`,
-        [productId, tenantId, sku, cmd.name.trim(), barcode, cmd.unit ?? 'PIECE', cmd.lowStockThreshold ?? 0],
+        [
+          productId,
+          tenantId,
+          sku,
+          cmd.name.trim(),
+          barcode,
+          cmd.unit ?? 'PIECE',
+          cmd.lowStockThreshold ?? 0,
+        ],
       );
       const movementId =
         cmd.openingBalance > 0
-          ? await recordInbound({ query: (text: string, params?: unknown[]) => m.query(text, params) as Promise<unknown[]> }, { tenantId, warehouseId: storage.warehouseId, cellId, productId, quantity: cmd.openingBalance, performedBy: userId, reference: OPENING_BALANCE_REFERENCE, notes: null })
+          ? await recordInbound(
+              {
+                query: (text: string, params?: unknown[]) =>
+                  m.query(text, params) as Promise<unknown[]>,
+              },
+              {
+                tenantId,
+                warehouseId: storage.warehouseId,
+                cellId,
+                productId,
+                quantity: cmd.openingBalance,
+                performedBy: userId,
+                reference: OPENING_BALANCE_REFERENCE,
+                notes: null,
+              },
+            )
           : null;
       return { productId, movementId };
     });
-    return { product: await this.getProduct(tenantId, out.productId, allowed), movementId: out.movementId, replayed: out.replayed };
+    return {
+      product: await this.getProduct(tenantId, out.productId, allowed),
+      movementId: out.movementId,
+      replayed: out.replayed,
+    };
   }
 
-  async receive(tenantId: string, userId: string, cmd: StockCommand, allowed: string[] | null = null) {
+  async receive(
+    tenantId: string,
+    userId: string,
+    cmd: StockCommand,
+    allowed: string[] | null = null,
+  ) {
     const storage = await this.guard(tenantId, userId, 'stock.receive', Capability.RECEIVING);
     assertWarehouseAllowed(allowed, storage.warehouseId);
-    const cellId = cmd.zoneId ? await resolveZoneCellId(this.dataSource, tenantId, cmd.zoneId, allowed) : storage.cellId;
+    const cellId = cmd.zoneId
+      ? await resolveZoneCellId(this.dataSource, tenantId, cmd.zoneId, allowed)
+      : storage.cellId;
     const out = await this.run(tenantId, userId, 'MICRO_RECEIVE', cmd, async (m) => {
       await assertProduct(m, tenantId, cmd.productId);
-      const movementId = await recordInbound({ query: (text: string, params?: unknown[]) => m.query(text, params) as Promise<unknown[]> }, { tenantId, warehouseId: storage.warehouseId, cellId, productId: cmd.productId, quantity: cmd.quantity, performedBy: userId, reference: null, notes: cmd.note ?? null });
+      const movementId = await recordInbound(
+        {
+          query: (text: string, params?: unknown[]) => m.query(text, params) as Promise<unknown[]>,
+        },
+        {
+          tenantId,
+          warehouseId: storage.warehouseId,
+          cellId,
+          productId: cmd.productId,
+          quantity: cmd.quantity,
+          performedBy: userId,
+          reference: null,
+          notes: cmd.note ?? null,
+        },
+      );
       return { productId: cmd.productId, movementId };
     });
-    return { product: await this.getProduct(tenantId, cmd.productId, allowed), movementId: out.movementId, replayed: out.replayed };
+    return {
+      product: await this.getProduct(tenantId, cmd.productId, allowed),
+      movementId: out.movementId,
+      replayed: out.replayed,
+    };
   }
 
-  async issue(tenantId: string, userId: string, cmd: StockCommand, allowed: string[] | null = null) {
-    const storage = await this.guard(tenantId, userId, 'stock.write_off', Capability.INVENTORY_WRITE);
+  async issue(
+    tenantId: string,
+    userId: string,
+    cmd: StockCommand,
+    allowed: string[] | null = null,
+  ) {
+    const storage = await this.guard(
+      tenantId,
+      userId,
+      'stock.write_off',
+      Capability.INVENTORY_WRITE,
+    );
     assertWarehouseAllowed(allowed, storage.warehouseId);
     // With a zone, issue only from that zone's cell. Without one, issue from the cell with the most available stock.
-    const zoneCellId = cmd.zoneId ? await resolveZoneCellId(this.dataSource, tenantId, cmd.zoneId, allowed) : null;
+    const zoneCellId = cmd.zoneId
+      ? await resolveZoneCellId(this.dataSource, tenantId, cmd.zoneId, allowed)
+      : null;
     const out = await this.run(tenantId, userId, 'MICRO_ISSUE', cmd, async (m) => {
       await assertProduct(m, tenantId, cmd.productId);
       const [item] = await m.query(
@@ -159,7 +233,9 @@ export class MicroStockService {
            AND quantity - reserved_quantity > 0
            AND lot_number IS NULL AND serial_number IS NULL AND expiry_date IS NULL
          ORDER BY quantity - reserved_quantity DESC LIMIT 1`,
-        zoneCellId ? [tenantId, storage.warehouseId, cmd.productId, zoneCellId] : [tenantId, storage.warehouseId, cmd.productId],
+        zoneCellId
+          ? [tenantId, storage.warehouseId, cmd.productId, zoneCellId]
+          : [tenantId, storage.warehouseId, cmd.productId],
       );
       if (!item) throw AppException.unprocessable('Insufficient available stock. Available: 0');
       const movement = await this.inventory.move(
@@ -177,7 +253,11 @@ export class MicroStockService {
       );
       return { productId: cmd.productId, movementId: movement.id };
     });
-    return { product: await this.getProduct(tenantId, cmd.productId, allowed), movementId: out.movementId, replayed: out.replayed };
+    return {
+      product: await this.getProduct(tenantId, cmd.productId, allowed),
+      movementId: out.movementId,
+      replayed: out.replayed,
+    };
   }
 
   async listProducts(
@@ -190,7 +270,13 @@ export class MicroStockService {
     const rows = await this.dataSource.query(
       `${balanceSql(5)} ${q.search?.trim() ? `AND (p.name ILIKE $2 OR p.sku ILIKE $2 OR p.barcode ILIKE $2)` : 'AND $2::text IS NULL'}
        GROUP BY p.id ORDER BY p.name, p.id LIMIT $3 OFFSET $4`,
-      [tenantId, q.search?.trim() ? `%${q.search.trim().replace(/[\\%_]/g, '\\$&')}%` : null, limit, q.offset ?? 0, allowed],
+      [
+        tenantId,
+        q.search?.trim() ? `%${q.search.trim().replace(/[\\%_]/g, '\\$&')}%` : null,
+        limit,
+        q.offset ?? 0,
+        allowed,
+      ],
     );
     const [{ n }] = await this.dataSource.query(
       `SELECT count(*)::int AS n FROM products WHERE tenant_id = $1 AND is_active = true
@@ -200,8 +286,16 @@ export class MicroStockService {
     return { items: rows.map(toProduct), total: n };
   }
 
-  async getProduct(tenantId: string, productId: string, allowed: string[] | null = null): Promise<MicroProduct> {
-    const rows = await this.dataSource.query(`${balanceSql(3)} AND p.id = $2 GROUP BY p.id`, [tenantId, productId, allowed]);
+  async getProduct(
+    tenantId: string,
+    productId: string,
+    allowed: string[] | null = null,
+  ): Promise<MicroProduct> {
+    const rows = await this.dataSource.query(`${balanceSql(3)} AND p.id = $2 GROUP BY p.id`, [
+      tenantId,
+      productId,
+      allowed,
+    ]);
     if (!rows[0]) throw AppException.notFound('Product', productId);
     return toProduct(rows[0]);
   }
@@ -236,13 +330,23 @@ export class MicroStockService {
        ) h
        WHERE ($3::timestamptz IS NULL OR (h.ts, h.id) < ($3::timestamptz, $4::uuid))
        ORDER BY h.ts DESC, h.id DESC LIMIT $5`,
-      [tenantId, q.productId ?? null, cursor?.createdAt ?? null, cursor?.id ?? null, limit + 1, allowed],
+      [
+        tenantId,
+        q.productId ?? null,
+        cursor?.createdAt ?? null,
+        cursor?.id ?? null,
+        limit + 1,
+        allowed,
+      ],
     );
     const page = rows.slice(0, limit);
     const last = page[page.length - 1];
     return {
       items: page.map(toMovement),
-      nextCursor: rows.length > limit && last ? encodeMovementCursor({ id: last.id, createdAt: last.ts }) : null,
+      nextCursor:
+        rows.length > limit && last
+          ? encodeMovementCursor({ id: last.id, createdAt: last.ts })
+          : null,
     };
   }
 
@@ -299,7 +403,11 @@ export class MicroStockService {
     if (res.outcome === 'REJECTED') {
       // The ledger keeps only code and message; restore the HTTP class the engine raised.
       const { code = 'UNPROCESSABLE_ENTITY', message = 'Command rejected' } = res.error ?? {};
-      throw new AppException(code, message, REJECTED_STATUS[code] ?? HttpStatus.UNPROCESSABLE_ENTITY);
+      throw new AppException(
+        code,
+        message,
+        REJECTED_STATUS[code] ?? HttpStatus.UNPROCESSABLE_ENTITY,
+      );
     }
     throw AppException.conflict('The same command is still being processed. Retry shortly.');
   }
@@ -316,7 +424,10 @@ const balanceSql = (allowedParam: number) => `
   WHERE p.tenant_id = $1 AND p.is_active = true`;
 
 async function assertProduct(m: EntityManager, tenantId: string, productId: string): Promise<void> {
-  const rows = await m.query(`SELECT is_active FROM products WHERE id = $1 AND tenant_id = $2`, [productId, tenantId]);
+  const rows = await m.query(`SELECT is_active FROM products WHERE id = $1 AND tenant_id = $2`, [
+    productId,
+    tenantId,
+  ]);
   if (!rows[0]) throw AppException.notFound('Product', productId);
   if (!rows[0].is_active) throw AppException.unprocessable('Product is inactive');
 }

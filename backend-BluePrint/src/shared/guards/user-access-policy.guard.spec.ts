@@ -1,4 +1,12 @@
-import { Controller, ExecutionContext, Get, ParseUUIDPipe, Post, Body, Query } from '@nestjs/common';
+import {
+  Controller,
+  ExecutionContext,
+  Get,
+  ParseUUIDPipe,
+  Post,
+  Body,
+  Query,
+} from '@nestjs/common';
 import { PATH_METADATA } from '@nestjs/common/constants';
 import { Reflector } from '@nestjs/core';
 import { IsOptional, IsUUID } from 'class-validator';
@@ -24,7 +32,9 @@ class Routes {
   @Get('notes') @PersonalMemoryRoute() memory() {}
   @Get(':warehouseId/cells') path() {}
   @Get('q') query(@Query('warehouseId', ParseUUIDPipe) _id: string) {}
-  @Get('qo') optionalQuery(@Query('warehouseId', new ParseUUIDPipe({ optional: true })) _id?: string) {}
+  @Get('qo') optionalQuery(
+    @Query('warehouseId', new ParseUUIDPipe({ optional: true })) _id?: string,
+  ) {}
   @Post('b') body(@Body() _dto: RequiredDto) {}
   @Post('bo') optionalBody(@Body() _dto: OptionalDto) {}
 }
@@ -45,7 +55,8 @@ function ctx(method: string, req: Record<string, unknown>, path = 'x'): Executio
 
 /** `foreignOrders`: ids the database reports as stored in a warehouse outside the allowlist. */
 function guard(foreignOrders: string[] = []): UserAccessPolicyGuard {
-  const query = async (_sql: string, [, ids]: [string, string[]]) => ids.filter((id) => foreignOrders.includes(id));
+  const query = async (_sql: string, [, ids]: [string, string[]]) =>
+    ids.filter((id) => foreignOrders.includes(id));
   return new UserAccessPolicyGuard(new Reflector(), { query } as unknown as DataSource);
 }
 
@@ -54,7 +65,9 @@ const user = (read_warehouses: string[] | null, can_write = true) =>
 
 describe('UserAccessPolicyGuard', () => {
   const denied = (method: string, req: Record<string, unknown>, path?: string, orders?: string[]) =>
-    expect(guard(orders).canActivate(ctx(method, req, path))).rejects.toMatchObject({ status: 403 });
+    expect(guard(orders).canActivate(ctx(method, req, path))).rejects.toMatchObject({
+      status: 403,
+    });
   const passes = (method: string, req: Record<string, unknown>, path?: string, orders?: string[]) =>
     expect(guard(orders).canActivate(ctx(method, req, path))).resolves.toBe(true);
 
@@ -63,8 +76,16 @@ describe('UserAccessPolicyGuard', () => {
   });
 
   it('denies when params and query disagree, whichever one is allowed', async () => {
-    await denied('GET', { user: user([WH_A]), params: { warehouseId: WH_A }, query: { warehouseId: WH_B } });
-    await denied('POST', { user: user([WH_A]), query: { warehouseId: WH_A }, body: { warehouseId: WH_B } });
+    await denied('GET', {
+      user: user([WH_A]),
+      params: { warehouseId: WH_A },
+      query: { warehouseId: WH_B },
+    });
+    await denied('POST', {
+      user: user([WH_A]),
+      query: { warehouseId: WH_A },
+      body: { warehouseId: WH_B },
+    });
   });
 
   it('denies every method when the allowlist is empty', async () => {
@@ -79,7 +100,10 @@ describe('UserAccessPolicyGuard', () => {
   it.each([
     ['snake_case query', { query: { warehouse_id: WH_B } }],
     ['prefixed name', { body: { warehouseId: WH_A, toWarehouseId: WH_B } }],
-    ['nested object', { body: { warehouseId: WH_A, assumptions: { transfer: { toWarehouseId: WH_B } } } }],
+    [
+      'nested object',
+      { body: { warehouseId: WH_A, assumptions: { transfer: { toWarehouseId: WH_B } } } },
+    ],
     ['array of ids', { body: { warehouseIds: [WH_A, WH_B] } }],
     ['array body', { body: [{ warehouseId: WH_A }, { warehouseId: WH_B }] }],
     ['repeated query key', { query: { warehouseId: [WH_A, WH_B] } }],
@@ -91,7 +115,12 @@ describe('UserAccessPolicyGuard', () => {
   it('treats an order id as its warehouse', async () => {
     const order = '33333333-3333-4333-8333-333333333333';
     await denied('GET', { user: user([WH_A]), params: { orderId: order } }, 'orders', [order]);
-    await denied('POST', { user: user([WH_A]), body: { orders: [{ orderId: order, stop: 1 }] } }, 'optimization', [order]);
+    await denied(
+      'POST',
+      { user: user([WH_A]), body: { orders: [{ orderId: order, stop: 1 }] } },
+      'optimization',
+      [order],
+    );
     await passes('GET', { user: user([WH_A]), params: { orderId: order } }, 'orders');
     await passes('GET', { user: user(null), params: { orderId: order } }, 'orders', [order]);
     await passes('GET', { user: user([WH_A]), params: { orderId: 'not-a-uuid' } }, 'orders');
@@ -106,19 +135,24 @@ describe('UserAccessPolicyGuard', () => {
     ['path', true],
     ['query', true],
     ['body', true],
-  ] as const)('route %s without a decorator decision: open to a restricted user = %s', async (name, open) => {
-    const run = (read: string[] | null) =>
-      guard().canActivate({
-        getType: () => 'http',
-        getHandler: () => Routes.prototype[name],
-        getClass: () => Routes,
-        // An allowed warehouse id that the route never reads must not open it.
-        switchToHttp: () => ({ getRequest: () => ({ method: 'GET', user: user(read), query: { warehouseId: WH_A } }) }),
-      } as unknown as ExecutionContext);
-    if (open) await expect(run([WH_A])).resolves.toBe(true);
-    else await expect(run([WH_A])).rejects.toMatchObject({ status: 403 });
-    await expect(run(null)).resolves.toBe(true);
-  });
+  ] as const)(
+    'route %s without a decorator decision: open to a restricted user = %s',
+    async (name, open) => {
+      const run = (read: string[] | null) =>
+        guard().canActivate({
+          getType: () => 'http',
+          getHandler: () => Routes.prototype[name],
+          getClass: () => Routes,
+          // An allowed warehouse id that the route never reads must not open it.
+          switchToHttp: () => ({
+            getRequest: () => ({ method: 'GET', user: user(read), query: { warehouseId: WH_A } }),
+          }),
+        } as unknown as ExecutionContext);
+      if (open) await expect(run([WH_A])).resolves.toBe(true);
+      else await expect(run([WH_A])).rejects.toMatchObject({ status: 403 });
+      await expect(run(null)).resolves.toBe(true);
+    },
+  );
 
   it('leaves sync bodies to the per-operation check', async () => {
     const body = { operations: [{ payload: { warehouseId: WH_B } }] };

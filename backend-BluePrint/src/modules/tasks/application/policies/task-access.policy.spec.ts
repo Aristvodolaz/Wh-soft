@@ -72,7 +72,12 @@ describe('warehouse allowlist on task actions', () => {
     role: Role.WORKER,
     readWarehouseIds,
   });
-  const task = { tenantId: 't1', warehouseId: WH_B, assignedTo: 'w1', status: TaskStatus.IN_PROGRESS };
+  const task = {
+    tenantId: 't1',
+    warehouseId: WH_B,
+    assignedTo: 'w1',
+    status: TaskStatus.IN_PROGRESS,
+  };
 
   it('denies a task in a warehouse outside the allowlist, even when assigned to the worker', () => {
     expect(decideTaskAccess(worker([WH_A]), 'complete', task)).toBe('deny');

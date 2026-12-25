@@ -100,5 +100,7 @@ export function isCapability(value: unknown): value is Capability {
 }
 
 export function isOperationalProfile(value: unknown): value is OperationalProfile {
-  return typeof value === 'string' && (Object.values(OperationalProfile) as string[]).includes(value);
+  return (
+    typeof value === 'string' && (Object.values(OperationalProfile) as string[]).includes(value)
+  );
 }

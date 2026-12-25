@@ -14,10 +14,23 @@ describePg('warehouse performance (PostgreSQL, migrated schema)', () => {
     ds.query(
       `INSERT INTO orders (tenant_id, warehouse_id, order_number, type, status, confirmed_at, shipped_at)
        VALUES ($1,$2,$3,$4::order_type_enum,$5::order_status_enum, NOW() - make_interval(hours => $6), NOW() - make_interval(hours => $7))`,
-      [tenantId, warehouseId, randomUUID(), type, shipped === null ? 'CONFIRMED' : 'SHIPPED', confirmed, shipped],
+      [
+        tenantId,
+        warehouseId,
+        randomUUID(),
+        type,
+        shipped === null ? 'CONFIRMED' : 'SHIPPED',
+        confirmed,
+        shipped,
+      ],
     );
   /** `daysAgo` is when the task ended; it took 20 minutes. */
-  const task = (type: string, status: string, metadata: object = {}, daysAgo: number | null = null) =>
+  const task = (
+    type: string,
+    status: string,
+    metadata: object = {},
+    daysAgo: number | null = null,
+  ) =>
     ds.query(
       `INSERT INTO tasks (tenant_id, warehouse_id, type, status, title, metadata, started_at, completed_at)
        VALUES ($1,$2,$3::task_type_enum,$4::task_status_enum,'T',$5,
@@ -38,8 +51,14 @@ describePg('warehouse performance (PostgreSQL, migrated schema)', () => {
       password: process.env.ORDERS_PG_PASSWORD,
     });
     await ds.initialize();
-    await ds.query(`INSERT INTO tenants (id, name, slug) VALUES ($1::uuid,'KPI',$2)`, [tenantId, `kpi-${tenantId}`]);
-    await ds.query(`INSERT INTO warehouses (id, tenant_id, name, code) VALUES ($1,$2,'W','W')`, [warehouseId, tenantId]);
+    await ds.query(`INSERT INTO tenants (id, name, slug) VALUES ($1::uuid,'KPI',$2)`, [
+      tenantId,
+      `kpi-${tenantId}`,
+    ]);
+    await ds.query(`INSERT INTO warehouses (id, tenant_id, name, code) VALUES ($1,$2,'W','W')`, [
+      warehouseId,
+      tenantId,
+    ]);
   }, 30000);
 
   afterAll(async () => {
@@ -89,6 +108,9 @@ describePg('warehouse performance (PostgreSQL, migrated schema)', () => {
       slotting: { open: 0, completed: 1, avgMinutes: 20, savedTravelM: 120 },
       loading: { open: 0, completed: 2, avgMinutes: 20, avgVolumePct: 55.5 },
     });
-    expect(await service.getPerformance(randomUUID(), warehouseId)).toMatchObject({ picksCompleted: 0, shippedMonth: 0 });
+    expect(await service.getPerformance(randomUUID(), warehouseId)).toMatchObject({
+      picksCompleted: 0,
+      shippedMonth: 0,
+    });
   });
 });

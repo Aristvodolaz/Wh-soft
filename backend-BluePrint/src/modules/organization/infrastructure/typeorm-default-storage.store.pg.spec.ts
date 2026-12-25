@@ -81,9 +81,15 @@ describeIfPg('organisation profile and default storage (PostgreSQL)', () => {
       `INSERT INTO "warehouses" ("id", "tenant_id", "name", "code") VALUES ($1, $2, 'Hand made', 'SYS-DEFAULT')`,
       [existing, tenant],
     );
-    const result = await new TypeOrmDefaultStorageStore(ds).ensure(tenant, defaultStorageIds(tenant));
+    const result = await new TypeOrmDefaultStorageStore(ds).ensure(
+      tenant,
+      defaultStorageIds(tenant),
+    );
     expect(result.warehouseId).toBe(existing);
-    const [{ n }] = await ds.query(`SELECT count(*)::int AS n FROM "warehouses" WHERE "tenant_id" = $1`, [tenant]);
+    const [{ n }] = await ds.query(
+      `SELECT count(*)::int AS n FROM "warehouses" WHERE "tenant_id" = $1`,
+      [tenant],
+    );
     expect(n).toBe(1);
   });
 
@@ -108,7 +114,9 @@ describeIfPg('organisation profile and default storage (PostgreSQL)', () => {
   it('refuses a non-array enabled_capabilities document', async () => {
     const id = await newTenant();
     await expect(
-      ds.query(`UPDATE "tenants" SET "enabled_capabilities" = '{"a":1}'::jsonb WHERE "id" = $1`, [id]),
+      ds.query(`UPDATE "tenants" SET "enabled_capabilities" = '{"a":1}'::jsonb WHERE "id" = $1`, [
+        id,
+      ]),
     ).rejects.toMatchObject({ code: '23514' });
   });
 });

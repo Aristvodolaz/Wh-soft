@@ -20,7 +20,10 @@ export class CreateStockCountDto {
   @IsUUID()
   warehouseId: string;
 
-  @ApiPropertyOptional({ format: 'uuid', description: 'Count one zone. Omit for the whole warehouse.' })
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'Count one zone. Omit for the whole warehouse.',
+  })
   @IsOptional()
   @IsUUID()
   zoneId?: string;
@@ -36,7 +39,10 @@ export class StockCountEntryDto {
   @Min(0)
   countedQuantity: number;
 
-  @ApiProperty({ minimum: 0, description: 'System quantity the person saw. A different current stock refuses the entry.' })
+  @ApiProperty({
+    minimum: 0,
+    description: 'System quantity the person saw. A different current stock refuses the entry.',
+  })
   @IsInt()
   @Min(0)
   expectedQuantity: number;
@@ -88,7 +94,10 @@ export class StockCountLineDto {
   @ApiPropertyOptional() serialNumber: string | null;
   @ApiPropertyOptional() expiryDate: string | null;
   @ApiProperty() expectedQuantity: number;
-  @ApiProperty({ description: 'Current system quantity. It differs from expected when stock moved after the snapshot.' })
+  @ApiProperty({
+    description:
+      'Current system quantity. It differs from expected when stock moved after the snapshot.',
+  })
   currentQuantity: number;
   @ApiPropertyOptional() countedQuantity: number | null;
   @ApiPropertyOptional() countedAt: Date | null;

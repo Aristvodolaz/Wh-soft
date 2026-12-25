@@ -30,7 +30,9 @@ export class ProductRepository {
 
   async findByBarcode(barcode: string, tenantId: string): Promise<Product | null> {
     for (const form of barcodeForms(barcode)) {
-      const product = await this.repo.findOne({ where: { barcode: form, tenantId, isActive: true } });
+      const product = await this.repo.findOne({
+        where: { barcode: form, tenantId, isActive: true },
+      });
       if (product) return product;
     }
     return null;

@@ -46,7 +46,13 @@ describe('inventory tenant isolation', () => {
   let sqlLog: string[];
   let products: Product[];
   let items: InventoryItem[];
-  let cells: Array<{ id: string; tenantId: string; barcode: string; warehouseId: string; code: string }>;
+  let cells: Array<{
+    id: string;
+    tenantId: string;
+    barcode: string;
+    warehouseId: string;
+    code: string;
+  }>;
   let service: InventoryService;
   let productSave: jest.Mock;
   let transaction: jest.Mock;
@@ -55,7 +61,9 @@ describe('inventory tenant isolation', () => {
     sqlLog = [];
     products = [productB];
     items = [itemB];
-    cells = [{ id: CELL_B, tenantId: TENANT_B, barcode: 'CELL-B-01', warehouseId: WH_B, code: 'B-01' }];
+    cells = [
+      { id: CELL_B, tenantId: TENANT_B, barcode: 'CELL-B-01', warehouseId: WH_B, code: 'B-01' },
+    ];
     productSave = jest.fn(async (p: Product) => p);
     transaction = jest.fn(async (fn: (m: unknown) => unknown) => fn(manager));
 
@@ -72,15 +80,25 @@ describe('inventory tenant isolation', () => {
         }
         if (/FROM users WHERE id = \$1/.test(sql)) {
           // Actor is a WAREHOUSE_ADMIN of tenant A only, so the permission check passes and tenant checks decide.
-          return params[0] === USER_A && params[1] === TENANT_A ? [{ role: Role.WAREHOUSE_ADMIN }] : [];
+          return params[0] === USER_A && params[1] === TENANT_A
+            ? [{ role: Role.WAREHOUSE_ADMIN }]
+            : [];
         }
         if (/FROM inventory_items WHERE id = \$1 AND tenant_id = \$2/.test(sql)) {
           return items
             .filter((i) => i.id === params[0] && i.tenantId === params[1])
             .map((i) => ({
-              id: i.id, tenant_id: i.tenantId, warehouse_id: i.warehouseId, product_id: i.productId,
-              cell_id: i.cellId, quantity: i.quantity, reserved_quantity: i.reservedQuantity,
-              lot_number: null, serial_number: null, expiry_date: null, cost_price: null,
+              id: i.id,
+              tenant_id: i.tenantId,
+              warehouse_id: i.warehouseId,
+              product_id: i.productId,
+              cell_id: i.cellId,
+              quantity: i.quantity,
+              reserved_quantity: i.reservedQuantity,
+              lot_number: null,
+              serial_number: null,
+              expiry_date: null,
+              cost_price: null,
             }));
         }
         return [];
@@ -92,36 +110,53 @@ describe('inventory tenant isolation', () => {
       query: manager.query,
       getRepository: () => ({
         find: jest.fn().mockResolvedValue([]),
-        findOne: jest.fn(async (opts: { where: { barcode: string; warehouseId: string; tenantId: string } }) =>
-          cells.find(
-            (c) =>
-              c.barcode === opts.where.barcode &&
-              c.warehouseId === opts.where.warehouseId &&
-              c.tenantId === opts.where.tenantId,
-          ) ?? null,
+        findOne: jest.fn(
+          async (opts: { where: { barcode: string; warehouseId: string; tenantId: string } }) =>
+            cells.find(
+              (c) =>
+                c.barcode === opts.where.barcode &&
+                c.warehouseId === opts.where.warehouseId &&
+                c.tenantId === opts.where.tenantId,
+            ) ?? null,
         ),
       }),
     };
 
     const productRepo = {
-      findActivePage: jest.fn(async (tenantId: string) => products.filter((p) => p.tenantId === tenantId)),
-      findById: jest.fn(async (id: string, tenantId: string) =>
-        products.find((p) => p.id === id && p.tenantId === tenantId) ?? null),
-      findBySku: jest.fn(async (sku: string, tenantId: string) =>
-        products.find((p) => p.sku === sku.toUpperCase() && p.tenantId === tenantId) ?? null),
-      findByBarcode: jest.fn(async (barcode: string, tenantId: string) =>
-        products.find((p) => p.barcode === barcode && p.tenantId === tenantId) ?? null),
+      findActivePage: jest.fn(async (tenantId: string) =>
+        products.filter((p) => p.tenantId === tenantId),
+      ),
+      findById: jest.fn(
+        async (id: string, tenantId: string) =>
+          products.find((p) => p.id === id && p.tenantId === tenantId) ?? null,
+      ),
+      findBySku: jest.fn(
+        async (sku: string, tenantId: string) =>
+          products.find((p) => p.sku === sku.toUpperCase() && p.tenantId === tenantId) ?? null,
+      ),
+      findByBarcode: jest.fn(
+        async (barcode: string, tenantId: string) =>
+          products.find((p) => p.barcode === barcode && p.tenantId === tenantId) ?? null,
+      ),
       existsBySku: jest.fn(async (sku: string, tenantId: string) =>
-        products.some((p) => p.sku === sku && p.tenantId === tenantId)),
+        products.some((p) => p.sku === sku && p.tenantId === tenantId),
+      ),
       save: productSave,
     };
     const itemRepo = {
       findPage: jest.fn(async (warehouseId: string, tenantId: string) =>
-        items.filter((i) => i.warehouseId === warehouseId && i.tenantId === tenantId)),
-      findByProductAndWarehouse: jest.fn(async (productId: string, warehouseId: string, tenantId: string) =>
-        items.filter((i) => i.productId === productId && i.warehouseId === warehouseId && i.tenantId === tenantId)),
+        items.filter((i) => i.warehouseId === warehouseId && i.tenantId === tenantId),
+      ),
+      findByProductAndWarehouse: jest.fn(
+        async (productId: string, warehouseId: string, tenantId: string) =>
+          items.filter(
+            (i) =>
+              i.productId === productId && i.warehouseId === warehouseId && i.tenantId === tenantId,
+          ),
+      ),
       findByCell: jest.fn(async (cellId: string, tenantId: string) =>
-        items.filter((i) => i.cellId === cellId && i.tenantId === tenantId)),
+        items.filter((i) => i.cellId === cellId && i.tenantId === tenantId),
+      ),
     };
     const movementRepo = {
       findPage: jest.fn(async () => []),
@@ -146,7 +181,9 @@ describe('inventory tenant isolation', () => {
   });
 
   it('does not update tenant B products from tenant A', async () => {
-    await expect(service.updateProduct(TENANT_A, PRODUCT_B, { name: 'pwned' })).rejects.toMatchObject({
+    await expect(
+      service.updateProduct(TENANT_A, PRODUCT_B, { name: 'pwned' }),
+    ).rejects.toMatchObject({
       status: 404,
     });
     expect(productSave).not.toHaveBeenCalled();
@@ -163,7 +200,9 @@ describe('inventory tenant isolation', () => {
   });
 
   it('does not scan tenant B product or cell barcodes', async () => {
-    await expect(service.scan(TENANT_A, '5901234123457', WH_B)).rejects.toMatchObject({ status: 404 });
+    await expect(service.scan(TENANT_A, '5901234123457', WH_B)).rejects.toMatchObject({
+      status: 404,
+    });
     await expect(service.scan(TENANT_A, 'CELL-B-01', WH_B)).rejects.toMatchObject({ status: 404 });
   });
 

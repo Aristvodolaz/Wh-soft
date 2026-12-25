@@ -44,7 +44,13 @@ describePg('slotting (PostgreSQL, migrated schema)', () => {
     if (!ds?.isInitialized) return;
     for (const id of tenants) {
       for (const table of [
-        'task_effects', 'task_events', 'slotting_applications', 'inventory_movements', 'tasks', 'inventory_items', 'products',
+        'task_effects',
+        'task_events',
+        'slotting_applications',
+        'inventory_movements',
+        'tasks',
+        'inventory_items',
+        'products',
       ]) {
         await ds.query(`DELETE FROM ${table} WHERE tenant_id = $1`, [id]);
       }
@@ -63,12 +69,18 @@ describePg('slotting (PostgreSQL, migrated schema)', () => {
     const cells: Record<string, string> = {};
     const products: Record<string, string> = {};
     tenants.push(w.tenantId);
-    await ds.query(`INSERT INTO tenants (id, name, slug) VALUES ($1,'Slot',$2)`, [w.tenantId, `slot-${w.tenantId}`]);
+    await ds.query(`INSERT INTO tenants (id, name, slug) VALUES ($1,'Slot',$2)`, [
+      w.tenantId,
+      `slot-${w.tenantId}`,
+    ]);
     await ds.query(
       `INSERT INTO users (id, tenant_id, email, first_name, last_name, role) VALUES ($1,$2,$3,'И','И','WORKER')`,
       [worker.id, w.tenantId, `${worker.id}@example.test`],
     );
-    await ds.query(`INSERT INTO warehouses (id, tenant_id, name, code) VALUES ($1,$2,'W','W')`, [w.warehouseId, w.tenantId]);
+    await ds.query(`INSERT INTO warehouses (id, tenant_id, name, code) VALUES ($1,$2,'W','W')`, [
+      w.warehouseId,
+      w.tenantId,
+    ]);
     await ds.query(
       `INSERT INTO zones (id, tenant_id, warehouse_id, name, code, type) VALUES ($1,$2,$3,'Z','Z','STORAGE')`,
       [w.zoneId, w.tenantId, w.warehouseId],
@@ -83,13 +95,24 @@ describePg('slotting (PostgreSQL, migrated schema)', () => {
     }
     for (const [code, { quantity, picks, lots = 1 }] of Object.entries(goods)) {
       const id = (products[code] = randomUUID());
-      await ds.query(`INSERT INTO products (id, tenant_id, sku, name, weight) VALUES ($1,$2,$3,$3,1)`, [id, w.tenantId, `P-${code}`]);
+      await ds.query(
+        `INSERT INTO products (id, tenant_id, sku, name, weight) VALUES ($1,$2,$3,$3,1)`,
+        [id, w.tenantId, `P-${code}`],
+      );
       let item = '';
       for (let lot = 0; lot < lots; lot += 1) {
         item = randomUUID();
         await ds.query(
           `INSERT INTO inventory_items (id, tenant_id, warehouse_id, product_id, cell_id, quantity, lot_number) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-          [item, w.tenantId, w.warehouseId, id, cells[code], quantity / lots, lots > 1 ? `L${lot}` : null],
+          [
+            item,
+            w.tenantId,
+            w.warehouseId,
+            id,
+            cells[code],
+            quantity / lots,
+            lots > 1 ? `L${lot}` : null,
+          ],
         );
       }
       await ds.query(
@@ -114,7 +137,12 @@ describePg('slotting (PostgreSQL, migrated schema)', () => {
         [w.tenantId],
       );
     const moved = async (): Promise<number> =>
-      (await ds.query(`SELECT count(*)::int AS n FROM inventory_movements WHERE tenant_id = $1 AND type = 'TRANSFER'`, [w.tenantId]))[0].n;
+      (
+        await ds.query(
+          `SELECT count(*)::int AS n FROM inventory_movements WHERE tenant_id = $1 AND type = 'TRANSFER'`,
+          [w.tenantId],
+        )
+      )[0].n;
     /** The worker takes the task from the free pool, scans the lot it names and finishes it. */
     const work = async (id: string, quantity?: number) => {
       const [row] = await ds.query(
@@ -139,7 +167,9 @@ describePg('slotting (PostgreSQL, migrated schema)', () => {
     const w = await fullSwap();
     const plan = await w.plan();
     expect(plan.applicable).toBe(2);
-    expect(plan.moves.map((m) => [m.sku, m.fromCode, m.toCode, m.viaCode, m.manualReason]).sort()).toEqual([
+    expect(
+      plan.moves.map((m) => [m.sku, m.fromCode, m.toCode, m.viaCode, m.manualReason]).sort(),
+    ).toEqual([
       ['P-FAR', 'FAR', 'NEAR', 'SPARE', null],
       ['P-NEAR', 'NEAR', 'FAR', null, null],
     ]);
@@ -166,27 +196,35 @@ describePg('slotting (PostgreSQL, migrated schema)', () => {
     await expect(w.apply(plan.planId)).rejects.toMatchObject({ status: 409 });
   });
 
-  it.each([0, 1, 2])('loses nothing when the work stops after %i steps, and a new plan finishes it', async (steps) => {
-    const w = await fullSwap();
-    await w.apply((await w.plan()).planId);
-    for (let i = 0; i < steps; i += 1) await w.work((await w.open())[0].id);
-    const before = await w.stock();
-    const manager = { ...w.worker, role: 'MANAGER' };
-    await tasks.cancelTask(manager, (await w.open())[0].id);
-    expect(await w.open()).toEqual([]);
-    expect(await w.stock()).toEqual(before);
+  it.each([0, 1, 2])(
+    'loses nothing when the work stops after %i steps, and a new plan finishes it',
+    async (steps) => {
+      const w = await fullSwap();
+      await w.apply((await w.plan()).planId);
+      for (let i = 0; i < steps; i += 1) await w.work((await w.open())[0].id);
+      const before = await w.stock();
+      const manager = { ...w.worker, role: 'MANAGER' };
+      await tasks.cancelTask(manager, (await w.open())[0].id);
+      expect(await w.open()).toEqual([]);
+      expect(await w.stock()).toEqual(before);
 
-    for (let round = 0; round < 3; round += 1) {
-      const plan = await w.plan();
-      if (plan.applicable === 0) break;
-      expect((await w.apply(plan.planId)).created).toBeGreaterThan(0);
-      for (let task = (await w.open())[0]; task; task = (await w.open())[0]) await w.work(task.id);
-    }
-    expect(await w.stock()).toEqual(['P-FAR@NEAR=5', 'P-MID@MID=3', 'P-NEAR@FAR=7']);
-  });
+      for (let round = 0; round < 3; round += 1) {
+        const plan = await w.plan();
+        if (plan.applicable === 0) break;
+        expect((await w.apply(plan.planId)).created).toBeGreaterThan(0);
+        for (let task = (await w.open())[0]; task; task = (await w.open())[0])
+          await w.work(task.id);
+      }
+      expect(await w.stock()).toEqual(['P-FAR@NEAR=5', 'P-MID@MID=3', 'P-NEAR@FAR=7']);
+    },
+  );
 
   it('moves every lot of the cell and the rest of a partly done task before the next product comes in', async () => {
-    const w = await world({ NEAR: { quantity: 8, picks: 10, lots: 2 }, FAR: { quantity: 5, picks: 400 }, MID: { quantity: 3, picks: 100 } });
+    const w = await world({
+      NEAR: { quantity: 8, picks: 10, lots: 2 },
+      FAR: { quantity: 5, picks: 400 },
+      MID: { quantity: 3, picks: 100 },
+    });
     await w.apply((await w.plan()).planId);
     await w.work((await w.open())[0].id, 2); // 2 of 5
     const seen: string[] = [];
@@ -201,12 +239,17 @@ describePg('slotting (PostgreSQL, migrated schema)', () => {
   it('leaves reserved goods alone, before the plan and in the middle of it', async () => {
     const w = await fullSwap();
     const reserve = (code: string, n: number) =>
-      ds.query(`UPDATE inventory_items SET reserved_quantity = $2 WHERE product_id = $1 AND quantity > 0`, [w.products[code], n]);
+      ds.query(
+        `UPDATE inventory_items SET reserved_quantity = $2 WHERE product_id = $1 AND quantity > 0`,
+        [w.products[code], n],
+      );
     await reserve('NEAR', 1);
     const held = await w.plan();
     expect(held.moves.map((m) => m.sku)).not.toContain('P-NEAR');
     expect(held.moves.map((m) => m.toCode)).not.toContain('NEAR');
-    expect(held.skippedSkus).toEqual([expect.objectContaining({ sku: 'P-NEAR', reason: 'Зарезервирован под заказ' })]);
+    expect(held.skippedSkus).toEqual([
+      expect.objectContaining({ sku: 'P-NEAR', reason: 'Зарезервирован под заказ' }),
+    ]);
 
     await reserve('NEAR', 0);
     await w.apply((await w.plan()).planId);
@@ -214,10 +257,15 @@ describePg('slotting (PostgreSQL, migrated schema)', () => {
     const [first] = await w.open();
     await w.work(first.id);
     expect(await w.open()).toEqual([]);
-    const [{ description }] = await ds.query(`SELECT description FROM tasks WHERE id = $1`, [first.id]);
+    const [{ description }] = await ds.query(`SELECT description FROM tasks WHERE id = $1`, [
+      first.id,
+    ]);
     expect(description).toContain('товар зарезервирован под заказ');
     expect(await w.stock()).toEqual(['P-FAR@SPARE=5', 'P-MID@MID=3', 'P-NEAR@NEAR=7']);
-    const [{ held: still }] = await ds.query(`SELECT SUM(reserved_quantity)::int AS held FROM inventory_items WHERE tenant_id = $1`, [w.tenantId]);
+    const [{ held: still }] = await ds.query(
+      `SELECT SUM(reserved_quantity)::int AS held FROM inventory_items WHERE tenant_id = $1`,
+      [w.tenantId],
+    );
     expect(still).toBe(2);
   });
 
@@ -226,7 +274,9 @@ describePg('slotting (PostgreSQL, migrated schema)', () => {
     await ds.query(`UPDATE cells SET max_weight = 1 WHERE id = $1`, [w.cells.SPARE]);
     const plan = await w.plan();
     expect(plan).toMatchObject({ applicable: 0 });
-    expect(plan.moves.map((m) => m.manualReason)).toEqual(Array(2).fill(expect.stringContaining('ячейки для обмена нет')));
+    expect(plan.moves.map((m) => m.manualReason)).toEqual(
+      Array(2).fill(expect.stringContaining('ячейки для обмена нет')),
+    );
     expect((await w.apply(plan.planId)).created).toBe(0);
     expect(await w.open()).toEqual([]);
   });
@@ -245,20 +295,27 @@ describePg('slotting (PostgreSQL, migrated schema)', () => {
 
     const s = await world({ NEAR: { quantity: 7, picks: 10 }, FAR: { quantity: 5, picks: 400 } });
     const other = randomUUID();
-    await ds.query(`INSERT INTO products (id, tenant_id, sku, name) VALUES ($1,$2,'OTHER','O')`, [other, s.tenantId]);
+    await ds.query(`INSERT INTO products (id, tenant_id, sku, name) VALUES ($1,$2,'OTHER','O')`, [
+      other,
+      s.tenantId,
+    ]);
     await ds.query(
       `INSERT INTO inventory_items (tenant_id, warehouse_id, product_id, cell_id, quantity) VALUES ($1,$2,$3,$4,1)`,
       [s.tenantId, s.warehouseId, other, s.cells.NEAR],
     );
     const plan = await s.plan();
     expect(plan.moves.map((m) => [m.sku, m.toCode])).toEqual([['P-FAR', 'MID']]);
-    expect(plan.skippedSkus.map((k) => k.reason)).toEqual(Array(2).fill('В ячейке несколько товаров'));
+    expect(plan.skippedSkus.map((k) => k.reason)).toEqual(
+      Array(2).fill('В ячейке несколько товаров'),
+    );
   });
 
   it('refuses a plan after the stock moved, and accepts the same plan again once its tasks are cancelled', async () => {
     const w = await fullSwap();
     const old = await w.plan();
-    await ds.query(`UPDATE inventory_items SET quantity = quantity - 1 WHERE product_id = $1`, [w.products.FAR]);
+    await ds.query(`UPDATE inventory_items SET quantity = quantity - 1 WHERE product_id = $1`, [
+      w.products.FAR,
+    ]);
     await expect(w.apply(old.planId)).rejects.toMatchObject({ status: 409 });
     expect(await w.open()).toEqual([]);
 

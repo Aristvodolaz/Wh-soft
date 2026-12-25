@@ -19,7 +19,10 @@ const tenant = (over: Row = {}): Row => ({
   ...over,
 });
 
-function build(row: Row | null, extra: (sql: string, p: unknown[]) => unknown[] | undefined = () => undefined) {
+function build(
+  row: Row | null,
+  extra: (sql: string, p: unknown[]) => unknown[] | undefined = () => undefined,
+) {
   const calls: Array<{ sql: string; params: unknown[] }> = [];
   const query = jest.fn(async (sql: string, params: unknown[] = []) => {
     calls.push({ sql, params });
@@ -55,7 +58,9 @@ describe('SubscriptionAdminService.changeStatus', () => {
 
   it('a trial organisation cannot become commercial without a plan', async () => {
     const { service, updates } = build(tenant({ plan_assigned_at: null }));
-    await expect(service.changeStatus(ACTOR, TENANT, SubscriptionStatus.ACTIVE, 'contract')).rejects.toThrow(ConflictException);
+    await expect(
+      service.changeStatus(ACTOR, TENANT, SubscriptionStatus.ACTIVE, 'contract'),
+    ).rejects.toThrow(ConflictException);
     expect(updates()).toHaveLength(0);
   });
 
@@ -69,9 +74,17 @@ describe('SubscriptionAdminService.changeStatus', () => {
 
   it('a seen idempotency key returns without writing', async () => {
     const { service, audits } = build(tenant({ subscription_status: 'TRIAL' }), (sql) =>
-      sql.includes("new_values->>'idempotencyKey'") ? [{ operation: 'SUBSCRIPTION_STATUS_CHANGED' }] : undefined,
+      sql.includes("new_values->>'idempotencyKey'")
+        ? [{ operation: 'SUBSCRIPTION_STATUS_CHANGED' }]
+        : undefined,
     );
-    const r = await service.changeStatus(ACTOR, TENANT, SubscriptionStatus.ACTIVE, 'retry', 'key-12345678');
+    const r = await service.changeStatus(
+      ACTOR,
+      TENANT,
+      SubscriptionStatus.ACTIVE,
+      'retry',
+      'key-12345678',
+    );
     expect(r.changed).toBe(false);
     expect(audits()).toHaveLength(0);
   });
@@ -80,23 +93,33 @@ describe('SubscriptionAdminService.changeStatus', () => {
     const { service } = build(tenant(), (sql) =>
       sql.includes("new_values->>'idempotencyKey'") ? [{ operation: 'TRIAL_EXTENDED' }] : undefined,
     );
-    await expect(service.changeStatus(ACTOR, TENANT, SubscriptionStatus.ACTIVE, 'x y z', 'key-12345678')).rejects.toBeInstanceOf(ConflictException);
+    await expect(
+      service.changeStatus(ACTOR, TENANT, SubscriptionStatus.ACTIVE, 'x y z', 'key-12345678'),
+    ).rejects.toBeInstanceOf(ConflictException);
   });
 
   it('refuses a transition the state machine forbids', async () => {
     const { service, audits } = build(tenant({ subscription_status: 'PENDING' }));
-    await expect(service.changeStatus(ACTOR, TENANT, SubscriptionStatus.ACTIVE, 'too early')).rejects.toBeInstanceOf(ConflictException);
+    await expect(
+      service.changeStatus(ACTOR, TENANT, SubscriptionStatus.ACTIVE, 'too early'),
+    ).rejects.toBeInstanceOf(ConflictException);
     expect(audits()).toHaveLength(0);
   });
 
   it('answers 404 for an unknown organisation', async () => {
-    await expect(build(null).service.changeStatus(ACTOR, TENANT, SubscriptionStatus.ACTIVE, 'nope')).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      build(null).service.changeStatus(ACTOR, TENANT, SubscriptionStatus.ACTIVE, 'nope'),
+    ).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it('reports the effective status: a lapsed TRIAL reads EXPIRED, stored status stays TRIAL', async () => {
     const { service } = build(tenant({ trial_ends_at: new Date('2027-01-01T00:00:00Z') }));
     const c = await service.resume(ACTOR, TENANT, 'noop');
-    expect(c).toMatchObject({ changed: false, subscriptionStatus: 'TRIAL', effectiveSubscriptionStatus: 'EXPIRED' });
+    expect(c).toMatchObject({
+      changed: false,
+      subscriptionStatus: 'TRIAL',
+      effectiveSubscriptionStatus: 'EXPIRED',
+    });
   });
 });
 
@@ -105,7 +128,10 @@ describe('SubscriptionAdminService.resume', () => {
     sql.includes('SELECT previous_values') ? (status ? [{ prev: status }] : []) : undefined;
 
   it('restores the status held before the block', async () => {
-    const { service, audits, updates } = build(tenant({ subscription_status: 'SUSPENDED' }), prev('ACTIVE'));
+    const { service, audits, updates } = build(
+      tenant({ subscription_status: 'SUSPENDED' }),
+      prev('ACTIVE'),
+    );
     const r = await service.resume(ACTOR, TENANT, 'paid');
     expect(r).toMatchObject({ changed: true, subscriptionStatus: 'ACTIVE' });
     expect(updates()[0].params).toEqual([TENANT, 'ACTIVE']);
@@ -120,7 +146,9 @@ describe('SubscriptionAdminService.resume', () => {
   it('is a no-op on a status that is not blocked, and a conflict on EXPIRED or PENDING', async () => {
     const ok = build(tenant({ subscription_status: 'ACTIVE' }));
     expect((await ok.service.resume(ACTOR, TENANT, 'noop')).changed).toBe(false);
-    await expect(build(tenant({ subscription_status: 'PENDING' })).service.resume(ACTOR, TENANT, 'noop')).rejects.toBeInstanceOf(ConflictException);
+    await expect(
+      build(tenant({ subscription_status: 'PENDING' })).service.resume(ACTOR, TENANT, 'noop'),
+    ).rejects.toBeInstanceOf(ConflictException);
   });
 
   it('refuses while the organisation itself is blocked', async () => {
@@ -144,7 +172,10 @@ describe('SubscriptionAdminService.extendTrial', () => {
     expect(r).toMatchObject({ changed: true, subscriptionStatus: 'TRIAL' });
     expect(end(b)).toBe(expected);
     expect(b.audits()).toHaveLength(1);
-    expect(JSON.parse(b.audits()[0].params[4] as string)).toMatchObject({ preset, status: 'TRIAL' });
+    expect(JSON.parse(b.audits()[0].params[4] as string)).toMatchObject({
+      preset,
+      status: 'TRIAL',
+    });
   });
 
   it('an explicit date sets the end and restores an EXPIRED subscription to TRIAL', async () => {
@@ -155,8 +186,14 @@ describe('SubscriptionAdminService.extendTrial', () => {
   });
 
   it('a seen idempotency key does not extend twice', async () => {
-    const b = build(tenant(), (sql) => (sql.includes("new_values->>'idempotencyKey'") ? [{ operation: 'TRIAL_EXTENDED' }] : undefined));
-    const r = await b.service.extendTrial(ACTOR, TENANT, { preset: 'DAYS_7', reason: 'retry', key: 'key-12345678' });
+    const b = build(tenant(), (sql) =>
+      sql.includes("new_values->>'idempotencyKey'") ? [{ operation: 'TRIAL_EXTENDED' }] : undefined,
+    );
+    const r = await b.service.extendTrial(ACTOR, TENANT, {
+      preset: 'DAYS_7',
+      reason: 'retry',
+      key: 'key-12345678',
+    });
     expect(r.changed).toBe(false);
     expect(b.updates()).toHaveLength(0);
   });
@@ -168,18 +205,27 @@ describe('SubscriptionAdminService.extendTrial', () => {
     [{ until: '2040-01-01T00:00:00Z', reason: 'too far' }],
   ] as const)('rejects bad input %j with 400', async (input) => {
     const b = build(tenant());
-    await expect(b.service.extendTrial(ACTOR, TENANT, input as never)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(b.service.extendTrial(ACTOR, TENANT, input as never)).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
     expect(b.audits()).toHaveLength(0);
   });
 
-  it.each(['ACTIVE', 'READ_ONLY', 'SUSPENDED', 'PENDING'])('refuses to extend the trial of a %s subscription', async (status) => {
-    const b = build(tenant({ subscription_status: status }));
-    await expect(b.service.extendTrial(ACTOR, TENANT, { preset: 'DAYS_7', reason: 'no way' })).rejects.toBeInstanceOf(ConflictException);
-  });
+  it.each(['ACTIVE', 'READ_ONLY', 'SUSPENDED', 'PENDING'])(
+    'refuses to extend the trial of a %s subscription',
+    async (status) => {
+      const b = build(tenant({ subscription_status: status }));
+      await expect(
+        b.service.extendTrial(ACTOR, TENANT, { preset: 'DAYS_7', reason: 'no way' }),
+      ).rejects.toBeInstanceOf(ConflictException);
+    },
+  );
 
   it('refuses an organisation that was never activated', async () => {
     const b = build(tenant({ activated_at: null }));
-    await expect(b.service.extendTrial(ACTOR, TENANT, { preset: 'DAYS_7', reason: 'no way' })).rejects.toBeInstanceOf(ConflictException);
+    await expect(
+      b.service.extendTrial(ACTOR, TENANT, { preset: 'DAYS_7', reason: 'no way' }),
+    ).rejects.toBeInstanceOf(ConflictException);
   });
 });
 
@@ -188,10 +234,21 @@ describe('SubscriptionAdminService reads', () => {
     const { service, calls } = build(null);
     (calls as unknown[]).length = 0;
     const ds = {
-      query: jest.fn().mockResolvedValue([{ id: TENANT, subscriptionStatus: 'TRIAL', isActive: true, activatedAt: new Date(), trialEndsAt: new Date('2027-01-01T00:00:00Z') }]),
+      query: jest.fn().mockResolvedValue([
+        {
+          id: TENANT,
+          subscriptionStatus: 'TRIAL',
+          isActive: true,
+          activatedAt: new Date(),
+          trialEndsAt: new Date('2027-01-01T00:00:00Z'),
+        },
+      ]),
     };
     const s = new SubscriptionAdminService(ds as never, () => NOW);
-    expect(await s.card(TENANT)).toMatchObject({ subscriptionStatus: 'TRIAL', effectiveSubscriptionStatus: 'EXPIRED' });
+    expect(await s.card(TENANT)).toMatchObject({
+      subscriptionStatus: 'TRIAL',
+      effectiveSubscriptionStatus: 'EXPIRED',
+    });
     expect(service).toBeDefined();
   });
 
@@ -210,16 +267,28 @@ describe('SubscriptionAdminService.assignPlan', () => {
 
   it('STARTER stores its limits and the chosen modules, with an audit row', async () => {
     const { service, updates, audits } = build(tenant(), usage(3, 1));
-    await service.assignPlan(ACTOR, TENANT, { plan: 'STARTER', modules: ['SLOTTING', 'LOADING'] as never, reason: 'contract 1' });
+    await service.assignPlan(ACTOR, TENANT, {
+      plan: 'STARTER',
+      modules: ['SLOTTING', 'LOADING'] as never,
+      reason: 'contract 1',
+    });
     expect(updates()[0].params.slice(1, 5)).toEqual(['STARTER', 10, 1, '["LOADING","SLOTTING"]']);
     expect(audits()[0].params[2]).toBe('PLAN_ASSIGNED');
   });
 
   it('refuses a third module on STARTER and a plan smaller than the current usage', async () => {
     const modules = ['SLOTTING', 'LOADING', 'WORKFORCE'] as never;
-    await expect(build(tenant()).service.assignPlan(ACTOR, TENANT, { plan: 'STARTER', modules, reason: 'x x' })).rejects.toThrow(BadRequestException);
+    await expect(
+      build(tenant()).service.assignPlan(ACTOR, TENANT, {
+        plan: 'STARTER',
+        modules,
+        reason: 'x x',
+      }),
+    ).rejects.toThrow(BadRequestException);
     const { service, updates } = build(tenant(), usage(11, 1));
-    await expect(service.assignPlan(ACTOR, TENANT, { plan: 'STARTER', reason: 'x x' })).rejects.toThrow(ConflictException);
+    await expect(
+      service.assignPlan(ACTOR, TENANT, { plan: 'STARTER', reason: 'x x' }),
+    ).rejects.toThrow(ConflictException);
     expect(updates()).toHaveLength(0);
   });
 

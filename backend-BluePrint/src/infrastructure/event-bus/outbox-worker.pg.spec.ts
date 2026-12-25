@@ -80,13 +80,15 @@ describePg('outbox and sync-ledger maintenance (PostgreSQL)', () => {
   }
 
   const ledgerRow = (tenant: string, status: string, age: string, lease: string | null = null) =>
-    a.query(
-      `INSERT INTO sync_operations
+    a
+      .query(
+        `INSERT INTO sync_operations
          (tenant_id, op_id, device_id, user_id, type, status, body_hash, created_at, lease_until)
        VALUES ($1, $2, 'tsd', $3, 'INVENTORY_MOVE', $4, 'h', now() - $5::interval, now() - $6::interval)
        RETURNING op_id`,
-      [tenant, randomUUID(), randomUUID(), status, age, lease],
-    ).then((r) => String(r.rows[0].op_id));
+        [tenant, randomUUID(), randomUUID(), status, age, lease],
+      )
+      .then((r) => String(r.rows[0].op_id));
 
   it('purges only expired finished rows of both companies and leaves everything else intact', async () => {
     await inTx(a, async () => {
@@ -146,7 +148,15 @@ describePg('outbox and sync-ledger maintenance (PostgreSQL)', () => {
       const apply = (tenantId: string) =>
         claimAndApply(
           sqlOf(a),
-          { tenantId, opId, deviceId: 'tsd', userId: user, type: 'INVENTORY_MOVE', occurredAt: new Date().toISOString(), hash },
+          {
+            tenantId,
+            opId,
+            deviceId: 'tsd',
+            userId: user,
+            type: 'INVENTORY_MOVE',
+            occurredAt: new Date().toISOString(),
+            hash,
+          },
           async () => {
             await a.query(`INSERT INTO r07_moves VALUES ($1, $2)`, [tenantId, opId]);
             return { ok: tenantId };
@@ -171,13 +181,27 @@ describePg('outbox and sync-ledger maintenance (PostgreSQL)', () => {
       [tenant] = await twoTenants(a);
       await claimAndApply(
         sqlOf(a),
-        { tenantId: tenant, opId, deviceId: 'tsd', userId: randomUUID(), type: 'INVENTORY_MOVE', occurredAt: new Date().toISOString(), hash: 'h' },
+        {
+          tenantId: tenant,
+          opId,
+          deviceId: 'tsd',
+          userId: randomUUID(),
+          type: 'INVENTORY_MOVE',
+          occurredAt: new Date().toISOString(),
+          hash: 'h',
+        },
         async () => ({ ok: true }),
       );
-      const inside = await a.query(`SELECT count(*)::int AS n FROM sync_operations WHERE op_id = $1`, [opId]);
+      const inside = await a.query(
+        `SELECT count(*)::int AS n FROM sync_operations WHERE op_id = $1`,
+        [opId],
+      );
       expect(inside.rows[0].n).toBe(1);
     });
-    const outside = await b.query(`SELECT count(*)::int AS n FROM sync_operations WHERE op_id = $1`, [opId]);
+    const outside = await b.query(
+      `SELECT count(*)::int AS n FROM sync_operations WHERE op_id = $1`,
+      [opId],
+    );
     expect(outside.rows[0].n).toBe(0);
   });
 
@@ -207,11 +231,32 @@ describePg('outbox and sync-ledger maintenance (PostgreSQL)', () => {
       const sql = sqlOf(a);
       const base = Date.now() + 365 * 86_400_000; // after any existing row, so the tail is ours
       const at = (s: number) => new Date(base + s * 1000).toISOString();
-      await enqueueEvent(sql, { id: `r07|a1|${t1}`, tenantId: t1, type: 'x', aggregateId: 'g', payload: {}, occurredAt: at(1) });
+      await enqueueEvent(sql, {
+        id: `r07|a1|${t1}`,
+        tenantId: t1,
+        type: 'x',
+        aggregateId: 'g',
+        payload: {},
+        occurredAt: at(1),
+      });
       const tail = await latestCursor(sql);
       expect(tail.id).toBe(`r07|a1|${t1}`);
-      await enqueueEvent(sql, { id: `r07|a2|${t1}`, tenantId: t1, type: 'x', aggregateId: 'g', payload: {}, occurredAt: at(2) });
-      await enqueueEvent(sql, { id: `r07|b1|${t2}`, tenantId: t2, type: 'x', aggregateId: 'g', payload: {}, occurredAt: at(3) });
+      await enqueueEvent(sql, {
+        id: `r07|a2|${t1}`,
+        tenantId: t1,
+        type: 'x',
+        aggregateId: 'g',
+        payload: {},
+        occurredAt: at(2),
+      });
+      await enqueueEvent(sql, {
+        id: `r07|b1|${t2}`,
+        tenantId: t2,
+        type: 'x',
+        aggregateId: 'g',
+        payload: {},
+        occurredAt: at(3),
+      });
       const fresh = await readCommitted(sql, tail, 10);
       expect(fresh.map((r) => r.id)).toEqual([`r07|a2|${t1}`, `r07|b1|${t2}`]);
       const mine = await eventsForTenant(sql, t1, { at: null, id: null }, 1000);

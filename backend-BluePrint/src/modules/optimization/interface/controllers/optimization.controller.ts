@@ -22,7 +22,10 @@ import { WarehouseSelfScoped } from '../../../../shared/decorators/warehouse-sel
 import { AppException } from '../../../../shared/exceptions/app.exception';
 import { RolesGuard } from '../../../../shared/guards/roles.guard';
 import { Role } from '../../../../shared/types/role.enum';
-import { AllowWhenReadOnly, RequirePlanModule } from '../../../../shared/subscription/subscription.decorators';
+import {
+  AllowWhenReadOnly,
+  RequirePlanModule,
+} from '../../../../shared/subscription/subscription.decorators';
 import { PlanModule } from '../../../organization/domain/plan';
 import {
   ApplySlottingDto,
@@ -142,7 +145,8 @@ export class OptimizationController {
   @Roles(...READ)
   @ApiOperation({
     summary: 'ABC/XYZ-матрица и план размещения, минимизирующий пробег персонала',
-    description: 'Жёсткие ограничения (вес/объём ячейки) блокируют назначение, мягкие (эргономика) дают предупреждения.',
+    description:
+      'Жёсткие ограничения (вес/объём ячейки) блокируют назначение, мягкие (эргономика) дают предупреждения.',
   })
   slottingPlan(
     @CurrentUser() user: JwtPayload,
@@ -239,7 +243,8 @@ export class OptimizationController {
   @HttpCode(200)
   @ApiOperation({
     summary: 'Задание «Погрузка» с пошаговой схемой для ТСД',
-    description: 'dryRun=true только считает схему. Задание не создаётся, если помещаются не все места.',
+    description:
+      'dryRun=true только считает схему. Задание не создаётся, если помещаются не все места.',
   })
   loadingTask(
     @CurrentUser() user: JwtPayload,

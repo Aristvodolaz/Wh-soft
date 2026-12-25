@@ -3,7 +3,10 @@ import { DataSource, QueryRunner } from 'typeorm';
 import { runAsSystem, runAsTenant } from '../../../../shared/database/tenant-context';
 import { ReplenishmentService } from './replenishment.service';
 import { allowedModules, PlanModule } from '../../../organization/domain/plan';
-import { clientAccess, effectiveSubscriptionStatus } from '../../../organization/domain/subscription-state';
+import {
+  clientAccess,
+  effectiveSubscriptionStatus,
+} from '../../../organization/domain/subscription-state';
 
 export interface ReplenishmentAutoConfig {
   enabled: boolean;
@@ -11,7 +14,9 @@ export interface ReplenishmentAutoConfig {
 }
 
 /** Off unless REPLENISHMENT_AUTO_ENABLED=1; interval defaults to 15 minutes. */
-export function replenishmentAutoConfig(env: NodeJS.ProcessEnv = process.env): ReplenishmentAutoConfig {
+export function replenishmentAutoConfig(
+  env: NodeJS.ProcessEnv = process.env,
+): ReplenishmentAutoConfig {
   const n = Number(env.REPLENISHMENT_AUTO_INTERVAL_MS);
   return {
     enabled: env.REPLENISHMENT_AUTO_ENABLED === '1' || env.REPLENISHMENT_AUTO_ENABLED === 'true',
@@ -64,7 +69,9 @@ export class ReplenishmentScheduler implements OnModuleInit, OnModuleDestroy {
     const runner = this.dataSource.createQueryRunner();
     await runner.connect();
     try {
-      const [lock] = await runner.query('SELECT pg_try_advisory_lock(hashtext($1)) AS ok', [REPLENISHMENT_AUTO_LOCK]);
+      const [lock] = await runner.query('SELECT pg_try_advisory_lock(hashtext($1)) AS ok', [
+        REPLENISHMENT_AUTO_LOCK,
+      ]);
       if (!lock?.ok) return null;
       try {
         return await this.runForAllWarehouses(runner);
@@ -102,7 +109,9 @@ export class ReplenishmentScheduler implements OnModuleInit, OnModuleDestroy {
       if (clientAccess(status) !== 'WRITE') continue;
       if (!allowedModules(row.plan_modules, status).includes(PlanModule.REPLENISHMENT)) continue;
       try {
-        const result = await runAsTenant(row.tenant_id, () => this.replenishment.generateTasks(row.tenant_id, row.id));
+        const result = await runAsTenant(row.tenant_id, () =>
+          this.replenishment.generateTasks(row.tenant_id, row.id),
+        );
         created += result.created;
       } catch (err) {
         this.logger.warn(`replenishment failed for warehouse ${row.id}: ${(err as Error).message}`);
@@ -116,7 +125,9 @@ export class ReplenishmentScheduler implements OnModuleInit, OnModuleDestroy {
     this.timer = setTimeout(() => {
       this.running = this.tick()
         .then(() => undefined)
-        .catch((err: Error) => this.logger.error(`automatic replenishment tick failed: ${err.message}`))
+        .catch((err: Error) =>
+          this.logger.error(`automatic replenishment tick failed: ${err.message}`),
+        )
         .finally(() => {
           this.running = null;
           this.schedule();

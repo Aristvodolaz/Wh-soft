@@ -11,8 +11,12 @@ export class ProvisioningLifecycle1710000000028 implements MigrationInterface {
   name = 'ProvisioningLifecycle1710000000028';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
-    await queryRunner.query(`ALTER TABLE "tenants" ADD COLUMN IF NOT EXISTS "provisioning_fingerprint" CHAR(64) NULL`);
-    await queryRunner.query(`ALTER TABLE "tenants" DROP CONSTRAINT IF EXISTS "chk_tenants_subscription_status"`);
+    await queryRunner.query(
+      `ALTER TABLE "tenants" ADD COLUMN IF NOT EXISTS "provisioning_fingerprint" CHAR(64) NULL`,
+    );
+    await queryRunner.query(
+      `ALTER TABLE "tenants" DROP CONSTRAINT IF EXISTS "chk_tenants_subscription_status"`,
+    );
     await queryRunner.query(`
       ALTER TABLE "tenants" ADD CONSTRAINT "chk_tenants_subscription_status" CHECK ("subscription_status" IN (
         'PENDING', 'TRIAL', 'ACTIVE', 'EXPIRED', 'READ_ONLY', 'SUSPENDED', 'CANCELLED'))

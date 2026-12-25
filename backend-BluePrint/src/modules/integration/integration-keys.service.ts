@@ -40,7 +40,10 @@ export class IntegrationKeysService {
         `SELECT count(*)::int AS n FROM integration_keys WHERE tenant_id = $1 AND revoked_at IS NULL`,
         [tenantId],
       );
-      if (n >= MAX_ACTIVE_KEYS) throw AppException.conflict(`Не больше ${MAX_ACTIVE_KEYS} действующих ключей. Отзовите лишние.`);
+      if (n >= MAX_ACTIVE_KEYS)
+        throw AppException.conflict(
+          `Не больше ${MAX_ACTIVE_KEYS} действующих ключей. Отзовите лишние.`,
+        );
       const [row] = await m.query(
         `INSERT INTO integration_keys (tenant_id, name, key_hash, key_prefix, can_write, created_by)
          VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, name, key_prefix AS "keyPrefix", can_write AS "canWrite", created_at AS "createdAt"`,

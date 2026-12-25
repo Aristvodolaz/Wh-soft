@@ -53,7 +53,10 @@ describe('WebSocket handshake authentication (e2e)', () => {
   /** Opens an engine.io session, sends a Socket.IO CONNECT to /ws with the auth payload, and collects packets. */
   async function connectWs(auth: Record<string, unknown> | null): Promise<string> {
     const http = () => request(app.getHttpServer());
-    const open = await http().get('/socket.io/').query({ EIO: '4', transport: 'polling' }).expect(200);
+    const open = await http()
+      .get('/socket.io/')
+      .query({ EIO: '4', transport: 'polling' })
+      .expect(200);
     const sid = /"sid":"([^"]+)"/.exec(open.text)?.[1];
     if (!sid) throw new Error(`no engine.io sid in: ${open.text}`);
 
@@ -108,14 +111,24 @@ describe('WebSocket handshake authentication (e2e)', () => {
 
   it('closes an open socket once the access behind it is gone, and refreshes the warehouses of the others', async () => {
     const gateway = app.get(WmsWebSocketGateway);
-    const clients = (gateway as unknown as { connectedClients: Map<string, unknown> }).connectedClients;
+    const clients = (gateway as unknown as { connectedClients: Map<string, unknown> })
+      .connectedClients;
     clients.clear();
-    const socket = (id: string) => ({ id, sessionId: id, userId: 'user-1', tenantId: 'tenant-1', disconnect: jest.fn(), readWarehouses: undefined });
+    const socket = (id: string) => ({
+      id,
+      sessionId: id,
+      userId: 'user-1',
+      tenantId: 'tenant-1',
+      disconnect: jest.fn(),
+      readWarehouses: undefined,
+    });
     const [kept, dismissed] = [socket('kept'), socket('dismissed')];
     clients.set('kept', kept);
     clients.set('dismissed', dismissed);
     const open = await sessions.findOpenAccess();
-    sessions.findOpenAccess.mockResolvedValueOnce({ ...open, read_warehouse_ids: ['wh-1'] }).mockResolvedValueOnce(null);
+    sessions.findOpenAccess
+      .mockResolvedValueOnce({ ...open, read_warehouse_ids: ['wh-1'] })
+      .mockResolvedValueOnce(null);
     await gateway.recheckAccess();
     expect(kept.disconnect).not.toHaveBeenCalled();
     expect(kept.readWarehouses).toEqual(['wh-1']);

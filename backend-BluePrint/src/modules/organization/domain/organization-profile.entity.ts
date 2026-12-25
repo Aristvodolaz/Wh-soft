@@ -21,7 +21,12 @@ export class OrganizationProfile {
   })
   subscriptionPlan: TenantPlan;
 
-  @Column({ name: 'operational_profile', type: 'varchar', length: 16, default: OperationalProfile.WMS })
+  @Column({
+    name: 'operational_profile',
+    type: 'varchar',
+    length: 16,
+    default: OperationalProfile.WMS,
+  })
   operationalProfile: OperationalProfile;
 
   @Column({ name: 'industry_profile', type: 'varchar', length: 32, default: 'GENERAL' })

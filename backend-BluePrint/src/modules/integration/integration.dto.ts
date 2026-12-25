@@ -1,7 +1,23 @@
 import { Type } from 'class-transformer';
 import {
-  ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsEnum, IsIn, IsInt, IsNotEmpty, IsNumber,
-  IsOptional, IsString, Length, Matches, Max, MaxLength, Min, ValidateNested,
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
+  IsBoolean,
+  IsDateString,
+  IsEnum,
+  IsIn,
+  IsInt,
+  IsNotEmpty,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Length,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+  ValidateNested,
 } from 'class-validator';
 import { ProductUnit } from '../inventory/domain/entities/product.entity';
 
@@ -22,7 +38,11 @@ export class IntegrationProductDto {
 }
 
 export class UpsertProductsDto {
-  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(500) @ValidateNested({ each: true }) @Type(() => IntegrationProductDto)
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(500)
+  @ValidateNested({ each: true })
+  @Type(() => IntegrationProductDto)
   items!: IntegrationProductDto[];
 }
 
@@ -36,7 +56,11 @@ export class IntegrationOrderDto {
   @IsString() @Matches(/^[^\s/][^/]{0,98}[^\s/]$/) number!: string;
   @IsString() @Length(1, 50) warehouse!: string;
   @IsIn(['INBOUND', 'OUTBOUND']) type!: 'INBOUND' | 'OUTBOUND';
-  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(500) @ValidateNested({ each: true }) @Type(() => IntegrationOrderLineDto)
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(500)
+  @ValidateNested({ each: true })
+  @Type(() => IntegrationOrderLineDto)
   items!: IntegrationOrderLineDto[];
   @IsOptional() @IsString() @MaxLength(255) customerName?: string;
   @IsOptional() @IsDateString() expectedAt?: string;

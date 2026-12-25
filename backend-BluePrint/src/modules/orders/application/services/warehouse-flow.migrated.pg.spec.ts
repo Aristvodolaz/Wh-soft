@@ -116,7 +116,8 @@ describePg('warehouse flow (PostgreSQL, migrated schema)', () => {
   }
 
   beforeAll(async () => {
-    if (!process.env.ORDERS_PG_DATABASE?.endsWith('_test')) throw new Error('Database name must end with _test');
+    if (!process.env.ORDERS_PG_DATABASE?.endsWith('_test'))
+      throw new Error('Database name must end with _test');
     ds = new DataSource({
       type: 'postgres',
       host: process.env.ORDERS_PG_HOST,
@@ -158,7 +159,10 @@ describePg('warehouse flow (PostgreSQL, migrated schema)', () => {
   async function world() {
     const tenantId = randomUUID();
     tenants.push(tenantId);
-    await ds.query(`INSERT INTO tenants (id, name, slug) VALUES ($1,'Flow',$2)`, [tenantId, `wf-${tenantId}`]);
+    await ds.query(`INSERT INTO tenants (id, name, slug) VALUES ($1,'Flow',$2)`, [
+      tenantId,
+      `wf-${tenantId}`,
+    ]);
     const [manager, worker] = [randomUUID(), randomUUID()];
     for (const [id, role] of [
       [manager, 'MANAGER'],
@@ -176,17 +180,27 @@ describePg('warehouse flow (PostgreSQL, migrated schema)', () => {
       ['RCV', ZoneType.RECEIVING, ['DOCK']],
       ['STO', ZoneType.STORAGE, ['A-1', 'A-2', 'A-3']],
     ] as const) {
-      const zone = await api.warehouses.createZone(tenantId, warehouse.id, { name: code, code, type });
+      const zone = await api.warehouses.createZone(tenantId, warehouse.id, {
+        name: code,
+        code,
+        type,
+      });
       zones[code] = zone.id;
       await api.warehouses.bulkCreateCells(tenantId, warehouse.id, {
         zoneId: zone.id,
         cells: names.map((name) => ({ code: name, barcode: `${tenantId.slice(0, 8)}-${name}` })),
       });
     }
-    for (const cell of await ds.query(`SELECT id, code FROM cells WHERE tenant_id = $1`, [tenantId])) {
+    for (const cell of await ds.query(`SELECT id, code FROM cells WHERE tenant_id = $1`, [
+      tenantId,
+    ])) {
       cells[cell.code] = cell.id;
     }
-    const product = await api.inventory.createProduct(tenantId, { sku: 'MILK', name: 'Milk', barcode: '4601234567893' });
+    const product = await api.inventory.createProduct(tenantId, {
+      sku: 'MILK',
+      name: 'Milk',
+      barcode: '4601234567893',
+    });
     const jwt = (sub: string, role: string) => ({ sub, tenantId, role }) as unknown as JwtPayload;
     return {
       tenantId,
@@ -218,7 +232,14 @@ describePg('warehouse flow (PostgreSQL, migrated schema)', () => {
   const openTasks = (
     w: World,
     type: string,
-  ): Promise<Array<{ id: string; quantity: number; from_cell_id: string | null; metadata: Record<string, string> }>> =>
+  ): Promise<
+    Array<{
+      id: string;
+      quantity: number;
+      from_cell_id: string | null;
+      metadata: Record<string, string>;
+    }>
+  > =>
     ds.query(
       `SELECT id, quantity, from_cell_id, metadata FROM tasks
        WHERE tenant_id = $1 AND type::text = $2 AND status IN ('PENDING','ASSIGNED','IN_PROGRESS')
@@ -226,7 +247,13 @@ describePg('warehouse flow (PostgreSQL, migrated schema)', () => {
       [w.tenantId, type],
     );
 
-  async function push(user: JwtPayload, type: SyncOperationType, payload: Record<string, unknown>, opId: string = randomUUID(), on = api) {
+  async function push(
+    user: JwtPayload,
+    type: SyncOperationType,
+    payload: Record<string, unknown>,
+    opId: string = randomUUID(),
+    on = api,
+  ) {
     const res = await on.sync.push(user, {
       deviceId: 'tsd-1',
       operations: [{ opId, type, occurredAt: '2026-01-01T00:00:00.000Z', payload }],
@@ -234,17 +261,29 @@ describePg('warehouse flow (PostgreSQL, migrated schema)', () => {
     return res.results[0];
   }
   /** What the terminal does with a free task: claim, start, complete with the scan. */
-  async function scanTask(user: JwtPayload, taskId: string, scan: Record<string, unknown>, opId?: string) {
+  async function scanTask(
+    user: JwtPayload,
+    taskId: string,
+    scan: Record<string, unknown>,
+    opId?: string,
+  ) {
     await take(user, taskId);
     return push(user, SyncOperationType.TASK_COMPLETE, { taskId, ...scan }, opId);
   }
   async function take(user: JwtPayload, taskId: string) {
     await api.tasks.claimTask({ id: user.sub, tenantId: user.tenantId, role: user.role }, taskId);
-    expect(await push(user, SyncOperationType.TASK_START, { taskId })).toMatchObject({ outcome: 'APPLIED' });
+    expect(await push(user, SyncOperationType.TASK_START, { taskId })).toMatchObject({
+      outcome: 'APPLIED',
+    });
   }
 
   /** Receives a one-line supply straight into a storage cell from the web. */
-  async function receive(w: World, quantity: number, lot: Record<string, unknown>, cellId = w.cells['A-1']) {
+  async function receive(
+    w: World,
+    quantity: number,
+    lot: Record<string, unknown>,
+    cellId = w.cells['A-1'],
+  ) {
     const id = await order(w, OrderType.INBOUND, [quantity]);
     await confirm(w, id);
     const [line] = await ds.query(`SELECT id FROM order_items WHERE order_id = $1`, [id]);
@@ -288,7 +327,9 @@ describePg('warehouse flow (PostgreSQL, migrated schema)', () => {
 
     // Supply of two lots: the later expiry arrives first, so FIFO and FEFO differ.
     const supply = await order(w, OrderType.INBOUND, [6, 4]);
-    expect((await ds.query(`SELECT customer_name, priority FROM orders WHERE id = $1`, [supply]))[0]).toEqual({
+    expect(
+      (await ds.query(`SELECT customer_name, priority FROM orders WHERE id = $1`, [supply]))[0],
+    ).toEqual({
       customer_name: 'Client',
       priority: 3,
     });
@@ -303,10 +344,17 @@ describePg('warehouse flow (PostgreSQL, migrated schema)', () => {
     };
     for (const task of receives.sort((a, b) => b.quantity - a.quantity)) {
       const op = randomUUID();
-      const scan = { productId: w.productId, cellId: w.cells.DOCK, quantity: task.quantity, ...scans[task.quantity] };
+      const scan = {
+        productId: w.productId,
+        cellId: w.cells.DOCK,
+        quantity: task.quantity,
+        ...scans[task.quantity],
+      };
       expect(await scanTask(w.worker, task.id, scan, op)).toMatchObject({ outcome: 'APPLIED' });
       // The answer was lost: the terminal sends the same operation again.
-      expect(await push(w.worker, SyncOperationType.TASK_COMPLETE, { taskId: task.id, ...scan }, op)).toMatchObject({
+      expect(
+        await push(w.worker, SyncOperationType.TASK_COMPLETE, { taskId: task.id, ...scan }, op),
+      ).toMatchObject({
         outcome: 'DUPLICATE',
       });
     }
@@ -322,15 +370,28 @@ describePg('warehouse flow (PostgreSQL, migrated schema)', () => {
 
     // The put-away names the row, so the terminal scans only the cell. A part leaves a task for the rest.
     const putAways = await openTasks(w, 'PUT_AWAY');
-    expect(putAways.map((t) => [t.metadata.lotNumber, t.quantity]).sort()).toEqual([['LATE', 6], ['SOON', 4]]);
+    expect(putAways.map((t) => [t.metadata.lotNumber, t.quantity]).sort()).toEqual([
+      ['LATE', 6],
+      ['SOON', 4],
+    ]);
     const late = putAways.find((t) => t.metadata.lotNumber === 'LATE')!;
     const soon = putAways.find((t) => t.metadata.lotNumber === 'SOON')!;
-    expect(await scanTask(w.worker, late.id, { cellId: w.cells['A-1'], quantity: 2 })).toMatchObject({ outcome: 'APPLIED' });
+    expect(
+      await scanTask(w.worker, late.id, { cellId: w.cells['A-1'], quantity: 2 }),
+    ).toMatchObject({ outcome: 'APPLIED' });
     const [rest] = (await openTasks(w, 'PUT_AWAY')).filter((t) => t.metadata.lotNumber === 'LATE');
     expect(rest.quantity).toBe(4);
-    expect(await scanTask(w.worker, rest.id, { cellId: w.cells['A-1'], quantity: 4 })).toMatchObject({ outcome: 'APPLIED' });
+    expect(
+      await scanTask(w.worker, rest.id, { cellId: w.cells['A-1'], quantity: 4 }),
+    ).toMatchObject({ outcome: 'APPLIED' });
     // The other one is placed from the web: its task closes and nobody carries the goods twice.
-    await api.orders.placeReceipt(w.tenantId, w.warehouseId, soon.metadata.inventoryItemId, w.cells['A-2'], w.manager.sub);
+    await api.orders.placeReceipt(
+      w.tenantId,
+      w.warehouseId,
+      soon.metadata.inventoryItemId,
+      w.cells['A-2'],
+      w.manager.sub,
+    );
     expect(await openTasks(w, 'PUT_AWAY')).toHaveLength(0);
     const map = await api.map.cellMap(w.tenantId, w.warehouseId);
     expect(Object.fromEntries(map.map((c) => [c.cellCode, c.totalQuantity]))).toEqual({
@@ -345,18 +406,29 @@ describePg('warehouse flow (PostgreSQL, migrated schema)', () => {
     const sale = await order(w, OrderType.OUTBOUND, [7]);
     await confirm(w, sale);
     const picks = await openTasks(w, 'PICK');
-    expect(picks.map((t) => [t.metadata.lotNumber, t.quantity]).sort()).toEqual([['LATE', 3], ['SOON', 4]]);
+    expect(picks.map((t) => [t.metadata.lotNumber, t.quantity]).sort()).toEqual([
+      ['LATE', 3],
+      ['SOON', 4],
+    ]);
     const pickSoon = picks.find((t) => t.metadata.lotNumber === 'SOON')!;
     const pickLate = picks.find((t) => t.metadata.lotNumber === 'LATE')!;
 
     // A wrong cell is refused and changes nothing; then a part of the pick.
     await take(w.worker, pickSoon.id);
     expect(
-      await push(w.worker, SyncOperationType.TASK_COMPLETE, { taskId: pickSoon.id, cellId: w.cells['A-1'], quantity: 4 }),
+      await push(w.worker, SyncOperationType.TASK_COMPLETE, {
+        taskId: pickSoon.id,
+        cellId: w.cells['A-1'],
+        quantity: 4,
+      }),
     ).toMatchObject({ outcome: 'REJECTED' });
     expect(await orderStatus(sale)).toBe('CONFIRMED');
     expect(
-      await push(w.worker, SyncOperationType.TASK_COMPLETE, { taskId: pickSoon.id, cellId: w.cells['A-2'], quantity: 3 }),
+      await push(w.worker, SyncOperationType.TASK_COMPLETE, {
+        taskId: pickSoon.id,
+        cellId: w.cells['A-2'],
+        quantity: 3,
+      }),
     ).toMatchObject({ outcome: 'APPLIED' });
     expect(await orderStatus(sale)).toBe('IN_PICKING');
 
@@ -388,7 +460,10 @@ describePg('warehouse flow (PostgreSQL, migrated schema)', () => {
     expect(ship.quantity).toBe(4);
     await expect(take(w.worker, ship.id)).rejects.toThrow(/Отгрузку/);
     await expect(
-      api.tasks.autoAssign({ id: w.worker.sub, tenantId: w.tenantId, role: w.worker.role }, w.warehouseId),
+      api.tasks.autoAssign(
+        { id: w.worker.sub, tenantId: w.tenantId, role: w.worker.role },
+        w.warehouseId,
+      ),
     ).rejects.toThrow();
     expect(await scanTask(w.manager, ship.id, {})).toMatchObject({ outcome: 'APPLIED' });
     expect(await orderStatus(sale)).toBe('SHIPPED');
@@ -399,21 +474,39 @@ describePg('warehouse flow (PostgreSQL, migrated schema)', () => {
     const commandId = randomUUID();
     const dto = { commandId, warehouseId: w.warehouseId };
     const sheet = await api.counts.create(w.tenantId, w.manager.sub, dto);
-    expect((await api.counts.create(w.tenantId, w.manager.sub, dto)).items).toHaveLength(sheet.items.length);
+    expect((await api.counts.create(w.tenantId, w.manager.sub, dto)).items).toHaveLength(
+      sheet.items.length,
+    );
     const ref = { tenantId: w.tenantId, warehouseId: w.warehouseId, countId: commandId };
     await expect(api.counts.close(ref, w.manager.sub)).rejects.toThrow(/Не пересчитано/);
     const [line] = sheet.items;
     expect(line).toMatchObject({ expectedQuantity: 3, lotNumber: 'LATE', cellCode: 'A-1' });
-    await api.counts.record(ref, w.manager.sub, [{ lineId: line.id, countedQuantity: 2, expectedQuantity: 3 }]);
+    await api.counts.record(ref, w.manager.sub, [
+      { lineId: line.id, countedQuantity: 2, expectedQuantity: 3 },
+    ]);
     expect(await assertLedger(w)).toBe(3); // counting alone changes nothing
-    const closed = await Promise.all([api.counts.close(ref, w.manager.sub), api.counts.close(ref, w.manager.sub)]);
-    expect(closed.map((c) => [c.status, c.discrepancies])).toEqual([['CLOSED', 1], ['CLOSED', 1]]);
+    const closed = await Promise.all([
+      api.counts.close(ref, w.manager.sub),
+      api.counts.close(ref, w.manager.sub),
+    ]);
+    expect(closed.map((c) => [c.status, c.discrepancies])).toEqual([
+      ['CLOSED', 1],
+      ['CLOSED', 1],
+    ]);
     expect(await assertLedger(w)).toBe(2);
 
     const history = await api.inventory.listMovements(w.tenantId, { warehouseId: w.warehouseId });
-    expect(history.items.map((m) => m.type).sort()).toEqual(
-      ['ADJUSTMENT', 'INBOUND', 'INBOUND', 'OUTBOUND', 'OUTBOUND', 'OUTBOUND', 'TRANSFER', 'TRANSFER', 'TRANSFER'],
-    );
+    expect(history.items.map((m) => m.type).sort()).toEqual([
+      'ADJUSTMENT',
+      'INBOUND',
+      'INBOUND',
+      'OUTBOUND',
+      'OUTBOUND',
+      'OUTBOUND',
+      'TRANSFER',
+      'TRANSFER',
+      'TRANSFER',
+    ]);
   }, 60000);
 
   it('FIFO reserves the older receipt, FEFO the earlier expiry', async () => {
@@ -426,7 +519,9 @@ describePg('warehouse flow (PostgreSQL, migrated schema)', () => {
       await receive(w, 5, { lotNumber: 'SOON', expiryDate: '2027-01-31' });
       const sale = await order(w, OrderType.OUTBOUND, [5]);
       await ds.transaction(async (m) => {
-        const sql = { query: async (text: string, params?: unknown[]) => rowsOf(await m.query(text, params)) };
+        const sql = {
+          query: async (text: string, params?: unknown[]) => rowsOf(await m.query(text, params)),
+        };
         await applyConfirm(sql, { tenantId: w.tenantId, orderId: sale, policy });
         await createOrderTasks(sql, { tenantId: w.tenantId, orderId: sale });
       });
@@ -440,10 +535,19 @@ describePg('warehouse flow (PostgreSQL, migrated schema)', () => {
     await expect(receive(w, 1, { serialNumber: 'SN-1' })).rejects.toMatchObject({ status: 409 });
     const [task] = await openTasks(w, 'RECEIVE');
     expect(
-      await scanTask(w.worker, task.id, { cellId: w.cells.DOCK, quantity: 1, serialNumber: 'SN-1' }),
+      await scanTask(w.worker, task.id, {
+        cellId: w.cells.DOCK,
+        quantity: 1,
+        serialNumber: 'SN-1',
+      }),
     ).toMatchObject({ outcome: 'REJECTED' });
     expect(
-      await push(w.worker, SyncOperationType.TASK_COMPLETE, { taskId: task.id, cellId: w.cells.DOCK, quantity: 1, serialNumber: 'SN-2' }),
+      await push(w.worker, SyncOperationType.TASK_COMPLETE, {
+        taskId: task.id,
+        cellId: w.cells.DOCK,
+        quantity: 1,
+        serialNumber: 'SN-2',
+      }),
     ).toMatchObject({ outcome: 'APPLIED' });
     expect(await assertLedger(w)).toBe(2);
   });
@@ -455,14 +559,26 @@ describePg('warehouse flow (PostgreSQL, migrated schema)', () => {
     await confirm(a, sale);
     const [pick] = await openTasks(a, 'PICK');
     const count = randomUUID();
-    await api.counts.create(a.tenantId, a.manager.sub, { commandId: count, warehouseId: a.warehouseId });
+    await api.counts.create(a.tenantId, a.manager.sub, {
+      commandId: count,
+      warehouseId: a.warehouseId,
+    });
 
     const by = b.manager.sub;
     const foreign: Array<Promise<unknown>> = [
       api.orders.getOrder(b.tenantId, sale),
       confirm(b, sale),
-      api.orders.pickLine(b.tenantId, sale, { commandId: randomUUID(), barcode: 'MILK', quantity: 1, performedBy: by }),
-      api.orders.shipOrder(b.tenantId, sale, { commandId: randomUUID(), allowPartial: true, performedBy: by }),
+      api.orders.pickLine(b.tenantId, sale, {
+        commandId: randomUUID(),
+        barcode: 'MILK',
+        quantity: 1,
+        performedBy: by,
+      }),
+      api.orders.shipOrder(b.tenantId, sale, {
+        commandId: randomUUID(),
+        allowPartial: true,
+        performedBy: by,
+      }),
       api.orders.placeReceipt(b.tenantId, a.warehouseId, item, a.cells['A-2'], by),
       api.tasks.claimTask({ id: by, tenantId: b.tenantId, role: b.manager.role }, pick.id),
       api.inventory.scan(b.tenantId, `${a.tenantId.slice(0, 8)}-A-1`, a.warehouseId),
@@ -474,8 +590,12 @@ describePg('warehouse flow (PostgreSQL, migrated schema)', () => {
     ];
     const results = await Promise.allSettled(foreign);
     expect(results.map((r) => r.status)).toEqual(foreign.map(() => 'rejected'));
-    expect(await push(b.manager, SyncOperationType.TASK_START, { taskId: pick.id })).toMatchObject({ outcome: 'REJECTED' });
-    expect((await api.inventory.listMovements(b.tenantId, { warehouseId: a.warehouseId })).items).toEqual([]);
+    expect(await push(b.manager, SyncOperationType.TASK_START, { taskId: pick.id })).toMatchObject({
+      outcome: 'REJECTED',
+    });
+    expect(
+      (await api.inventory.listMovements(b.tenantId, { warehouseId: a.warehouseId })).items,
+    ).toEqual([]);
     expect((await api.inventory.listInventory(b.tenantId, a.warehouseId)).items).toEqual([]);
     expect(await orderStatus(sale)).toBe('CONFIRMED');
     expect(await assertLedger(a)).toBe(5);
@@ -484,7 +604,8 @@ describePg('warehouse flow (PostgreSQL, migrated schema)', () => {
 
   it('concurrent receive, reserve, pick and ship post each effect once', async () => {
     const w = await world();
-    const done = (results: PromiseSettledResult<unknown>[]) => results.filter((r) => r.status === 'fulfilled').length;
+    const done = (results: PromiseSettledResult<unknown>[]) =>
+      results.filter((r) => r.status === 'fulfilled').length;
 
     // Web and terminal receive the same line at the same time.
     const supply = await order(w, OrderType.INBOUND, [10]);
@@ -502,7 +623,11 @@ describePg('warehouse flow (PostgreSQL, migrated schema)', () => {
       } as never);
     await Promise.allSettled([
       web(),
-      push(w.worker, SyncOperationType.TASK_COMPLETE, { taskId: task.id, cellId: w.cells['A-1'], quantity: 10 }),
+      push(w.worker, SyncOperationType.TASK_COMPLETE, {
+        taskId: task.id,
+        cellId: w.cells['A-1'],
+        quantity: 10,
+      }),
       web(),
     ]);
     expect(await assertLedger(w)).toBe(10);
@@ -515,16 +640,26 @@ describePg('warehouse flow (PostgreSQL, migrated schema)', () => {
 
     // The task and the web pick the same units.
     const [pick] = await openTasks(w, 'PICK');
-    const [{ order_id: sale }] = await ds.query(`SELECT order_id FROM tasks WHERE id = $1`, [pick.id]);
+    const [{ order_id: sale }] = await ds.query(`SELECT order_id FROM tasks WHERE id = $1`, [
+      pick.id,
+    ]);
     await take(w.worker, pick.id);
     await api.orders.transitionStatus(w.tenantId, sale, OrderStatus.IN_PICKING, w.manager.sub);
     await Promise.allSettled([
       push(w.worker, SyncOperationType.TASK_COMPLETE, { taskId: pick.id, quantity: 4 }),
       ...[1, 2].map(() =>
-        api.orders.pickLine(w.tenantId, sale, { commandId: randomUUID(), barcode: 'MILK', quantity: 4, performedBy: w.manager.sub }),
+        api.orders.pickLine(w.tenantId, sale, {
+          commandId: randomUUID(),
+          barcode: 'MILK',
+          quantity: 4,
+          performedBy: w.manager.sub,
+        }),
       ),
     ]);
-    const [{ picked }] = await ds.query(`SELECT SUM(quantity)::int AS picked FROM order_picks WHERE order_id = $1`, [sale]);
+    const [{ picked }] = await ds.query(
+      `SELECT SUM(quantity)::int AS picked FROM order_picks WHERE order_id = $1`,
+      [sale],
+    );
     expect(picked).toBe(4);
     expect(await openTasks(w, 'SHIP')).toHaveLength(1);
 
@@ -533,7 +668,11 @@ describePg('warehouse flow (PostgreSQL, migrated schema)', () => {
     await Promise.allSettled([
       push(w.manager, SyncOperationType.TASK_COMPLETE, { taskId: ship.id }),
       ...[1, 2].map(() =>
-        api.orders.shipOrder(w.tenantId, sale, { commandId: randomUUID(), allowPartial: false, performedBy: w.manager.sub }),
+        api.orders.shipOrder(w.tenantId, sale, {
+          commandId: randomUUID(),
+          allowPartial: false,
+          performedBy: w.manager.sub,
+        }),
       ),
     ]);
     expect(await orderStatus(sale)).toBe('SHIPPED');
@@ -559,7 +698,10 @@ describePg('warehouse flow (PostgreSQL, migrated schema)', () => {
         )
       )[0];
     /** Runs the command against a database that dies at `pattern`, then again against a healthy one. */
-    const failThenRetry = async <T>(pattern: RegExp, command: (on: typeof api) => Promise<T>): Promise<T> => {
+    const failThenRetry = async <T>(
+      pattern: RegExp,
+      command: (on: typeof api) => Promise<T>,
+    ): Promise<T> => {
       const before = await trace();
       await expect(command(failingAt(pattern))).rejects.toThrow('connection lost');
       expect(await trace()).toEqual(before);
@@ -576,14 +718,28 @@ describePg('warehouse flow (PostgreSQL, migrated schema)', () => {
     const payload = { taskId: receiveTask.id, cellId: w.cells.DOCK, quantity: 5, lotNumber: 'L' };
     // The put-away task is the last step of a receipt; the terminal is told to retry, and does.
     expect(
-      await push(w.worker, SyncOperationType.TASK_COMPLETE, payload, op, failingAt(/'PUT_AWAY'::task_type_enum/)),
+      await push(
+        w.worker,
+        SyncOperationType.TASK_COMPLETE,
+        payload,
+        op,
+        failingAt(/'PUT_AWAY'::task_type_enum/),
+      ),
     ).toMatchObject({ outcome: 'RETRY' });
     expect(await trace()).toEqual(before);
-    expect(await push(w.worker, SyncOperationType.TASK_COMPLETE, payload, op)).toMatchObject({ outcome: 'APPLIED' });
+    expect(await push(w.worker, SyncOperationType.TASK_COMPLETE, payload, op)).toMatchObject({
+      outcome: 'APPLIED',
+    });
 
     const [put] = await openTasks(w, 'PUT_AWAY');
     await failThenRetry(/INSERT INTO inventory_movements/, (on) =>
-      on.orders.placeReceipt(w.tenantId, w.warehouseId, put.metadata.inventoryItemId, w.cells['A-1'], by),
+      on.orders.placeReceipt(
+        w.tenantId,
+        w.warehouseId,
+        put.metadata.inventoryItemId,
+        w.cells['A-1'],
+        by,
+      ),
     );
 
     const sale = await order(w, OrderType.OUTBOUND, [3]);
@@ -592,15 +748,26 @@ describePg('warehouse flow (PostgreSQL, migrated schema)', () => {
     );
     await api.orders.transitionStatus(w.tenantId, sale, OrderStatus.IN_PICKING, by);
     const pick = { commandId: randomUUID(), barcode: 'MILK', quantity: 3, performedBy: by };
-    await failThenRetry(/'SHIP'::task_type_enum/, (on) => on.orders.pickLine(w.tenantId, sale, pick));
+    await failThenRetry(/'SHIP'::task_type_enum/, (on) =>
+      on.orders.pickLine(w.tenantId, sale, pick),
+    );
     const ship = { commandId: randomUUID(), allowPartial: false, performedBy: by };
-    await failThenRetry(/UPDATE orders SET status = 'SHIPPED'/, (on) => on.orders.shipOrder(w.tenantId, sale, ship));
+    await failThenRetry(/UPDATE orders SET status = 'SHIPPED'/, (on) =>
+      on.orders.shipOrder(w.tenantId, sale, ship),
+    );
 
     const countId = randomUUID();
-    const sheet = await api.counts.create(w.tenantId, by, { commandId: countId, warehouseId: w.warehouseId });
+    const sheet = await api.counts.create(w.tenantId, by, {
+      commandId: countId,
+      warehouseId: w.warehouseId,
+    });
     const ref = { tenantId: w.tenantId, warehouseId: w.warehouseId, countId };
-    await api.counts.record(ref, by, [{ lineId: sheet.items[0].id, countedQuantity: 1, expectedQuantity: 2 }]);
-    await failThenRetry(/UPDATE stock_counts SET status = 'CLOSED'/, (on) => on.counts.close(ref, by));
+    await api.counts.record(ref, by, [
+      { lineId: sheet.items[0].id, countedQuantity: 1, expectedQuantity: 2 },
+    ]);
+    await failThenRetry(/UPDATE stock_counts SET status = 'CLOSED'/, (on) =>
+      on.counts.close(ref, by),
+    );
     expect(await assertLedger(w)).toBe(1);
     expect(await openTasks(w, 'SHIP')).toHaveLength(0);
   }, 60000);
@@ -612,7 +779,13 @@ describePg('warehouse flow (PostgreSQL, migrated schema)', () => {
     await confirm(w, sale);
     await api.orders.transitionStatus(w.tenantId, sale, OrderStatus.CANCELLED, w.manager.sub);
     expect(await openTasks(w, 'PICK')).toHaveLength(0);
-    expect((await ds.query(`SELECT reserved_quantity AS r FROM inventory_items WHERE tenant_id = $1`, [w.tenantId]))[0].r).toBe(0);
+    expect(
+      (
+        await ds.query(`SELECT reserved_quantity AS r FROM inventory_items WHERE tenant_id = $1`, [
+          w.tenantId,
+        ])
+      )[0].r,
+    ).toBe(0);
     await assertLedger(w);
   });
 
@@ -621,10 +794,19 @@ describePg('warehouse flow (PostgreSQL, migrated schema)', () => {
     const first = await receive(w, 5, { lotNumber: 'A' });
     await receive(w, 5, { lotNumber: 'B' }, w.cells['A-2']);
     const countId = randomUUID();
-    const sheet = await api.counts.create(w.tenantId, w.manager.sub, { commandId: countId, warehouseId: w.warehouseId });
+    const sheet = await api.counts.create(w.tenantId, w.manager.sub, {
+      commandId: countId,
+      warehouseId: w.warehouseId,
+    });
     const ref = { tenantId: w.tenantId, warehouseId: w.warehouseId, countId };
-    const entries = sheet.items.map((l) => ({ lineId: l.id, countedQuantity: 4, expectedQuantity: 5 }));
-    await expect(api.counts.record(ref, w.worker.sub, entries)).rejects.toMatchObject({ status: 403 });
+    const entries = sheet.items.map((l) => ({
+      lineId: l.id,
+      countedQuantity: 4,
+      expectedQuantity: 5,
+    }));
+    await expect(api.counts.record(ref, w.worker.sub, entries)).rejects.toMatchObject({
+      status: 403,
+    });
     await api.counts.record(ref, w.manager.sub, entries);
     await api.inventory.move(w.tenantId, w.manager.sub, {
       warehouseId: w.warehouseId,
@@ -650,13 +832,21 @@ describePg('warehouse flow (PostgreSQL, migrated schema)', () => {
       await api.orders.transitionStatus(w.tenantId, id, OrderStatus.IN_PICKING, w.manager.sub);
     }
     const pick = (orderId: string, inventoryItemId: string) =>
-      api.orders.pickLine(w.tenantId, orderId, { commandId: randomUUID(), barcode: 'MILK', quantity: 5, inventoryItemId } as never);
+      api.orders.pickLine(w.tenantId, orderId, {
+        commandId: randomUUID(),
+        barcode: 'MILK',
+        quantity: 5,
+        inventoryItemId,
+      } as never);
     await expect(pick(second, soon)).rejects.toMatchObject({ status: 422 });
     await pick(first, soon);
 
     // The status was read before the cancellation of a parallel request.
     const repository = new OrderRepository(ds.getRepository(Order));
-    const stale = { ...(await repository.findById(second, w.tenantId)), status: OrderStatus.CONFIRMED };
+    const stale = {
+      ...(await repository.findById(second, w.tenantId)),
+      status: OrderStatus.CONFIRMED,
+    };
     await api.orders.transitionStatus(w.tenantId, second, OrderStatus.CANCELLED, w.manager.sub);
     const orders = new OrdersService(
       { findById: async () => stale } as never,
@@ -694,14 +884,22 @@ describePg('warehouse flow (PostgreSQL, migrated schema)', () => {
     const item = await receive(w, 5, {});
     const move = (quantity: number, commandId: string) =>
       api.inventory.move(w.tenantId, w.manager.sub, {
-        commandId, warehouseId: w.warehouseId, inventoryItemId: item, type: 'TRANSFER', quantity,
-        fromCellId: w.cells['A-1'], toCellId: w.cells['A-2'],
+        commandId,
+        warehouseId: w.warehouseId,
+        inventoryItemId: item,
+        type: 'TRANSFER',
+        quantity,
+        fromCellId: w.cells['A-1'],
+        toCellId: w.cells['A-2'],
       } as never);
     const id = randomUUID();
     const [one, two] = await Promise.all([move(2, id), move(2, id)]);
     expect(one.id).toBe(two.id);
     await expect(move(1, id)).rejects.toMatchObject({ status: 409 });
-    const [{ left }] = await ds.query(`SELECT quantity AS left FROM inventory_items WHERE id = $1`, [item]);
+    const [{ left }] = await ds.query(
+      `SELECT quantity AS left FROM inventory_items WHERE id = $1`,
+      [item],
+    );
     expect(left).toBe(3);
   });
 
@@ -712,12 +910,22 @@ describePg('warehouse flow (PostgreSQL, migrated schema)', () => {
     const [{ id }] = await ds.query(
       `INSERT INTO tasks (id, tenant_id, warehouse_id, type, status, title, product_id, quantity, from_cell_id, to_cell_id, metadata)
        VALUES (gen_random_uuid(),$1,$2,'REPLENISH','PENDING','Move',$3,2,$4,$5,$6) RETURNING id`,
-      [w.tenantId, w.warehouseId, w.productId, w.cells['A-1'], w.cells['A-3'], { lotNumber: 'SOON', expiryDate: '2027-01-31' }],
+      [
+        w.tenantId,
+        w.warehouseId,
+        w.productId,
+        w.cells['A-1'],
+        w.cells['A-3'],
+        { lotNumber: 'SOON', expiryDate: '2027-01-31' },
+      ],
     );
     expect(
       await scanTask(w.worker, id, { productId: w.productId, cellId: w.cells['A-3'], quantity: 2 }),
     ).toMatchObject({ outcome: 'APPLIED' });
-    const [{ left }] = await ds.query(`SELECT quantity AS left FROM inventory_items WHERE id = $1`, [soon]);
+    const [{ left }] = await ds.query(
+      `SELECT quantity AS left FROM inventory_items WHERE id = $1`,
+      [soon],
+    );
     expect(left).toBe(3);
   });
 
@@ -727,9 +935,14 @@ describePg('warehouse flow (PostgreSQL, migrated schema)', () => {
     const item = await receive(w, 5, {}, w.cells.DOCK);
     await api.orders.placeReceipt(w.tenantId, w.warehouseId, item, w.cells['A-1'], w.worker.sub);
     // 23:30 UTC is already the next day in Moscow.
-    await ds.query(`UPDATE inventory_movements SET created_at = '2026-03-01T23:30:00Z' WHERE tenant_id = $1 AND type = 'INBOUND'`, [w.tenantId]);
+    await ds.query(
+      `UPDATE inventory_movements SET created_at = '2026-03-01T23:30:00Z' WHERE tenant_id = $1 AND type = 'INBOUND'`,
+      [w.tenantId],
+    );
     const list = async (filter: Record<string, string>) =>
-      (await api.inventory.listMovements(w.tenantId, { warehouseId: w.warehouseId, ...filter })).items.map((m) => m.type);
+      (
+        await api.inventory.listMovements(w.tenantId, { warehouseId: w.warehouseId, ...filter })
+      ).items.map((m) => m.type);
 
     expect(await list({ performedBy: w.worker.sub })).toEqual(['TRANSFER']);
     expect(await list({ productId: other.id })).toEqual([]);
@@ -739,30 +952,53 @@ describePg('warehouse flow (PostgreSQL, migrated schema)', () => {
     expect(await list({ ...day, timezone: 'Europe/Moscow' })).toEqual(['INBOUND']);
     expect(await list({ ...day, timezone: 'UTC' })).toEqual([]);
     await expect(list({ start: '02.03.2026' })).rejects.toMatchObject({ status: 422 });
-    await expect(list({ start: '2026-03-02', timezone: 'Mars/Base' })).rejects.toMatchObject({ status: 422 });
-    const [move] = (await api.inventory.listMovements(w.tenantId, { warehouseId: w.warehouseId, limit: 1 })).items;
-    expect(move).toMatchObject({ sku: 'MILK', fromCellCode: 'DOCK', toCellCode: 'A-1', performerName: 'WORKER Test' });
+    await expect(list({ start: '2026-03-02', timezone: 'Mars/Base' })).rejects.toMatchObject({
+      status: 422,
+    });
+    const [move] = (
+      await api.inventory.listMovements(w.tenantId, { warehouseId: w.warehouseId, limit: 1 })
+    ).items;
+    expect(move).toMatchObject({
+      sku: 'MILK',
+      fromCellCode: 'DOCK',
+      toCellCode: 'A-1',
+      performerName: 'WORKER Test',
+    });
   });
 
   it('pull gives the codes and stock of the own open tasks only, and only in allowed warehouses', async () => {
     const w = await world();
     await receive(w, 5, { lotNumber: 'L1' });
     const pull = async (user: JwtPayload) => (await api.sync.pull(user, {})).taskData as TaskData;
-    expect(await pull(w.worker)).toEqual({ hash: expect.any(String), truncated: false, products: [], cells: [], stock: [] });
+    expect(await pull(w.worker)).toEqual({
+      hash: expect.any(String),
+      truncated: false,
+      products: [],
+      cells: [],
+      stock: [],
+    });
 
     const sale = await order(w, OrderType.OUTBOUND, [2]);
     await confirm(w, sale);
     const [pick] = await openTasks(w, 'PICK');
     await take(w.worker, pick.id);
     const picking = await pull(w.worker);
-    expect(picking.products).toEqual([expect.objectContaining({ sku: 'MILK', barcode: '4601234567893' })]);
+    expect(picking.products).toEqual([
+      expect.objectContaining({ sku: 'MILK', barcode: '4601234567893' }),
+    ]);
     expect(picking.cells.map((c) => c.code)).toEqual(['A-1']);
     expect(picking.stock).toEqual([
-      expect.objectContaining({ cellCode: 'A-1', lotNumber: 'L1', quantity: 5, reservedQuantity: 2 }),
+      expect.objectContaining({
+        cellCode: 'A-1',
+        lotNumber: 'L1',
+        quantity: 5,
+        reservedQuantity: 2,
+      }),
     ]);
 
     // The saved copy is not sent again until it changes.
-    const again = async () => (await api.sync.pull(w.worker, { taskDataHash: picking.hash })).taskData;
+    const again = async () =>
+      (await api.sync.pull(w.worker, { taskDataHash: picking.hash })).taskData;
     expect(await again()).toBeNull();
 
     const supply = await order(w, OrderType.INBOUND, [5]);

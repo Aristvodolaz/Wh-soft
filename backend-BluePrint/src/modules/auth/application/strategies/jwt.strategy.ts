@@ -5,11 +5,17 @@ import { createSecretKey } from 'crypto';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { bindTenant } from '../../../../shared/database/tenant-context';
 import { JwtPayload } from '../../../../shared/decorators/current-user.decorator';
-import { OpenAccess, SessionRepository } from '../../infrastructure/repositories/session.repository';
+import {
+  OpenAccess,
+  SessionRepository,
+} from '../../infrastructure/repositories/session.repository';
 
 /** The organisation state read together with the session; SubscriptionGuard judges it. */
 export interface AccessRequest {
-  tenantAccess?: Pick<OpenAccess, 'subscription_status' | 'trial_ends_at' | 'is_active' | 'activated_at' | 'plan_modules'>;
+  tenantAccess?: Pick<
+    OpenAccess,
+    'subscription_status' | 'trial_ends_at' | 'is_active' | 'activated_at' | 'plan_modules'
+  >;
 }
 
 /**

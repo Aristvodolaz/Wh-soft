@@ -35,7 +35,10 @@ export function stockPermissionForMovement(type: string): StockPermission {
   }
 }
 
-export function hasStockPermission(role: string | null | undefined, permission: StockPermission): boolean {
+export function hasStockPermission(
+  role: string | null | undefined,
+  permission: StockPermission,
+): boolean {
   return (STOCK_PERMISSIONS[permission] as readonly string[]).includes(role ?? '');
 }
 

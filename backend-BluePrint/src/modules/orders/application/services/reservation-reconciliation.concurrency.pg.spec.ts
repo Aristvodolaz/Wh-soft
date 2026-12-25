@@ -10,9 +10,13 @@ import { Sql } from '../../../inventory/application/services/stock-move';
 
 interface PgClient {
   connect(): Promise<void>;
-  query(text: string, params?: unknown[]): Promise<{ rows: Array<Record<string, any>>; rowCount: number }>;
+  query(
+    text: string,
+    params?: unknown[],
+  ): Promise<{ rows: Array<Record<string, any>>; rowCount: number }>;
   end(): Promise<void>;
 }
+// eslint-disable-next-line @typescript-eslint/no-var-requires
 const { Client } = require('pg') as { Client: new (config: object) => PgClient };
 const describePg = process.env.RUN_STOCK_PG === '1' ? describe : describe.skip;
 
@@ -23,8 +27,12 @@ function config(): object {
   const database = process.env.ORDERS_PG_DATABASE ?? '';
   if (!database.endsWith('_test')) throw new Error('ORDERS_PG_DATABASE must end with _test.');
   return {
-    host: process.env.ORDERS_PG_HOST, port: Number(process.env.ORDERS_PG_PORT), database,
-    user: process.env.ORDERS_PG_USER, password: process.env.ORDERS_PG_PASSWORD, connectionTimeoutMillis: 2000,
+    host: process.env.ORDERS_PG_HOST,
+    port: Number(process.env.ORDERS_PG_PORT),
+    database,
+    user: process.env.ORDERS_PG_USER,
+    password: process.env.ORDERS_PG_PASSWORD,
+    connectionTimeoutMillis: 2000,
   };
 }
 const sqlOf = (c: PgClient): Sql => ({ query: async (t, p = []) => (await c.query(t, p)).rows });
@@ -41,7 +49,17 @@ describePg('AT-RES-08: reconciliation under concurrency (migrated schema)', () =
   });
   afterAll(async () => {
     for (const t of tenants) {
-      for (const table of ['order_reservations', 'order_shipments', 'order_picks', 'order_items', 'orders', 'inventory_items', 'products', 'warehouses', 'users']) {
+      for (const table of [
+        'order_reservations',
+        'order_shipments',
+        'order_picks',
+        'order_items',
+        'orders',
+        'inventory_items',
+        'products',
+        'warehouses',
+        'users',
+      ]) {
         await admin.query(`DELETE FROM ${table} WHERE tenant_id = $1`, [t]);
       }
       await admin.query('DELETE FROM tenants WHERE id = $1', [t]);
@@ -59,29 +77,65 @@ describePg('AT-RES-08: reconciliation under concurrency (migrated schema)', () =
 
   async function fixture() {
     const t = { id: randomUUID(), wh: randomUUID(), product: randomUUID(), user: randomUUID() };
-    await admin.query(`INSERT INTO tenants (id, name, slug) VALUES ($1,'AT-RES-08',$2)`, [t.id, `at08-${t.id}`]);
+    await admin.query(`INSERT INTO tenants (id, name, slug) VALUES ($1,'AT-RES-08',$2)`, [
+      t.id,
+      `at08-${t.id}`,
+    ]);
     tenants.push(t.id);
-    await admin.query(`INSERT INTO users (id, tenant_id, first_name, last_name, email) VALUES ($1,$2,'C','T',$3)`, [t.user, t.id, `at08-${t.user}@example.invalid`]);
-    await admin.query(`INSERT INTO warehouses (id, tenant_id, name, code) VALUES ($1,$2,'WH','WH')`, [t.wh, t.id]);
-    await admin.query(`INSERT INTO products (id, tenant_id, sku, name) VALUES ($1,$2,$3,'P')`, [t.product, t.id, `SKU-${t.id.slice(0, 8)}`]);
+    await admin.query(
+      `INSERT INTO users (id, tenant_id, first_name, last_name, email) VALUES ($1,$2,'C','T',$3)`,
+      [t.user, t.id, `at08-${t.user}@example.invalid`],
+    );
+    await admin.query(
+      `INSERT INTO warehouses (id, tenant_id, name, code) VALUES ($1,$2,'WH','WH')`,
+      [t.wh, t.id],
+    );
+    await admin.query(`INSERT INTO products (id, tenant_id, sku, name) VALUES ($1,$2,$3,'P')`, [
+      t.product,
+      t.id,
+      `SKU-${t.id.slice(0, 8)}`,
+    ]);
     return t;
   }
-  async function lot(t: { id: string; wh: string; product: string }, quantity: number, reserved: number) {
+  async function lot(
+    t: { id: string; wh: string; product: string },
+    quantity: number,
+    reserved: number,
+  ) {
     const id = randomUUID();
-    await admin.query(`INSERT INTO inventory_items (id, tenant_id, warehouse_id, product_id, quantity, reserved_quantity, lot_number) VALUES ($1,$2,$3,$4,$5,$6,$7)`, [id, t.id, t.wh, t.product, quantity, reserved, `LOT-${id}`]);
+    await admin.query(
+      `INSERT INTO inventory_items (id, tenant_id, warehouse_id, product_id, quantity, reserved_quantity, lot_number) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      [id, t.id, t.wh, t.product, quantity, reserved, `LOT-${id}`],
+    );
     return id;
   }
-  async function cancelledOrder(t: { id: string; wh: string; product: string }, lotId: string, qty: number) {
+  async function cancelledOrder(
+    t: { id: string; wh: string; product: string },
+    lotId: string,
+    qty: number,
+  ) {
     const orderId = randomUUID();
     const itemId = randomUUID();
     const resId = randomUUID();
-    await admin.query(`INSERT INTO orders (id, tenant_id, warehouse_id, order_number, type, status, metadata) VALUES ($1,$2,$3,$4,'OUTBOUND','CANCELLED','{}')`, [orderId, t.id, t.wh, `ORD-${orderId.slice(0, 8)}`]);
-    await admin.query(`INSERT INTO order_items (id, tenant_id, order_id, product_id, status, requested_quantity, allocated_quantity, picked_quantity) VALUES ($1,$2,$3,$4,'CANCELLED',$5,0,0)`, [itemId, t.id, orderId, t.product, qty]);
-    await admin.query(`INSERT INTO order_reservations (id, tenant_id, order_id, order_item_id, inventory_item_id, quantity, released) VALUES ($1,$2,$3,$4,$5,$6,false)`, [resId, t.id, orderId, itemId, lotId, qty]);
+    await admin.query(
+      `INSERT INTO orders (id, tenant_id, warehouse_id, order_number, type, status, metadata) VALUES ($1,$2,$3,$4,'OUTBOUND','CANCELLED','{}')`,
+      [orderId, t.id, t.wh, `ORD-${orderId.slice(0, 8)}`],
+    );
+    await admin.query(
+      `INSERT INTO order_items (id, tenant_id, order_id, product_id, status, requested_quantity, allocated_quantity, picked_quantity) VALUES ($1,$2,$3,$4,'CANCELLED',$5,0,0)`,
+      [itemId, t.id, orderId, t.product, qty],
+    );
+    await admin.query(
+      `INSERT INTO order_reservations (id, tenant_id, order_id, order_item_id, inventory_item_id, quantity, released) VALUES ($1,$2,$3,$4,$5,$6,false)`,
+      [resId, t.id, orderId, itemId, lotId, qty],
+    );
     return { orderId, itemId, resId };
   }
   async function reservedOf(lotId: string) {
-    return Number((await admin.query('SELECT reserved_quantity FROM inventory_items WHERE id = $1', [lotId])).rows[0].reserved_quantity);
+    return Number(
+      (await admin.query('SELECT reserved_quantity FROM inventory_items WHERE id = $1', [lotId]))
+        .rows[0].reserved_quantity,
+    );
   }
 
   it('a pick that locks the order first makes the release wait; the release then sees the pick and skips', async () => {
@@ -123,7 +177,10 @@ describePg('AT-RES-08: reconciliation under concurrency (migrated schema)', () =
 
     expect(result.outcome).toBe('SKIPPED_CHANGED');
     expect(await reservedOf(lotId)).toBe(60); // unchanged: the pick's order is not released
-    const res = await admin.query('SELECT quantity, released FROM order_reservations WHERE id = $1', [o.resId]);
+    const res = await admin.query(
+      'SELECT quantity, released FROM order_reservations WHERE id = $1',
+      [o.resId],
+    );
     expect(res.rows[0]).toEqual({ quantity: 60, released: false });
   });
 
@@ -156,7 +213,10 @@ describePg('AT-RES-08: reconciliation under concurrency (migrated schema)', () =
     expect(finished).toBe(false);
     await writer.query('COMMIT');
     expect((await applied).outcome).toBe('SKIPPED_CHANGED');
-    const res = await admin.query('SELECT quantity, released FROM order_reservations WHERE id = $1', [o.resId]);
+    const res = await admin.query(
+      'SELECT quantity, released FROM order_reservations WHERE id = $1',
+      [o.resId],
+    );
     expect(res.rows[0]).toEqual({ quantity: 30, released: false });
     expect(await reservedOf(lotId)).toBe(60);
   });
@@ -184,7 +244,10 @@ describePg('AT-RES-08: reconciliation under concurrency (migrated schema)', () =
     const results = await Promise.all(plan.items.map(runOne));
     expect(results.map((r) => r.outcome).sort()).toEqual(['RELEASED', 'RELEASED']);
     expect(await reservedOf(lotId)).toBe(0);
-    const rows = await admin.query('SELECT id, released FROM order_reservations WHERE id = ANY($1::uuid[])', [[a.resId, b.resId]]);
+    const rows = await admin.query(
+      'SELECT id, released FROM order_reservations WHERE id = ANY($1::uuid[])',
+      [[a.resId, b.resId]],
+    );
     expect(rows.rows.every((r) => r.released === true)).toBe(true);
   });
 });

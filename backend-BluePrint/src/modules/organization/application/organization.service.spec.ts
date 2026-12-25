@@ -58,7 +58,9 @@ describe('OrganizationService', () => {
     await expect(service.assertCapability('t1', Capability.INVENTORY_WRITE)).rejects.toBeInstanceOf(
       ForbiddenException,
     );
-    await expect(service.assertCapability('t1', Capability.INVENTORY_VIEW)).resolves.toBeUndefined();
+    await expect(
+      service.assertCapability('t1', Capability.INVENTORY_VIEW),
+    ).resolves.toBeUndefined();
   });
 
   // R-03/V1: was "only for MICRO". Product decision: BUSINESS and WMS may use the simplified MICRO
@@ -77,7 +79,9 @@ describe('OrganizationService', () => {
 
   it('does not provision storage for an unknown organisation', async () => {
     const { service, ensure } = build(null);
-    await expect(service.provisionDefaultStorage('missing')).rejects.toBeInstanceOf(NotFoundException);
+    await expect(service.provisionDefaultStorage('missing')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
     expect(ensure).not.toHaveBeenCalled();
   });
 });
@@ -130,7 +134,10 @@ describe('buildCapabilityView (pure)', () => {
   });
 
   it('an unknown stored subscription status fails closed (SUSPENDED, no capabilities beyond read/export)', () => {
-    const view = buildCapabilityView(row({ subscriptionStatus: 'GARBAGE', operationalProfile: 'WMS' }), NOW);
+    const view = buildCapabilityView(
+      row({ subscriptionStatus: 'GARBAGE', operationalProfile: 'WMS' }),
+      NOW,
+    );
     expect(view.subscriptionStatus).toBe(SubscriptionStatus.SUSPENDED);
     expect(view.readOnly).toBe(true);
   });
@@ -138,11 +145,18 @@ describe('buildCapabilityView (pure)', () => {
   describe('onboardMicro', () => {
     it('sets MICRO, starts a 30-day trial and provisions storage', async () => {
       const profile = row({ operationalProfile: 'WMS' }) as Row & Record<string, unknown>;
-      const repo = { findOne: jest.fn().mockResolvedValue(profile), save: jest.fn().mockResolvedValue(profile) };
+      const repo = {
+        findOne: jest.fn().mockResolvedValue(profile),
+        save: jest.fn().mockResolvedValue(profile),
+      };
       const ensure = jest.fn().mockResolvedValue({ warehouseId: 'w', zoneId: 'z', cellId: 'c' });
-      const service = new OrganizationService(repo as never, () => new Date('2026-12-16T10:00:00Z'), {
-        ensureForTenant: ensure,
-      } as unknown as DefaultStorageService);
+      const service = new OrganizationService(
+        repo as never,
+        () => new Date('2026-12-16T10:00:00Z'),
+        {
+          ensureForTenant: ensure,
+        } as unknown as DefaultStorageService,
+      );
       await service.onboardMicro('t1');
       expect(profile).toMatchObject({ operationalProfile: 'MICRO', subscriptionStatus: 'TRIAL' });
       expect((profile.trialEndsAt as Date).toISOString()).toBe('2027-01-15T10:00:00.000Z');
@@ -151,8 +165,10 @@ describe('buildCapabilityView (pure)', () => {
 
     it('never restarts an existing trial', async () => {
       const started = new Date('2026-10-01T00:00:00Z');
-      const profile = row({ subscriptionStatus: 'TRIAL', trialEndsAt: new Date('2027-01-01T00:00:00Z') }) as Row &
-        Record<string, unknown>;
+      const profile = row({
+        subscriptionStatus: 'TRIAL',
+        trialEndsAt: new Date('2027-01-01T00:00:00Z'),
+      }) as Row & Record<string, unknown>;
       profile.trialStartedAt = started;
       const repo = { findOne: jest.fn().mockResolvedValue(profile), save: jest.fn() };
       const service = new OrganizationService(repo as never, () => NOW, {

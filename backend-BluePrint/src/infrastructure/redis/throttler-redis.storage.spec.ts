@@ -16,15 +16,17 @@ function fakeRedis() {
     pipeline: () => {
       const run: Array<() => number> = [];
       return {
-        incr: (key: string) => run.push(() => {
-          const entry = live(key) ?? { hits: 0, until: null };
-          store.set(key, entry);
-          return (entry.hits += 1);
-        }),
-        pttl: (key: string) => run.push(() => {
-          const entry = live(key);
-          return !entry ? -2 : entry.until === null ? -1 : entry.until - Date.now();
-        }),
+        incr: (key: string) =>
+          run.push(() => {
+            const entry = live(key) ?? { hits: 0, until: null };
+            store.set(key, entry);
+            return (entry.hits += 1);
+          }),
+        pttl: (key: string) =>
+          run.push(() => {
+            const entry = live(key);
+            return !entry ? -2 : entry.until === null ? -1 : entry.until - Date.now();
+          }),
         exec: async () => run.map((command) => [null, command()]),
       };
     },
@@ -38,9 +40,15 @@ describe('ThrottlerRedisStorage', () => {
 
   it('keeps the counter for the whole window and clears it after', async () => {
     const storage = new ThrottlerRedisStorage(fakeRedis().redis as unknown as Redis);
-    await expect(storage.increment('k', 60_000)).resolves.toEqual({ totalHits: 1, timeToExpire: 60 });
+    await expect(storage.increment('k', 60_000)).resolves.toEqual({
+      totalHits: 1,
+      timeToExpire: 60,
+    });
     jest.advanceTimersByTime(59_000);
-    await expect(storage.increment('k', 60_000)).resolves.toEqual({ totalHits: 2, timeToExpire: 1 });
+    await expect(storage.increment('k', 60_000)).resolves.toEqual({
+      totalHits: 2,
+      timeToExpire: 1,
+    });
     jest.advanceTimersByTime(1_001);
     await expect(storage.increment('k', 60_000)).resolves.toMatchObject({ totalHits: 1 });
   });

@@ -1,4 +1,15 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, JwtPayload } from '../../../../shared/decorators/current-user.decorator';
@@ -35,7 +46,10 @@ export class StockCountController {
   @Post()
   @Roles(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER)
   @ApiOperation({ summary: 'Открыть ведомость: снимок остатков склада или зоны' })
-  create(@CurrentUser() user: JwtPayload, @Body() dto: CreateStockCountDto): Promise<StockCountDetailsDto> {
+  create(
+    @CurrentUser() user: JwtPayload,
+    @Body() dto: CreateStockCountDto,
+  ): Promise<StockCountDetailsDto> {
     return this.counts.create(user.tenantId, user.sub, dto);
   }
 
@@ -59,7 +73,11 @@ export class StockCountController {
     @Param('countId', ParseUUIDPipe) countId: string,
     @Body() dto: RecordStockCountDto,
   ): Promise<StockCountDetailsDto> {
-    return this.counts.record({ tenantId: user.tenantId, warehouseId: dto.warehouseId, countId }, user.sub, dto.entries);
+    return this.counts.record(
+      { tenantId: user.tenantId, warehouseId: dto.warehouseId, countId },
+      user.sub,
+      dto.entries,
+    );
   }
 
   @Post(':countId/close')
@@ -71,7 +89,10 @@ export class StockCountController {
     @Param('countId', ParseUUIDPipe) countId: string,
     @Body() dto: StockCountCommandDto,
   ): Promise<StockCountDetailsDto> {
-    return this.counts.close({ tenantId: user.tenantId, warehouseId: dto.warehouseId, countId }, user.sub);
+    return this.counts.close(
+      { tenantId: user.tenantId, warehouseId: dto.warehouseId, countId },
+      user.sub,
+    );
   }
 
   @Post(':countId/cancel')
@@ -83,6 +104,9 @@ export class StockCountController {
     @Param('countId', ParseUUIDPipe) countId: string,
     @Body() dto: StockCountCommandDto,
   ): Promise<StockCountDetailsDto> {
-    return this.counts.cancel({ tenantId: user.tenantId, warehouseId: dto.warehouseId, countId }, user.sub);
+    return this.counts.cancel(
+      { tenantId: user.tenantId, warehouseId: dto.warehouseId, countId },
+      user.sub,
+    );
   }
 }

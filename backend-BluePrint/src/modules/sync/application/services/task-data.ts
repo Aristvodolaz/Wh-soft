@@ -11,7 +11,13 @@ export interface TaskData {
   /** True when a limit cut a list: a code missing from the lists is then unknown, not wrong. */
   truncated: boolean;
   products: Array<{ id: string; sku: string; name: string; barcode: string | null }>;
-  cells: Array<{ id: string; warehouseId: string; code: string; barcode: string | null; zoneType: string }>;
+  cells: Array<{
+    id: string;
+    warehouseId: string;
+    code: string;
+    barcode: string | null;
+    zoneType: string;
+  }>;
   stock: Array<{
     inventoryItemId: string;
     warehouseId: string;

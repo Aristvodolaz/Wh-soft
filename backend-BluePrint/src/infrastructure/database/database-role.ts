@@ -3,7 +3,11 @@ import { Logger } from '@nestjs/common';
 type Query = (sql: string) => Promise<any[]>;
 
 /** Row-level security does not apply to a superuser or a BYPASSRLS role: production refuses to run as one. */
-export async function checkDatabaseRole(query: Query, production: boolean, log = new Logger('Database')): Promise<void> {
+export async function checkDatabaseRole(
+  query: Query,
+  production: boolean,
+  log = new Logger('Database'),
+): Promise<void> {
   const [role] = await query(
     `SELECT current_user AS name, rolsuper OR rolbypassrls AS bypass FROM pg_roles WHERE rolname = current_user`,
   );
@@ -20,5 +24,8 @@ export async function checkDatabaseRole(query: Query, production: boolean, log =
         AND NOT (c.relrowsecurity AND c.relforcerowsecurity)
       ORDER BY 1`,
   );
-  if (open.length) log.error(`Tables without row-level security: ${open.map((t) => t.name).join(', ')}. Run the migrations`);
+  if (open.length)
+    log.error(
+      `Tables without row-level security: ${open.map((t) => t.name).join(', ')}. Run the migrations`,
+    );
 }

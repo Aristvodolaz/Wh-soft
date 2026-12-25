@@ -98,9 +98,12 @@ async function authorize(
   const removesAdmin =
     target?.role === 'SUPER_ADMIN' &&
     target.isActive &&
-    (input.action === 'DEACTIVATE' || (input.action === 'CHANGE_ROLE' && input.newRole !== 'SUPER_ADMIN'));
+    (input.action === 'DEACTIVATE' ||
+      (input.action === 'CHANGE_ROLE' && input.newRole !== 'SUPER_ADMIN'));
   if (removesAdmin && !admins.some((row) => row.id !== input.userId)) {
-    throw AppException.conflict('Cannot remove the last active administrator; assign another SUPER_ADMIN first');
+    throw AppException.conflict(
+      'Cannot remove the last active administrator; assign another SUPER_ADMIN first',
+    );
   }
   return target;
 }
@@ -186,7 +189,14 @@ export async function createEmployee(
 /** Profile text only. The role column is not in this statement. */
 export async function updateEmployeeProfile(
   sql: Sql,
-  input: { tenantId: string; actorId: string; userId: string; firstName: string; lastName: string; allowed?: string[] | null },
+  input: {
+    tenantId: string;
+    actorId: string;
+    userId: string;
+    firstName: string;
+    lastName: string;
+    allowed?: string[] | null;
+  },
 ): Promise<void> {
   await authorize(sql, { ...input, action: 'EDIT' });
   const updated = (await sql.query(
@@ -208,7 +218,13 @@ export async function updateEmployeeProfile(
 /** Role changes are a separate command. Old and new role go to the admin log; open sessions end. */
 export async function changeEmployeeRole(
   sql: Sql,
-  input: { tenantId: string; actorId: string; userId: string; role: string; allowed?: string[] | null },
+  input: {
+    tenantId: string;
+    actorId: string;
+    userId: string;
+    role: string;
+    allowed?: string[] | null;
+  },
 ): Promise<void> {
   assertRole(input.role);
   const target = await authorize(sql, { ...input, action: 'CHANGE_ROLE', newRole: input.role });
@@ -249,7 +265,13 @@ export async function deactivateEmployee(
 
 export async function setEmployeePin(
   sql: Sql,
-  input: { tenantId: string; actorId: string; userId: string; pin: string; allowed?: string[] | null },
+  input: {
+    tenantId: string;
+    actorId: string;
+    userId: string;
+    pin: string;
+    allowed?: string[] | null;
+  },
 ): Promise<void> {
   if (!/^\d{4,6}$/.test(input.pin)) throw AppException.unprocessable('PIN must be 4 to 6 digits');
   await authorize(sql, { ...input, action: 'EDIT' });

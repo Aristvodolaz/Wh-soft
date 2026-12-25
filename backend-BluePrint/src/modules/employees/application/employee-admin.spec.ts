@@ -1,5 +1,5 @@
 import { AppException } from '../../../shared/exceptions/app.exception';
-import { base, fakeDb, OTHER_T, T } from './employee-admin.fake-db';
+import { base, fakeDb, T } from './employee-admin.fake-db';
 import {
   addEmployeeShift,
   changeEmployeeRole,
@@ -27,33 +27,54 @@ async function expectForbidden(p: Promise<unknown>) {
 
 describe('employee-admin role policy', () => {
   describe('MANAGER is refused', () => {
-    it.each(['SUPER_ADMIN', 'WAREHOUSE_ADMIN', 'MANAGER', 'ANALYST'])('creating %s', async (role) => {
-      const db = fakeDb(base());
-      await expectForbidden(createEmployee(db.sql, newEmployee(role)));
-      expect(db.users.has(`new-${role}`)).toBe(false);
-      expect(db.audits).toHaveLength(0);
-    });
+    it.each(['SUPER_ADMIN', 'WAREHOUSE_ADMIN', 'MANAGER', 'ANALYST'])(
+      'creating %s',
+      async (role) => {
+        const db = fakeDb(base());
+        await expectForbidden(createEmployee(db.sql, newEmployee(role)));
+        expect(db.users.has(`new-${role}`)).toBe(false);
+        expect(db.audits).toHaveLength(0);
+      },
+    );
 
     it('promoting a worker to MANAGER (no self-assigned peers)', async () => {
       const db = fakeDb(base());
-      await expectForbidden(changeEmployeeRole(db.sql, { tenantId: T, actorId: 'mgr', userId: 'worker', role: 'MANAGER' }));
+      await expectForbidden(
+        changeEmployeeRole(db.sql, {
+          tenantId: T,
+          actorId: 'mgr',
+          userId: 'worker',
+          role: 'MANAGER',
+        }),
+      );
       expect(db.users.get('worker')!.role).toBe('WORKER');
     });
 
     it.each(['SUPER_ADMIN', 'WAREHOUSE_ADMIN'])('promoting a worker to %s', async (role) => {
       const db = fakeDb(base());
-      await expectForbidden(changeEmployeeRole(db.sql, { tenantId: T, actorId: 'mgr', userId: 'worker', role }));
+      await expectForbidden(
+        changeEmployeeRole(db.sql, { tenantId: T, actorId: 'mgr', userId: 'worker', role }),
+      );
     });
 
     it('changing its own role', async () => {
       const db = fakeDb(base());
-      await expectForbidden(changeEmployeeRole(db.sql, { tenantId: T, actorId: 'mgr', userId: 'mgr', role: 'SUPER_ADMIN' }));
+      await expectForbidden(
+        changeEmployeeRole(db.sql, {
+          tenantId: T,
+          actorId: 'mgr',
+          userId: 'mgr',
+          role: 'SUPER_ADMIN',
+        }),
+      );
       expect(db.users.get('mgr')!.role).toBe('MANAGER');
     });
 
     it.each(['mgr2', 'wadmin', 'admin1'])('changing the role of %s', async (userId) => {
       const db = fakeDb(base());
-      await expectForbidden(changeEmployeeRole(db.sql, { tenantId: T, actorId: 'mgr', userId, role: 'WORKER' }));
+      await expectForbidden(
+        changeEmployeeRole(db.sql, { tenantId: T, actorId: 'mgr', userId, role: 'WORKER' }),
+      );
     });
 
     it.each(['mgr2', 'wadmin', 'admin1', 'analyst'])('deactivating %s', async (userId) => {
@@ -63,15 +84,26 @@ describe('employee-admin role policy', () => {
       expect(db.revoked).toHaveLength(0);
     });
 
-    it.each(['admin1', 'wadmin', 'mgr2'])('resetting the PIN of %s (PIN sign-in takeover)', async (userId) => {
-      const db = fakeDb(base());
-      await expectForbidden(setEmployeePin(db.sql, { tenantId: T, actorId: 'mgr', userId, pin: '1234' }));
-    });
+    it.each(['admin1', 'wadmin', 'mgr2'])(
+      'resetting the PIN of %s (PIN sign-in takeover)',
+      async (userId) => {
+        const db = fakeDb(base());
+        await expectForbidden(
+          setEmployeePin(db.sql, { tenantId: T, actorId: 'mgr', userId, pin: '1234' }),
+        );
+      },
+    );
 
     it('editing the profile of an administrator', async () => {
       const db = fakeDb(base());
       await expectForbidden(
-        updateEmployeeProfile(db.sql, { tenantId: T, actorId: 'mgr', userId: 'admin1', firstName: 'x', lastName: 'y' }),
+        updateEmployeeProfile(db.sql, {
+          tenantId: T,
+          actorId: 'mgr',
+          userId: 'admin1',
+          firstName: 'x',
+          lastName: 'y',
+        }),
       );
     });
 
@@ -113,30 +145,44 @@ describe('employee-admin role policy', () => {
     rows.find((r) => r.id === 'admin1')!.isActive = false;
     rows.push({ id: 'admin2', tenantId: T, role: 'SUPER_ADMIN', isActive: true });
     const db = fakeDb(rows);
-    await expectForbidden(deactivateEmployee(db.sql, { tenantId: T, actorId: 'admin1', userId: 'worker' }));
+    await expectForbidden(
+      deactivateEmployee(db.sql, { tenantId: T, actorId: 'admin1', userId: 'worker' }),
+    );
   });
 
   it('SUPER_ADMIN cannot reach another tenant', async () => {
     const db = fakeDb(base());
     await expect(
-      changeEmployeeRole(db.sql, { tenantId: T, actorId: 'admin1', userId: 'foreignWorker', role: 'MANAGER' }),
+      changeEmployeeRole(db.sql, {
+        tenantId: T,
+        actorId: 'admin1',
+        userId: 'foreignWorker',
+        role: 'MANAGER',
+      }),
     ).rejects.toMatchObject({ status: 404 });
-    await expect(deactivateEmployee(db.sql, { tenantId: T, actorId: 'admin1', userId: 'foreignAdmin' })).rejects.toBeInstanceOf(
-      AppException,
-    );
+    await expect(
+      deactivateEmployee(db.sql, { tenantId: T, actorId: 'admin1', userId: 'foreignAdmin' }),
+    ).rejects.toBeInstanceOf(AppException);
     expect(db.users.get('foreignWorker')!.role).toBe('WORKER');
     expect(db.users.get('foreignAdmin')!.isActive).toBe(true);
   });
 
   it('a foreign-tenant SUPER_ADMIN acting with this tenant id is refused', async () => {
     const db = fakeDb(base());
-    await expectForbidden(deactivateEmployee(db.sql, { tenantId: T, actorId: 'foreignAdmin', userId: 'worker' }));
+    await expectForbidden(
+      deactivateEmployee(db.sql, { tenantId: T, actorId: 'foreignAdmin', userId: 'worker' }),
+    );
   });
 
   it('rejects a platform role string', async () => {
     const db = fakeDb(base());
     await expect(
-      changeEmployeeRole(db.sql, { tenantId: T, actorId: 'admin1', userId: 'worker', role: 'PLATFORM_ADMIN' }),
+      changeEmployeeRole(db.sql, {
+        tenantId: T,
+        actorId: 'admin1',
+        userId: 'worker',
+        role: 'PLATFORM_ADMIN',
+      }),
     ).rejects.toMatchObject({ status: 422 });
   });
 
@@ -146,7 +192,14 @@ describe('employee-admin role policy', () => {
       rows.push({ id: 'admin2', tenantId: T, role: 'SUPER_ADMIN', isActive: false });
       const db = fakeDb(rows);
       // admin2 is inactive, so admin1 is the last one; nobody may demote it (self-change is refused too).
-      await expectForbidden(changeEmployeeRole(db.sql, { tenantId: T, actorId: 'admin1', userId: 'admin1', role: 'MANAGER' }));
+      await expectForbidden(
+        changeEmployeeRole(db.sql, {
+          tenantId: T,
+          actorId: 'admin1',
+          userId: 'admin1',
+          role: 'MANAGER',
+        }),
+      );
       expect(db.users.get('admin1')!.role).toBe('SUPER_ADMIN');
     });
 
@@ -154,11 +207,25 @@ describe('employee-admin role policy', () => {
       const rows = base();
       rows.push({ id: 'admin2', tenantId: T, role: 'SUPER_ADMIN', isActive: true });
       const db = fakeDb(rows);
-      await changeEmployeeRole(db.sql, { tenantId: T, actorId: 'admin2', userId: 'admin1', role: 'MANAGER' });
+      await changeEmployeeRole(db.sql, {
+        tenantId: T,
+        actorId: 'admin2',
+        userId: 'admin1',
+        role: 'MANAGER',
+      });
       expect(db.users.get('admin1')!.role).toBe('MANAGER');
       // admin2 is now the only one and cannot demote or deactivate itself.
-      await expectForbidden(changeEmployeeRole(db.sql, { tenantId: T, actorId: 'admin2', userId: 'admin2', role: 'MANAGER' }));
-      await expectForbidden(deactivateEmployee(db.sql, { tenantId: T, actorId: 'admin2', userId: 'admin2' }));
+      await expectForbidden(
+        changeEmployeeRole(db.sql, {
+          tenantId: T,
+          actorId: 'admin2',
+          userId: 'admin2',
+          role: 'MANAGER',
+        }),
+      );
+      await expectForbidden(
+        deactivateEmployee(db.sql, { tenantId: T, actorId: 'admin2', userId: 'admin2' }),
+      );
     });
 
     it('refuses with 409 when the target is the only active SUPER_ADMIN', async () => {
@@ -169,12 +236,19 @@ describe('employee-admin role policy', () => {
       ]);
       const realQuery = db.sql.query.bind(db.sql);
       db.sql.query = async (text, params) =>
-        text.includes(`role = 'SUPER_ADMIN' AND is_active = true`) ? [{ id: 'admin2' }] : realQuery(text, params);
+        text.includes(`role = 'SUPER_ADMIN' AND is_active = true`)
+          ? [{ id: 'admin2' }]
+          : realQuery(text, params);
       await expect(
         deactivateEmployee(db.sql, { tenantId: T, actorId: 'admin1', userId: 'admin2' }),
       ).rejects.toMatchObject({ status: 409 });
       await expect(
-        changeEmployeeRole(db.sql, { tenantId: T, actorId: 'admin1', userId: 'admin2', role: 'WAREHOUSE_ADMIN' }),
+        changeEmployeeRole(db.sql, {
+          tenantId: T,
+          actorId: 'admin1',
+          userId: 'admin2',
+          role: 'WAREHOUSE_ADMIN',
+        }),
       ).rejects.toMatchObject({ status: 409 });
       expect(db.users.get('admin2')).toMatchObject({ role: 'SUPER_ADMIN', isActive: true });
     });
@@ -182,11 +256,22 @@ describe('employee-admin role policy', () => {
 
   it('a role change revokes sessions and audits old and new role in the tenant', async () => {
     const db = fakeDb(base());
-    await changeEmployeeRole(db.sql, { tenantId: T, actorId: 'admin1', userId: 'mgr', role: 'WORKER' });
+    await changeEmployeeRole(db.sql, {
+      tenantId: T,
+      actorId: 'admin1',
+      userId: 'mgr',
+      role: 'WORKER',
+    });
     expect(db.users.get('mgr')!.role).toBe('WORKER');
     expect(db.revoked).toEqual(['mgr']);
     expect(db.audits).toEqual([
-      { tenantId: T, actorId: 'admin1', action: 'ROLE', targetId: 'mgr', detail: { from: 'MANAGER', to: 'WORKER' } },
+      {
+        tenantId: T,
+        actorId: 'admin1',
+        action: 'ROLE',
+        targetId: 'mgr',
+        detail: { from: 'MANAGER', to: 'WORKER' },
+      },
     ]);
   });
 });

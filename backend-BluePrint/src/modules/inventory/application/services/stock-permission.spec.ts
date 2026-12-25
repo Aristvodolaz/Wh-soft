@@ -18,7 +18,10 @@ describe('InventoryService stock permissions', () => {
   const TENANT = randomUUID();
   const WORKER_ID = randomUUID();
   const ADMIN_ID = randomUUID();
-  const roles: Record<string, string> = { [WORKER_ID]: Role.WORKER, [ADMIN_ID]: Role.WAREHOUSE_ADMIN };
+  const roles: Record<string, string> = {
+    [WORKER_ID]: Role.WORKER,
+    [ADMIN_ID]: Role.WAREHOUSE_ADMIN,
+  };
 
   let transaction: jest.Mock;
   let service: InventoryService;
@@ -47,25 +50,36 @@ describe('InventoryService stock permissions', () => {
       inventoryItemId: randomUUID(),
       warehouseId: randomUUID(),
       fromCellId: randomUUID(),
-      toCellId: type === 'TRANSFER' || type === 'INBOUND' || type === 'RETURN' ? randomUUID() : undefined,
+      toCellId:
+        type === 'TRANSFER' || type === 'INBOUND' || type === 'RETURN' ? randomUUID() : undefined,
       type,
       quantity: 1,
     });
 
-  it.each(['OUTBOUND', 'DAMAGED'])('denies a WORKER %s move before any stock write', async (type) => {
-    await expect(service.move(TENANT, WORKER_ID, moveDto(type))).rejects.toMatchObject({
-      status: 403,
-    });
-    expect(transaction).not.toHaveBeenCalled();
-  });
+  it.each(['OUTBOUND', 'DAMAGED'])(
+    'denies a WORKER %s move before any stock write',
+    async (type) => {
+      await expect(service.move(TENANT, WORKER_ID, moveDto(type))).rejects.toMatchObject({
+        status: 403,
+      });
+      expect(transaction).not.toHaveBeenCalled();
+    },
+  );
 
-  it.each(['TRANSFER', 'INBOUND', 'RETURN'])('lets a WORKER %s move reach the write path', async (type) => {
-    await expect(service.move(TENANT, WORKER_ID, moveDto(type))).rejects.toThrow('reached write path');
-    expect(transaction).toHaveBeenCalledTimes(1);
-  });
+  it.each(['TRANSFER', 'INBOUND', 'RETURN'])(
+    'lets a WORKER %s move reach the write path',
+    async (type) => {
+      await expect(service.move(TENANT, WORKER_ID, moveDto(type))).rejects.toThrow(
+        'reached write path',
+      );
+      expect(transaction).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it('lets a WAREHOUSE_ADMIN write off stock', async () => {
-    await expect(service.move(TENANT, ADMIN_ID, moveDto('OUTBOUND'))).rejects.toThrow('reached write path');
+    await expect(service.move(TENANT, ADMIN_ID, moveDto('OUTBOUND'))).rejects.toThrow(
+      'reached write path',
+    );
     expect(transaction).toHaveBeenCalledTimes(1);
   });
 

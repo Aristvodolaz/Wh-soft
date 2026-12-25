@@ -25,22 +25,41 @@ describe('Platform administration (e2e)', () => {
     app = await createE2eApp();
     ds = app.get(DataSource);
     const hash = await bcrypt.hash(password, 12);
-    await query(`INSERT INTO tenants (id, name, slug) VALUES ($1, 'Synthetic E2E', $2)`, [platformTenant, `synthetic-e2e-p-${tag}`]);
+    await query(`INSERT INTO tenants (id, name, slug) VALUES ($1, 'Synthetic E2E', $2)`, [
+      platformTenant,
+      `synthetic-e2e-p-${tag}`,
+    ]);
     await query(
       `INSERT INTO users (id, tenant_id, email, password_hash, first_name, last_name, role, is_active)
        VALUES ($1, $2, $3, $4, 'Synthetic', 'Platform', 'SUPER_ADMIN', true),
               ($5, $2, $6, $4, 'Synthetic', 'Tenant', 'SUPER_ADMIN', true)`,
-      [platformUser, platformTenant, `platform-${tag}@example.invalid`, hash, tenantUser, `tenant-${tag}@example.invalid`],
+      [
+        platformUser,
+        platformTenant,
+        `platform-${tag}@example.invalid`,
+        hash,
+        tenantUser,
+        `tenant-${tag}@example.invalid`,
+      ],
     );
-    await query(`INSERT INTO platform_admins (user_id, role) VALUES ($1, 'PLATFORM_SUPER_ADMIN')`, [platformUser]);
+    await query(`INSERT INTO platform_admins (user_id, role) VALUES ($1, 'PLATFORM_SUPER_ADMIN')`, [
+      platformUser,
+    ]);
   });
 
   afterAll(async () => {
     if (ds?.isInitialized) {
-      await query(`DELETE FROM platform_audit_log WHERE target_tenant_id = ANY($1::uuid[]) OR actor_user_id = $2`, [[...createdOrgs, platformTenant], platformUser]);
-      await query(`DELETE FROM organization_invitations WHERE tenant_id = ANY($1::uuid[])`, [createdOrgs]);
+      await query(
+        `DELETE FROM platform_audit_log WHERE target_tenant_id = ANY($1::uuid[]) OR actor_user_id = $2`,
+        [[...createdOrgs, platformTenant], platformUser],
+      );
+      await query(`DELETE FROM organization_invitations WHERE tenant_id = ANY($1::uuid[])`, [
+        createdOrgs,
+      ]);
       await query(`DELETE FROM platform_admins WHERE user_id = $1`, [platformUser]);
-      await query(`DELETE FROM tenants WHERE id = ANY($1::uuid[])`, [[...createdOrgs, platformTenant]]);
+      await query(`DELETE FROM tenants WHERE id = ANY($1::uuid[])`, [
+        [...createdOrgs, platformTenant],
+      ]);
     }
     await app.close();
   });
@@ -72,7 +91,9 @@ describe('Platform administration (e2e)', () => {
       .set('Authorization', `Bearer ${token}`)
       .expect(200);
     expect(res.body.data.role).toBe('PLATFORM_SUPER_ADMIN');
-    expect(res.body.data.permissions).toEqual(expect.arrayContaining(['ORGANIZATIONS_VIEW', 'PLATFORM_ADMINS_MANAGE']));
+    expect(res.body.data.permissions).toEqual(
+      expect.arrayContaining(['ORGANIZATIONS_VIEW', 'PLATFORM_ADMINS_MANAGE']),
+    );
   });
 
   it('lists an organisation created through the API and finds it by search', async () => {
@@ -97,6 +118,10 @@ describe('Platform administration (e2e)', () => {
       .set('Authorization', `Bearer ${token}`)
       .expect(200);
     expect(listed.body.data.total).toBe(1);
-    expect(listed.body.data.items[0]).toMatchObject({ name, subscriptionStatus: 'PENDING', isActive: true });
+    expect(listed.body.data.items[0]).toMatchObject({
+      name,
+      subscriptionStatus: 'PENDING',
+      isActive: true,
+    });
   });
 });

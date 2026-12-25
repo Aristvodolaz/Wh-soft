@@ -1,5 +1,10 @@
 import { DefaultStorageService, DefaultStorageStore } from './default-storage.service';
-import { defaultStorageIds, SYSTEM_DEFAULT_CODE, assertDeletable, isSystemDefaultCode } from '../domain/system-storage';
+import {
+  defaultStorageIds,
+  SYSTEM_DEFAULT_CODE,
+  assertDeletable,
+  isSystemDefaultCode,
+} from '../domain/system-storage';
 import { DefaultStorageIds } from '../domain/system-storage';
 
 /**
@@ -70,8 +75,12 @@ describe('DefaultStorageService', () => {
   });
 
   it('gives different tenants different stable ids', () => {
-    expect(defaultStorageIds('tenant-a').warehouse.id).not.toBe(defaultStorageIds('tenant-b').warehouse.id);
-    expect(defaultStorageIds('tenant-a').warehouse.id).toBe(defaultStorageIds('tenant-a').warehouse.id);
+    expect(defaultStorageIds('tenant-a').warehouse.id).not.toBe(
+      defaultStorageIds('tenant-b').warehouse.id,
+    );
+    expect(defaultStorageIds('tenant-a').warehouse.id).toBe(
+      defaultStorageIds('tenant-a').warehouse.id,
+    );
   });
 });
 

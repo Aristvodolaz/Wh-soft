@@ -41,7 +41,9 @@ export class VehiclesService {
   /** Creates the vehicle, or replaces its data when `id` is given. */
   async save(tenantId: string, dto: SaveVehicleDto, id?: string): Promise<VehicleView> {
     if (dto.axles && dto.axles.rearAxleX <= dto.axles.frontAxleX) {
-      throw AppException.unprocessable('Задняя ось должна быть дальше от передней стенки, чем передняя');
+      throw AppException.unprocessable(
+        'Задняя ось должна быть дальше от передней стенки, чем передняя',
+      );
     }
     const values = [
       tenantId,

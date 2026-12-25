@@ -65,7 +65,9 @@ describe('MobilePinStrategy', () => {
 
   it('rejects non-numeric PIN before database lookup', async () => {
     const req = { body: { tenantSlug: 'acme' } } as Request;
-    await expect(strategy.validate(req, 'worker@acme.com', '12ab')).rejects.toThrow('Invalid PIN login input');
+    await expect(strategy.validate(req, 'worker@acme.com', '12ab')).rejects.toThrow(
+      'Invalid PIN login input',
+    );
     expect(authService.validatePin).not.toHaveBeenCalled();
   });
 });

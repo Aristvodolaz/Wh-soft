@@ -9,14 +9,23 @@ import {
   personalCoefficients,
 } from '../workload';
 
-function obs(userId: string, type: string, q: number | null, dur: number, shift: string): TaskObservation {
+function obs(
+  userId: string,
+  type: string,
+  q: number | null,
+  dur: number,
+  shift: string,
+): TaskObservation {
   return { userId, type, quantity: q, durationMin: dur, shiftKey: shift };
 }
 
 describe('ols', () => {
   it('recovers an exact line', () => {
     const xs = [1, 2, 3, 4, 5];
-    const r = ols(xs, xs.map((x) => 2 + 3 * x));
+    const r = ols(
+      xs,
+      xs.map((x) => 2 + 3 * x),
+    );
     expect(r.a).toBeCloseTo(2, 6);
     expect(r.b).toBeCloseTo(3, 6);
     expect(r.r2).toBeCloseTo(1, 6);
@@ -67,18 +76,34 @@ describe('calibrateNorms', () => {
   it('ignores outliers (e.g. a task left open overnight)', () => {
     const clean = syntheticPick(100);
     const polluted = [...clean, obs('u1', 'PICK', 5, 470, '2026-03-02')];
-    expect(calibrateNorms(polluted).PICK.perUnit).toBeCloseTo(calibrateNorms(clean).PICK.perUnit, 6);
+    expect(calibrateNorms(polluted).PICK.perUnit).toBeCloseTo(
+      calibrateNorms(clean).PICK.perUnit,
+      6,
+    );
   });
 });
 
 describe('personalCoefficients', () => {
   const norms = { PICK: { base: 2, perUnit: 0.5 } };
-  const make = (userId: string, factor: number, shifts: number, perShift = 6): TaskObservation[] => {
+  const make = (
+    userId: string,
+    factor: number,
+    shifts: number,
+    perShift = 6,
+  ): TaskObservation[] => {
     const out: TaskObservation[] = [];
     for (let s = 0; s < shifts; s++) {
       for (let i = 0; i < perShift; i++) {
         const q = 4;
-        out.push(obs(userId, 'PICK', q, normMinutes(norms, 'PICK', q) * factor, `2026-02-${String(s + 1).padStart(2, '0')}`));
+        out.push(
+          obs(
+            userId,
+            'PICK',
+            q,
+            normMinutes(norms, 'PICK', q) * factor,
+            `2026-02-${String(s + 1).padStart(2, '0')}`,
+          ),
+        );
       }
     }
     return out;
@@ -93,7 +118,10 @@ describe('personalCoefficients', () => {
   });
 
   it('uses only the last 30 shifts', () => {
-    const old = make('u', 2, 10).map((o) => ({ ...o, shiftKey: '2025-01-' + o.shiftKey.slice(-2) }));
+    const old = make('u', 2, 10).map((o) => ({
+      ...o,
+      shiftKey: '2025-01-' + o.shiftKey.slice(-2),
+    }));
     const recent = make('u', 1, 30);
     const c = personalCoefficients([...old, ...recent], norms);
     expect(c.get('u')!.shiftsUsed).toBe(30);
@@ -125,7 +153,13 @@ describe('forecastWorkload', () => {
       { id: '2', type: 'PICK', quantity: 4, assignedTo: 'b', dueDay: '2026-03-17' }, // 4 min × 1.5
       { id: '3', type: 'PACK', quantity: null, assignedTo: null, dueDay: null }, // 1 × avg 1.15
     ];
-    const [d] = forecastWorkload({ tasks, employeesOn: () => employees, norms, coefficients: coefs, today: '2026-03-17' });
+    const [d] = forecastWorkload({
+      tasks,
+      employeesOn: () => employees,
+      norms,
+      coefficients: coefs,
+      today: '2026-03-17',
+    });
     expect(d.normMinutes).toBe(9);
     expect(Math.abs(d.projectedMinutes - (4 * 0.8 + 4 * 1.5 + 1.15))).toBeLessThan(0.06);
     expect(d.employees.find((e) => e.userId === 'b')!.projectedMinutes).toBe(6);
@@ -133,9 +167,19 @@ describe('forecastWorkload', () => {
 
   it('flags overload and computes the shortage of people', () => {
     const tasks = Array.from({ length: 200 }, (_, i) => ({
-      id: String(i), type: 'PICK', quantity: 10, assignedTo: null, dueDay: '2026-03-17',
+      id: String(i),
+      type: 'PICK',
+      quantity: 10,
+      assignedTo: null,
+      dueDay: '2026-03-17',
     }));
-    const [d] = forecastWorkload({ tasks, employeesOn: () => employees, norms, coefficients: coefs, today: '2026-03-17' });
+    const [d] = forecastWorkload({
+      tasks,
+      employeesOn: () => employees,
+      norms,
+      coefficients: coefs,
+      today: '2026-03-17',
+    });
     expect(d.status).toBe('OVERLOAD');
     expect(d.fteNeeded).toBeGreaterThan(2);
     expect(d.fteShortage).toBeGreaterThan(0);
@@ -146,12 +190,24 @@ describe('forecastWorkload', () => {
       { id: '1', type: 'PACK', quantity: null, assignedTo: null, dueDay: '2026-03-10' },
       { id: '2', type: 'PACK', quantity: null, assignedTo: null, dueDay: '2026-03-19' },
     ];
-    const days = forecastWorkload({ tasks, employeesOn: () => employees, norms, coefficients: coefs, today: '2026-03-17' });
+    const days = forecastWorkload({
+      tasks,
+      employeesOn: () => employees,
+      norms,
+      coefficients: coefs,
+      today: '2026-03-17',
+    });
     expect(days.map((d) => d.day)).toEqual(['2026-03-17', '2026-03-19']);
   });
 
   it('counts only the people of that day', () => {
-    const tasks: OpenTask[] = ['2026-03-17', '2026-03-18'].map((dueDay, i) => ({ id: `t${i}`, type: 'PICK', quantity: 10, assignedTo: null, dueDay }));
+    const tasks: OpenTask[] = ['2026-03-17', '2026-03-18'].map((dueDay, i) => ({
+      id: `t${i}`,
+      type: 'PICK',
+      quantity: 10,
+      assignedTo: null,
+      dueDay,
+    }));
     const days = forecastWorkload({
       tasks,
       employeesOn: (day) => (day === '2026-03-18' ? [{ userId: 'x', name: 'X' }] : []),
@@ -159,16 +215,28 @@ describe('forecastWorkload', () => {
       coefficients: new Map(),
       today: '2026-03-17',
     });
-    expect(days.map((d) => [d.fteAvailable, d.fteShortage])).toEqual([[0, 1], [1, 0]]);
+    expect(days.map((d) => [d.fteAvailable, d.fteShortage])).toEqual([
+      [0, 1],
+      [1, 0],
+    ]);
   });
 });
 
 describe('personalCoefficients over task types', () => {
   it('does not drop long loadings because most tasks are short picks', () => {
     const obs = (type: string, durationMin: number, n: number, userId: string): TaskObservation[] =>
-      Array.from({ length: n }, () => ({ userId, type, quantity: 10, durationMin, shiftKey: '2026-03-17' }));
+      Array.from({ length: n }, () => ({
+        userId,
+        type,
+        quantity: 10,
+        durationMin,
+        shiftKey: '2026-03-17',
+      }));
     // LOAD norm 10 minutes, fact 20.
-    const map = personalCoefficients([...obs('PICK', 5.5, 40, 'picker'), ...obs('LOAD', 20, 10, 'loader')], DEFAULT_NORMS);
+    const map = personalCoefficients(
+      [...obs('PICK', 5.5, 40, 'picker'), ...obs('LOAD', 20, 10, 'loader')],
+      DEFAULT_NORMS,
+    );
     expect(map.get('loader')).toMatchObject({ tasksUsed: 10, coefficient: 1.5 });
   });
 });

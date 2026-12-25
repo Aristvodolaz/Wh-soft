@@ -2,8 +2,16 @@ import { AppException } from '../../../../shared/exceptions/app.exception';
 import { recordInbound } from '../../../inventory/application/services/inbound-stock';
 import { applyStockMove, Sql } from '../../../inventory/application/services/stock-move';
 import { applyStockAdjustment } from '../../../inventory/application/services/stock-adjust';
-import { applyPlace, applyReceipt, assertCellAccepts, assertSerialIsNew } from '../../../inventory/application/services/receive-stock';
-import { assertStockPermission, stockPermissionForMovement } from '../../../../shared/authz/stock-permissions';
+import {
+  applyPlace,
+  applyReceipt,
+  assertCellAccepts,
+  assertSerialIsNew,
+} from '../../../inventory/application/services/receive-stock';
+import {
+  assertStockPermission,
+  stockPermissionForMovement,
+} from '../../../../shared/authz/stock-permissions';
 import { applyPick, applyShip } from '../../../orders/application/services/fulfill-stock';
 import {
   createPutAwayTask,
@@ -61,7 +69,13 @@ export async function autoAssignTask(
          LIMIT 1
        )
        RETURNING id`,
-      [input.tenantId, input.warehouseId, input.userId, input.type ?? null, input.exceptTypes ?? []],
+      [
+        input.tenantId,
+        input.warehouseId,
+        input.userId,
+        input.type ?? null,
+        input.exceptTypes ?? [],
+      ],
     ),
   );
   if (!rows[0]) throw AppException.notFound('PendingTask', input.warehouseId);
@@ -78,7 +92,13 @@ interface TaskRow {
   to_cell_id: string | null;
   product_id: string | null;
   quantity: number | null;
-  metadata: { inventoryItemId?: string; barcode?: string; lotNumber?: string; expiryDate?: string | null; orderItemId?: string } | null;
+  metadata: {
+    inventoryItemId?: string;
+    barcode?: string;
+    lotNumber?: string;
+    expiryDate?: string | null;
+    orderItemId?: string;
+  } | null;
 }
 
 /** Stock effect, status, and the event row commit together. A repeat does not post again. */
@@ -137,7 +157,8 @@ export async function completeTask(
   }
   if (task.type === 'PICK' && task.order_id && itemId && task.quantity) {
     assertPickScan(task, itemId, input.scan ?? {});
-    if (done > Number(task.quantity)) throw AppException.unprocessable('Отобрано больше, чем в задании');
+    if (done > Number(task.quantity))
+      throw AppException.unprocessable('Отобрано больше, чем в задании');
     // The first pick starts the picking; the web button does the same by hand.
     await sql.query(
       `UPDATE orders SET status = 'IN_PICKING' WHERE id = $1 AND tenant_id = $2 AND status = 'CONFIRMED'`,
@@ -158,7 +179,12 @@ export async function completeTask(
   if (task.type === 'SHIP') {
     if (!task.order_id) throw AppException.unprocessable('В задании на отгрузку не указан заказ');
     // Same right as POST /orders/:id/ship: a shipment writes stock off.
-    await assertStockPermission(sql, input.tenantId, input.performedBy, stockPermissionForMovement('OUTBOUND'));
+    await assertStockPermission(
+      sql,
+      input.tenantId,
+      input.performedBy,
+      stockPermissionForMovement('OUTBOUND'),
+    );
     await applyShip(sql, {
       commandId: input.commandId,
       tenantId: input.tenantId,
@@ -189,12 +215,15 @@ export async function completeTask(
   );
   if (!updated[0]) throw AppException.conflict('Task changed since it was read');
   if (task.type === 'TRANSFER') await continueSlotting(sql, input);
-  const tracked = (task.type === 'PICK' && !!task.order_id && !!itemId) || (task.type === 'PUT_AWAY' && !!itemId);
+  const tracked =
+    (task.type === 'PICK' && !!task.order_id && !!itemId) || (task.type === 'PUT_AWAY' && !!itemId);
   if (tracked && task.quantity && done < Number(task.quantity)) {
     await createRemainderTask(sql, { ...input, quantity: Number(task.quantity) - done });
   }
-  if (plan.kind === 'TRANSFER') await syncItemTasks(sql, { ...input, inventoryItemId: plan.inventoryItemId });
-  if (task.order_id) await syncOrderTasks(sql, { ...input, orderId: task.order_id, inventoryItemId: itemId });
+  if (plan.kind === 'TRANSFER')
+    await syncItemTasks(sql, { ...input, inventoryItemId: plan.inventoryItemId });
+  if (task.order_id)
+    await syncOrderTasks(sql, { ...input, orderId: task.order_id, inventoryItemId: itemId });
   await sql.query(
     `INSERT INTO task_events (id, tenant_id, task_id, event_name) VALUES ($1,$2,$3,'task.completed')`,
     [input.commandId, input.tenantId, input.taskId],
@@ -211,7 +240,10 @@ export async function completeTask(
  * Order row, then the tasks of the same stock row, then this task: the web commands lock in this order too,
  * so a scan and a web command on the same goods wait for each other instead of deadlocking.
  */
-async function lockTaskParents(sql: Sql, input: { tenantId: string; taskId: string }): Promise<void> {
+async function lockTaskParents(
+  sql: Sql,
+  input: { tenantId: string; taskId: string },
+): Promise<void> {
   const [task] = list<{ order_id: string | null; item: string | null }>(
     await sql.query(
       `SELECT order_id, metadata->>'inventoryItemId' AS item FROM tasks WHERE id = $1 AND tenant_id = $2`,
@@ -233,7 +265,9 @@ function assertPickScan(task: TaskRow, itemId: string, scan: CompletionScan): vo
     throw AppException.unprocessable('Отсканированный товар не совпадает с заданием');
   }
   if (scan.inventoryItemId && scan.inventoryItemId !== itemId) {
-    throw AppException.unprocessable('Отсканирована другая партия: возьмите товар, указанный в задании');
+    throw AppException.unprocessable(
+      'Отсканирована другая партия: возьмите товар, указанный в задании',
+    );
   }
   if (scan.cellId && task.from_cell_id && scan.cellId !== task.from_cell_id) {
     throw AppException.unprocessable('Ячейка отбора не совпадает с заданием');
@@ -259,8 +293,16 @@ async function findMoveSource(
          AND cell_id IS NOT NULL AND cell_id <> $4 AND ($5::uuid IS NULL OR cell_id = $5::uuid)
          AND quantity - reserved_quantity >= $6
        ORDER BY id FOR UPDATE`,
-      [input.tenantId, task.warehouse_id, task.product_id, task.to_cell_id, task.from_cell_id, quantity,
-        task.metadata?.lotNumber ?? null, task.metadata?.expiryDate?.slice(0, 10) ?? null],
+      [
+        input.tenantId,
+        task.warehouse_id,
+        task.product_id,
+        task.to_cell_id,
+        task.from_cell_id,
+        quantity,
+        task.metadata?.lotNumber ?? null,
+        task.metadata?.expiryDate?.slice(0, 10) ?? null,
+      ],
     ),
   );
   const scannedId = input.scan?.inventoryItemId;
@@ -269,13 +311,18 @@ async function findMoveSource(
   // The lot the plan chose (FEFO). Another lot moves only when the worker scanned exactly that one.
   const named = rows.filter((row) => row.named);
   if (rows.length > 0 && named.length === 0 && !scannedId) {
-    throw AppException.unprocessable('Партии из задания нет в свободном остатке: отсканируйте товар, который перемещаете');
+    throw AppException.unprocessable(
+      'Партии из задания нет в свободном остатке: отсканируйте товар, который перемещаете',
+    );
   }
   const inScannedCell = named.filter((row) => row.cell_id === input.scan?.cellId);
   const candidates = inScannedCell.length > 0 ? inScannedCell : named;
   if (candidates.length === 1 && !scannedId) return candidates[0].id;
-  if (rows.length === 0) throw AppException.unprocessable('Нет свободного остатка этого товара для перемещения');
-  throw AppException.unprocessable('Товар лежит в нескольких местах: отсканируйте товар и ячейку, откуда он взят');
+  if (rows.length === 0)
+    throw AppException.unprocessable('Нет свободного остатка этого товара для перемещения');
+  throw AppException.unprocessable(
+    'Товар лежит в нескольких местах: отсканируйте товар и ячейку, откуда он взят',
+  );
 }
 
 /** Applies the stock movement that the scan evidence describes. Runs inside the completion transaction. */
@@ -290,15 +337,29 @@ async function applyScanPlan(
     case 'NONE':
       return;
     case 'INBOUND':
-      await assertReceivingTarget(sql, input.tenantId, task.warehouse_id, plan.cellId, plan.productId);
+      await assertReceivingTarget(
+        sql,
+        input.tenantId,
+        task.warehouse_id,
+        plan.cellId,
+        plan.productId,
+      );
       if (task.order_id) {
         // Order-linked receipt: the order's own receiving path (counts against the order line, records
         // inbound_receipts), straight into the scanned cell. Never a second INBOUND for the same goods.
         await receiveAgainstOrder(sql, input, task, plan);
         return;
       }
-      await assertCellAccepts(sql, { tenantId: input.tenantId, warehouseId: task.warehouse_id, ...plan });
-      await assertSerialIsNew(sql, { ...plan, tenantId: input.tenantId, warehouseId: task.warehouse_id });
+      await assertCellAccepts(sql, {
+        tenantId: input.tenantId,
+        warehouseId: task.warehouse_id,
+        ...plan,
+      });
+      await assertSerialIsNew(sql, {
+        ...plan,
+        tenantId: input.tenantId,
+        warehouseId: task.warehouse_id,
+      });
       const movementId = await recordInbound(sql, {
         tenantId: input.tenantId,
         warehouseId: task.warehouse_id,
@@ -313,10 +374,10 @@ async function applyScanPlan(
         expiryDate: plan.expiryDate,
       });
       const [movement] = list<{ inventory_item_id: string }>(
-        await sql.query(`SELECT inventory_item_id FROM inventory_movements WHERE id = $1 AND tenant_id = $2`, [
-          movementId,
-          input.tenantId,
-        ]),
+        await sql.query(
+          `SELECT inventory_item_id FROM inventory_movements WHERE id = $1 AND tenant_id = $2`,
+          [movementId, input.tenantId],
+        ),
       );
       await createPutAwayTask(sql, {
         tenantId: input.tenantId,
@@ -325,7 +386,13 @@ async function applyScanPlan(
       });
       return;
     case 'TRANSFER': {
-      const item = await readTaskItem(sql, input.tenantId, plan.inventoryItemId, task, task.from_cell_id);
+      const item = await readTaskItem(
+        sql,
+        input.tenantId,
+        plan.inventoryItemId,
+        task,
+        task.from_cell_id,
+      );
       if (item.cell_id === plan.toCellId) {
         throw AppException.unprocessable('Товар уже лежит в этой ячейке');
       }
@@ -362,7 +429,9 @@ async function applyScanPlan(
       const item = await readTaskItem(sql, input.tenantId, plan.inventoryItemId, task, countCell);
       if (item.serial_number && plan.countedQuantity > 1) {
         // A serial item is one unit: refuse here (4xx = REJECTED), not as a DB CHECK error (RETRY forever).
-        throw AppException.unprocessable('Серийный товар считается штуками: количество не больше 1');
+        throw AppException.unprocessable(
+          'Серийный товар считается штуками: количество не больше 1',
+        );
       }
       await applyStockAdjustment(sql, {
         tenantId: input.tenantId,
@@ -394,7 +463,8 @@ async function receiveAgainstOrder(
     ),
   );
   if (lines.length === 0) throw AppException.unprocessable('Товара нет в заказе этого задания');
-  if (lines.length > 1) throw AppException.unprocessable('Товар повторяется в заказе: приёмка неоднозначна');
+  if (lines.length > 1)
+    throw AppException.unprocessable('Товар повторяется в заказе: приёмка неоднозначна');
   const receipt = await applyReceipt(sql, {
     commandId: input.commandId,
     tenantId: input.tenantId,
@@ -432,12 +502,13 @@ async function assertReceivingTarget(
       [cellId, tenantId, warehouseId],
     ),
   );
-  if (!cells[0]) throw AppException.unprocessable('Ячейка приёмки не найдена на складе задания или неактивна');
+  if (!cells[0])
+    throw AppException.unprocessable('Ячейка приёмки не найдена на складе задания или неактивна');
   const products = list<{ id: string }>(
-    await sql.query(`SELECT id FROM products WHERE id = $1 AND tenant_id = $2 AND is_active = true`, [
-      productId,
-      tenantId,
-    ]),
+    await sql.query(
+      `SELECT id FROM products WHERE id = $1 AND tenant_id = $2 AND is_active = true`,
+      [productId, tenantId],
+    ),
   );
   if (!products[0]) throw AppException.unprocessable('Товар приёмки не найден или неактивен');
 }
@@ -452,7 +523,13 @@ async function readTaskItem(
   inventoryItemId: string,
   task: TaskRow,
   expectedCellId: string | null,
-): Promise<{ product_id: string; warehouse_id: string; cell_id: string | null; quantity: number; serial_number: string | null }> {
+): Promise<{
+  product_id: string;
+  warehouse_id: string;
+  cell_id: string | null;
+  quantity: number;
+  serial_number: string | null;
+}> {
   const rows = list<{
     product_id: string;
     warehouse_id: string;

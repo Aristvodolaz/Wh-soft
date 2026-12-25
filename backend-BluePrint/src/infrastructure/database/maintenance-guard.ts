@@ -61,7 +61,12 @@ export function validateApplyRequest(req: ApplyRequest): string[] {
     database: req.env.DB_NAME,
   };
   const t = plan.target;
-  if (!t || t.host !== expected.host || t.port !== expected.port || t.database !== expected.database) {
+  if (
+    !t ||
+    t.host !== expected.host ||
+    t.port !== expected.port ||
+    t.database !== expected.database
+  ) {
     problems.push('plan was produced for a different database');
   }
   const generated = plan.generatedAt ? Date.parse(plan.generatedAt) : NaN;
@@ -74,10 +79,16 @@ export function validateApplyRequest(req: ApplyRequest): string[] {
 }
 
 /** Live-database identity: the project-owned marker comment must be present on the connected database. */
-export function databaseIdentityProblems(envName: string, env: Record<string, string>, live: { database: string; comment: string | null; port: number }): string[] {
+export function databaseIdentityProblems(
+  envName: string,
+  env: Record<string, string>,
+  live: { database: string; comment: string | null; port: number },
+): string[] {
   const problems: string[] = [];
-  if (live.database !== env.DB_NAME) problems.push(`connected database "${live.database}" is not ${env.DB_NAME}`);
+  if (live.database !== env.DB_NAME)
+    problems.push(`connected database "${live.database}" is not ${env.DB_NAME}`);
   if (live.port !== Number(env.DB_PORT)) problems.push('connected port is not the project port');
-  if (live.comment !== localEnv.marker(envName)) problems.push('database does not carry the project ownership marker');
+  if (live.comment !== localEnv.marker(envName))
+    problems.push('database does not carry the project ownership marker');
   return problems;
 }

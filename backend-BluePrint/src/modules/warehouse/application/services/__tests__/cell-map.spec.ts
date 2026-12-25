@@ -22,8 +22,14 @@ const row = (over: Partial<CellMapRow> = {}): CellMapRow => ({
 
 describe('toCellMapItem', () => {
   it('marks a cell with no stock as empty and a cell with stock as occupied, with text labels', () => {
-    expect(toCellMapItem(row())).toMatchObject({ status: 'EMPTY', statusLabel: 'Свободна', totalQuantity: 0 });
-    expect(toCellMapItem(row({ item_count: '2', total_quantity: '14', product_count: '2' }))).toMatchObject({
+    expect(toCellMapItem(row())).toMatchObject({
+      status: 'EMPTY',
+      statusLabel: 'Свободна',
+      totalQuantity: 0,
+    });
+    expect(
+      toCellMapItem(row({ item_count: '2', total_quantity: '14', product_count: '2' })),
+    ).toMatchObject({
       status: 'OCCUPIED',
       statusLabel: 'Занята',
       itemCount: 2,
@@ -37,16 +43,21 @@ describe('toCellMapItem', () => {
   });
 
   it('fills by the tighter limit and says nothing when a limit or a measurement is missing', () => {
-    const fill = (over: Partial<CellMapRow>) => toCellMapItem(row({ total_quantity: '4', ...over })).fillPct;
+    const fill = (over: Partial<CellMapRow>) =>
+      toCellMapItem(row({ total_quantity: '4', ...over })).fillPct;
     expect(toCellMapItem(row()).fillPct).toBe(0);
-    expect(fill({ max_weight: '100', stock_weight: '30', max_volume: '2.000', stock_volume: '1.5' })).toBe(75);
+    expect(
+      fill({ max_weight: '100', stock_weight: '30', max_volume: '2.000', stock_volume: '1.5' }),
+    ).toBe(75);
     expect(fill({ max_weight: '100', stock_weight: '30' })).toBe(30);
     expect(fill({ stock_weight: '30' })).toBeNull();
     expect(fill({ max_weight: '100', stock_weight: '30', max_volume: '2' })).toBeNull();
   });
 
   it('converts Postgres numeric strings to numbers', () => {
-    const item = toCellMapItem(row({ item_count: '3', total_quantity: '7.50', product_count: '1' }));
+    const item = toCellMapItem(
+      row({ item_count: '3', total_quantity: '7.50', product_count: '1' }),
+    );
     expect(item.itemCount).toBe(3);
     expect(item.totalQuantity).toBe(7.5);
   });
@@ -54,7 +65,10 @@ describe('toCellMapItem', () => {
 
 describe('CellMapService.cellMap', () => {
   it('queries only the tenant and warehouse given, and maps every row', async () => {
-    const query = jest.fn(async () => [row(), row({ cell_id: 'c2', cell_code: 'A-01-02', total_quantity: '3' })]);
+    const query = jest.fn(async () => [
+      row(),
+      row({ cell_id: 'c2', cell_code: 'A-01-02', total_quantity: '3' }),
+    ]);
     const service = new CellMapService({ query } as never);
 
     const items = await service.cellMap('t1', 'w1');

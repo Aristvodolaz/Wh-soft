@@ -36,19 +36,30 @@ export function readRefreshCookie(req: Request): string | null {
 function cookieOptions() {
   const production = process.env.NODE_ENV === 'production' || process.env.APP_ENV === 'production';
   // Strict is enough: the web app calls the API from its own page (same site); /invite does not use the cookie.
-  return { httpOnly: true, secure: production, sameSite: 'strict' as const, path: REFRESH_COOKIE_PATH };
+  return {
+    httpOnly: true,
+    secure: production,
+    sameSite: 'strict' as const,
+    path: REFRESH_COOKIE_PATH,
+  };
 }
 
 /** Cookie lifetime follows the token's own exp claim, so it never outlives the refresh token. */
 export function setRefreshCookie(res: Response, refreshToken: string): void {
   let maxAge: number | undefined;
   try {
-    const payload = JSON.parse(Buffer.from(refreshToken.split('.')[1] ?? '', 'base64url').toString());
+    const payload = JSON.parse(
+      Buffer.from(refreshToken.split('.')[1] ?? '', 'base64url').toString(),
+    );
     if (typeof payload.exp === 'number') maxAge = Math.max(0, payload.exp * 1000 - Date.now());
   } catch {
     maxAge = undefined; // session cookie
   }
-  res.cookie(REFRESH_COOKIE, refreshToken, maxAge === undefined ? cookieOptions() : { ...cookieOptions(), maxAge });
+  res.cookie(
+    REFRESH_COOKIE,
+    refreshToken,
+    maxAge === undefined ? cookieOptions() : { ...cookieOptions(), maxAge },
+  );
 }
 
 /** Express turns maxAge 0 into Max-Age=0 plus an Expires in the past. */

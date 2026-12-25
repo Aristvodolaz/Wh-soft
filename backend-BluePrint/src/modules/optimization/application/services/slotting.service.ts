@@ -13,7 +13,13 @@ import {
   planSlotting,
   validatePlacement,
 } from '../../domain/slotting/slotting-engine';
-import { ChainPlan, assertApply, buildChains, confirmPlan, planFingerprint } from './slotting-command';
+import {
+  ChainPlan,
+  assertApply,
+  buildChains,
+  confirmPlan,
+  planFingerprint,
+} from './slotting-command';
 import { createNextStep, lockWarehousePlans, openSlottingSteps } from './slotting-chain';
 import { rowsOf } from '../../../../shared/database/rows-of';
 import { ApplySlottingDto, SlottingQueryDto } from '../dto/optimization.dto';
@@ -84,7 +90,8 @@ function selectChains(plan: SlottingPlan, ctx: Context, limit = DEFAULT_LIMIT) {
   for (const chain of chains.sort((a, b) => saving(b) - saving(a))) {
     const ids = products(chain);
     let reason = '';
-    if (chain.blocked) reason = 'Товары меняются местами, а свободной подходящей ячейки для обмена нет';
+    if (chain.blocked)
+      reason = 'Товары меняются местами, а свободной подходящей ячейки для обмена нет';
     else if (saving(chain) <= 0) reason = 'Перемещение не сокращает пробег';
     else if (count > 0 && count + ids.size > limit) reason = 'Войдёт в следующий план';
     if (reason) {

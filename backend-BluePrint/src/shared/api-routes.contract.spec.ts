@@ -30,7 +30,9 @@ function serverRoutes(root: string): Set<string> {
     for (const segment of segments) {
       const controller = segment.match(/@Controller\(\s*(?:\{\s*path:\s*)?['"]([^'"]+)['"]/);
       const base = controller?.[1] ?? '';
-      const calls = segment.matchAll(/@(Get|Post|Patch|Put|Delete)\(\s*(?:['"]([^'"]*)['"])?\s*\)/g);
+      const calls = segment.matchAll(
+        /@(Get|Post|Patch|Put|Delete)\(\s*(?:['"]([^'"]*)['"])?\s*\)/g,
+      );
       for (const call of calls) {
         const method = call[1].toUpperCase();
         const sub = call[2] ?? '';
