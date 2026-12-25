@@ -72,17 +72,17 @@ async function readPassword(): Promise<string> {
 async function bootstrap(): Promise<void> {
   const envFile = process.env.ENV_FILE ?? '.env';
   const envPath = resolve(process.cwd(), envFile);
-  const productionAllowed = process.argv.includes('--production');
   if (existsSync(envPath)) config({ path: envPath, override: Boolean(process.env.ENV_FILE) });
-  // A container has no .env file: docker compose passes the settings as variables.
-  else if (!productionAllowed)
-    throw new Error(`${envFile} not found; create it for this local environment first`);
   // Do not set ENV_FILE here: data-source.ts would then reload .env with override and replace the
   // DB_* values the caller (e.g. run-with-env.cjs) already set. It applies the same rule as above.
 
   const production = process.env.APP_ENV === 'production' || process.env.NODE_ENV === 'production';
-  if (production && !productionAllowed) {
+  if (production && !process.argv.includes('--production')) {
     throw new Error('refused in a production environment; add --production to confirm');
+  }
+  // A production container has no .env file: docker compose passes the settings as variables.
+  if (!production && !existsSync(envPath)) {
+    throw new Error(`${envFile} not found; create it for this local environment first`);
   }
 
   const email = validateInvitationEmail(process.env.PLATFORM_BOOTSTRAP_EMAIL ?? '');

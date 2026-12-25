@@ -17,7 +17,7 @@ sed -e "s|^APP_ENV=.*|APP_ENV=production|" \
   .env.example > .env
 
 step() { echo; echo "== $*"; }
-expect() { [ "$2" = "$3" ] || { echo "FAILED: $1: expected '$3', got '$2'" >&2; exit 1; }; echo "ok: $1"; }
+expect() { [ "$2" = "$3" ] || { echo "::error::$1: expected '$3', got '$2'"; exit 1; }; echo "ok: $1"; }
 status() { curl -sS --cacert root.crt -o body.json -w '%{http_code}' "$@"; }
 sql() { docker compose exec -T postgres psql -U wms_owner -d "$1" -v ON_ERROR_STOP=1 -tAc "$2"; }
 field() { grep -o "\"$1\":\"[^\"]*\"" body.json | head -1 | cut -d'"' -f4; }
