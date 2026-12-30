@@ -219,10 +219,13 @@ function fillGaps(
   return { points: filled, gapDays: gapDays.sort() };
 }
 
-/** Cleaning of a loaded file, as the user sees it in the import report. */
-export function cleanDemand(points: DemandPoint[]): CleanedDemand {
+/** Cleaning of a loaded file, as the user sees it in the import report. `otherDays` are known from elsewhere: no gaps. */
+export function cleanDemand(
+  points: DemandPoint[],
+  otherDays: Iterable<string> = [],
+): CleanedDemand {
   const { points: trimmed, outliers } = trimOutliers(points);
-  return { ...fillGaps(trimmed), outliers };
+  return { ...fillGaps(trimmed, otherDays), outliers };
 }
 
 /** Loaded history and own shipments of the same product and day: own shipments win. */

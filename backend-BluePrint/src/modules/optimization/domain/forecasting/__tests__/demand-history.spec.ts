@@ -92,6 +92,7 @@ describe('cleanDemand', () => {
       { productId: 'p', day: day(15), qty: 10 },
     ]);
     expect(cleaned.points).toHaveLength(points.length + 1);
+    expect(cleanDemand(points, [day(15)]).gapDays).toEqual([]); // that day is known from elsewhere
   });
 
   it('accepts no data', () => {
