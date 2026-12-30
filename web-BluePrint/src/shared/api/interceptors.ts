@@ -78,6 +78,8 @@ interface RefreshHooks {
   refresh: () => Promise<string>
   clearSession: () => void
   redirectToLogin?: () => void
+  /** The server refuses everything until this administrator turns the second factor on. */
+  redirectToSecurity?: () => void
 }
 
 /** Attach 401 refresh handling: one refresh for any number of parallel 401s, then one retry per request. */
@@ -107,6 +109,7 @@ export function installRefreshInterceptor(client: AxiosInstance, hooks: RefreshH
       return response
     },
     async (error) => {
+      if (error.response?.data?.code === 'TWO_FACTOR_SETUP_REQUIRED') hooks.redirectToSecurity?.()
       const originalRequest = error.config as InternalAxiosRequestConfig & { _retry?: boolean }
       if (
         error.response?.status !== 401 ||
@@ -138,6 +141,9 @@ installRefreshInterceptor(apiClient, {
   clearSession: () => useAuthStore.getState().logout({ broadcast: false }),
   redirectToLogin: () => {
     if (typeof window !== 'undefined') window.location.href = '/login'
+  },
+  redirectToSecurity: () => {
+    if (typeof window !== 'undefined' && window.location.pathname !== '/security') window.location.href = '/security'
   },
 })
 
