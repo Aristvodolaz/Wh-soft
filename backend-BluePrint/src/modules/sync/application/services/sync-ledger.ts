@@ -1,5 +1,6 @@
 import { createHash } from 'crypto';
 import { HttpException } from '@nestjs/common';
+import { ruMessage } from '../../../../shared/exceptions/ru-message';
 import { Sql } from '../../../inventory/application/services/stock-move';
 
 /** Ninety days covers a long offline window and a late retry of the same op id. */
@@ -140,7 +141,7 @@ async function runEffect(
         code: body.code ?? `HTTP_${error.getStatus()}`,
         message: Array.isArray(body.message)
           ? body.message.join('; ')
-          : (body.message ?? error.message),
+          : ruMessage(body.message ?? error.message),
       },
     };
     await sql.query(

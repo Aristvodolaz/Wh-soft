@@ -9,7 +9,6 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   HealthCheckService,
   HealthIndicatorFunction,
-  MemoryHealthIndicator,
   TypeOrmHealthIndicator,
 } from '@nestjs/terminus';
 import { RedisHealthIndicator } from '../infrastructure/redis/redis-health.indicator';
@@ -23,7 +22,6 @@ export class HealthController {
   constructor(
     private health: HealthCheckService,
     private db: TypeOrmHealthIndicator,
-    private memory: MemoryHealthIndicator,
     private redisHealth: RedisHealthIndicator,
   ) {}
 
@@ -51,7 +49,6 @@ export class HealthController {
     return this.minimal([
       () => this.db.pingCheck('database'),
       () => this.redisHealth.isHealthy('redis'),
-      () => this.memory.checkHeap('memory_heap', 512 * 1024 * 1024),
     ]);
   }
 

@@ -20,7 +20,7 @@ import { addItemSchema } from './form-schema'
 import { OrderType } from '@/entities/order/types'
 import type { Order, OrderItem } from '@/entities/order/types'
 import { inventoryApi } from '@/features/inventory/api/inventory-api'
-import { errorMessage } from '@/features/micro/lib/format'
+import { errorMessage, UNIT_LABEL } from '@/features/micro/lib/format'
 import { ReceivingResult } from './receiving-result'
 import { ReceiveLine, type LineResult } from './receive-line'
 import { Truck, Package, CheckCircle, Plus, ArrowRight, ArrowLeft } from 'lucide-react'
@@ -108,9 +108,9 @@ export default function ReceivingPage() {
       { orderId: order.id, ...data },
       {
         onSuccess: (newItem) => {
-          setOrder((prev) =>
-            prev ? { ...prev, items: [...prev.items, newItem as OrderItem] } : prev
-          )
+          // The answer carries only the product id; the list shows its name.
+          const item = { ...newItem, product: products?.find((p) => p.id === data.productId) } as OrderItem
+          setOrder((prev) => (prev ? { ...prev, items: [...prev.items, item] } : prev))
           addItemForm.reset({ requestedQuantity: 1 })
         },
       }
@@ -137,7 +137,7 @@ export default function ReceivingPage() {
       {
         onSuccess: (newItem) => {
           setOrder((prev) =>
-            prev ? { ...prev, items: [...prev.items, newItem as OrderItem] } : prev
+            prev ? { ...prev, items: [...prev.items, { ...newItem, product } as OrderItem] } : prev
           )
           toast.success(`Добавлен: ${name}`)
         },
@@ -252,15 +252,15 @@ export default function ReceivingPage() {
 
             <div className="relative">
               <div className="absolute inset-0 flex items-center">
-                <div className="w-full border-t border-neutral-200" />
+                <div className="w-full border-t border-neutral-200 dark:border-neutral-700" />
               </div>
               <div className="relative flex justify-center text-xs uppercase">
-                <span className="bg-white px-2 text-neutral-400">или добавить вручную</span>
+                <span className="bg-white px-2 text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400">или добавить вручную</span>
               </div>
             </div>
 
-            <form onSubmit={addItemForm.handleSubmit(onAddItem)} className="flex gap-3">
-              <div className="flex-1">
+            <form onSubmit={addItemForm.handleSubmit(onAddItem)} className="flex flex-wrap gap-3 sm:flex-nowrap">
+              <div className="w-full sm:flex-1">
                 <Select {...addItemForm.register('productId')}>
                   <option value="">— Выберите товар —</option>
                   {products?.map((p) => (
@@ -284,26 +284,26 @@ export default function ReceivingPage() {
 
           {/* Items list */}
           {order.items.length > 0 && (
-            <Card className="divide-y divide-neutral-100">
+            <Card className="divide-y divide-neutral-100 dark:divide-neutral-700">
               {order.items.map((item) => (
                 <div key={item.id} className="flex items-center justify-between px-4 py-3">
                   <div className="flex items-center gap-3">
                     <Package className="h-4 w-4 text-neutral-400" />
                     <div>
-                      <p className="text-sm font-medium text-neutral-900">
+                      <p className="text-sm font-medium text-neutral-900 dark:text-neutral-100">
                         {item.product?.name ?? item.productId}
                       </p>
                       <p className="font-mono-sku text-xs text-neutral-400">{item.product?.sku}</p>
                     </div>
                   </div>
                   <div className="flex items-center gap-3">
-                    <span className="text-sm font-semibold text-neutral-700">
-                      {item.requestedQuantity} {item.product?.unit ?? 'шт'}
+                    <span className="text-sm font-semibold text-neutral-700 dark:text-neutral-300">
+                      {item.requestedQuantity} {UNIT_LABEL[item.product?.unit ?? 'PIECE']}
                     </span>
                   </div>
                 </div>
               ))}
-              <div className="px-4 py-3 bg-neutral-50 flex justify-between text-sm font-semibold text-neutral-900">
+              <div className="px-4 py-3 bg-neutral-50 dark:bg-neutral-900/40 flex justify-between text-sm font-semibold text-neutral-900 dark:text-neutral-100">
                 <span>Итого позиций: {order.items.length}</span>
                 <span>Итого единиц: {totalItems}</span>
               </div>

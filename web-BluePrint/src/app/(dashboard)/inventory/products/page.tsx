@@ -17,6 +17,7 @@ import { createSchema } from './form-schema'
 import { Plus, Upload, FileText, AlertTriangle, Check } from 'lucide-react'
 import type { Product } from '@/entities/inventory/types'
 import { ProductUnit } from '@/entities/inventory/types'
+import { UNIT_LABEL } from '@/features/micro/lib/format'
 import { formatDate } from '@/shared/lib/format'
 import Papa from 'papaparse'
 import toast from 'react-hot-toast'
@@ -292,7 +293,7 @@ export default function ProductsPage() {
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <p className="text-xs text-neutral-400">Единица</p>
-                <p className="text-sm font-medium">{selected.unit}</p>
+                <p className="text-sm font-medium">{UNIT_LABEL[selected.unit]}</p>
               </div>
               {selected.weight != null && (
                 <div>

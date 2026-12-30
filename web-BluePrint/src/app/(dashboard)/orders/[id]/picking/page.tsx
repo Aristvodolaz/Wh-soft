@@ -14,7 +14,7 @@ import { ArrowLeft, Package, CheckCircle } from 'lucide-react'
 import { OrderStatus, ORDER_STATUS_LABELS } from '@/entities/order/types'
 import { ordersApi } from '@/features/orders/api/orders-api'
 import { PickProgress } from './pick-progress'
-import { errorMessage } from '@/features/micro/lib/format'
+import { errorMessage, UNIT_LABEL } from '@/features/micro/lib/format'
 import toast from 'react-hot-toast'
 import { cn } from '@/shared/lib/cn'
 
@@ -156,7 +156,7 @@ export default function PickingPage() {
                   <div className="text-lg font-bold text-neutral-900">
                     {pickedNow}/{item.requestedQuantity}
                   </div>
-                  <div className="text-xs text-neutral-400">{item.product?.unit ?? 'шт'}</div>
+                  <div className="text-xs text-neutral-400">{UNIT_LABEL[item.product?.unit ?? 'PIECE']}</div>
                 </div>
               </div>
             )

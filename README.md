@@ -168,7 +168,7 @@ NEXT_PUBLIC_WS_URL=http://localhost:3030
 | :--- | :--- |
 | [localhost:3040](http://localhost:3040) | Веб-панель |
 | [localhost:3030/docs](http://localhost:3030/docs) | Swagger; доступен вне `APP_ENV=production` |
-| [localhost:3030/api/health](http://localhost:3030/api/health) | Проверка API, PostgreSQL и Redis. Путь без версии, его же используют Docker и Kubernetes |
+| [localhost:3030/api/health](http://localhost:3030/api/health) | Проверка API, PostgreSQL и Redis. Путь без версии; Docker и Kubernetes опрашивают `/live` и `/ready` |
 | [localhost:3030/api/metrics](http://localhost:3030/api/metrics) | Метрики Prometheus, без JSON-обёртки |
 
 После seed можно войти в организацию `blueprint-log`:

@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { DomainException } from '../exceptions/domain.exception';
+import { ruMessage } from '../exceptions/ru-message';
 
 @Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
@@ -61,7 +62,8 @@ export class HttpExceptionFilter implements ExceptionFilter {
       success: false,
       statusCode: status,
       code,
-      message,
+      // Validation gives a list of texts for developers, it goes out as it is.
+      message: typeof message === 'string' ? ruMessage(message) : message,
       ...(details ? { details } : {}),
       timestamp: new Date().toISOString(),
       path: request.url,
