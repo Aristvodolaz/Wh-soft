@@ -422,11 +422,11 @@ function evaluate(
 
 // ── Public API ──────────────────────────────────────────────────────────────────
 
-export function packVehicle(
+export async function packVehicle(
   items: CargoItem[],
   vehicle: Vehicle,
   options: PackOptions = {},
-): PackResult {
+): Promise<PackResult> {
   const t0 = performance.now();
   const deadline = t0 + (options.timeLimitMs ?? 5000);
 
@@ -442,6 +442,8 @@ export function packVehicle(
   let best: { out: RunOutcome; ev: ReturnType<typeof evaluate>; rank: number[] } | null = null;
   let tried = 0;
   for (const strat of strategies) {
+    // All strategies for 500 boxes take over half a second of CPU: let other requests in between.
+    if (tried > 0) await new Promise((resolve) => setImmediate(resolve));
     const out = runStrategy(items, vehicle, strat, deadline, tried === 0);
     if (out.aborted) break;
     tried++;

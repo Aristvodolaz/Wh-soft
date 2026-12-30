@@ -270,7 +270,7 @@ describePg('replenishment (PostgreSQL, ordinary role, row-level security)', () =
     expect(await none.generate()).toMatchObject({ created: 0, skipped: 1 });
     const expired = await world();
     await owner.query(
-      `UPDATE inventory_items SET expiry_date = CURRENT_DATE - 1 WHERE tenant_id = $1 AND cell_id = $2`,
+      `UPDATE inventory_items SET expiry_date = CURRENT_DATE - 2 WHERE tenant_id = $1 AND cell_id = $2`,
       [expired.tenantId, expired.reserveCell],
     );
     expect((await expired.generate()).created).toBe(0);

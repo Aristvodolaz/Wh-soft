@@ -22,10 +22,10 @@ const cross = (a0: number, a1: number, b0: number, b1: number): boolean =>
   a0 < b1 - 1e-6 && b0 < a1 - 1e-6;
 
 describe('loading scheme', () => {
-  it('never asks to put a box behind, or under, one that is already in', () => {
+  it('never asks to put a box behind, or under, one that is already in', async () => {
     for (let seed = 1; seed <= 10; seed++) {
       const steps = loadOrder(
-        packVehicle(cargo(45, seed * 7919), VAN, { timeLimitMs: 500 }).placements,
+        (await packVehicle(cargo(45, seed * 7919), VAN, { timeLimitMs: 500 })).placements,
       );
       expect(steps.length).toBeGreaterThan(30);
       steps.forEach((box, i) => {
@@ -43,8 +43,8 @@ describe('loading scheme', () => {
     }
   });
 
-  it('draws every covering box after the one it covers', () => {
-    const boxes = packVehicle(cargo(45, 4242), VAN, { timeLimitMs: 500 }).placements;
+  it('draws every covering box after the one it covers', async () => {
+    const boxes = (await packVehicle(cargo(45, 4242), VAN, { timeLimitMs: 500 })).placements;
     const rank = paintOrder(boxes);
     expect([...rank].sort((a, b) => a - b)).toEqual(boxes.map((_, i) => i));
     const covers = (a: (typeof boxes)[0], b: (typeof boxes)[0]): boolean => {

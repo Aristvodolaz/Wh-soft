@@ -328,27 +328,28 @@ export function planSlotting(input: SlottingInput): SlottingPlan {
     // Greedy: highest-demand first, nearest feasible free cell. Cells that are the
     // current location of a not-yet-processed SKU stay reserved so every SKU keeps a fallback.
     assignment = new Array(n).fill(-1);
-    const taken = new Set<number>();
-    const reserved = new Map<number, number>(); // cellIdx → owner row
-    currentIdx.forEach((cIdx, i) => reserved.set(cIdx, i));
     const byDistance = cells
       .map((_, j) => j)
       .sort((a, b) => dist.get(cells[a].cellId)! - dist.get(cells[b].cellId)!);
-    const order = classified.map((_, i) => i); // already sorted by picks desc
-    for (const i of order) {
-      let pick = currentIdx[i];
-      for (const j of classified[i].item.fixed ? [] : byDistance) {
-        if (taken.has(j)) continue;
-        const owner = reserved.get(j);
-        if (owner !== undefined && owner !== i) continue;
-        if (j !== currentIdx[i] && check(i, j).hard.length) continue;
-        pick = j;
-        break;
+    const rank = new Array<number>(cells.length);
+    byDistance.forEach((j, at) => (rank[j] = at));
+    const owned = new Set(currentIdx);
+    // Cells nobody holds, nearest first. Only these are searched: a full warehouse has few of them.
+    const free = byDistance.filter((j) => !owned.has(j));
+    // `classified` is already sorted by picks desc
+    for (let i = 0; i < n; i++) {
+      const own = currentIdx[i];
+      let at = -1;
+      if (!classified[i].item.fixed)
+        at = free.findIndex((j) => rank[j] > rank[own] || !check(i, j).hard.length);
+      if (at < 0 || rank[free[at]] > rank[own]) {
+        assignment[i] = own;
+        continue;
       }
-      assignment[i] = pick;
-      taken.add(pick);
-      reserved.delete(currentIdx[i]); // vacated → available to the lower-priority SKUs
-      if (pick === currentIdx[i]) reserved.set(currentIdx[i], i);
+      assignment[i] = free[at];
+      free.splice(at, 1);
+      const back = free.findIndex((j) => rank[j] > rank[own]); // vacated → available to the lower-priority SKUs
+      free.splice(back < 0 ? free.length : back, 0, own);
     }
   }
 
