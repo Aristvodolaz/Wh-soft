@@ -13,8 +13,8 @@
  */
 
 const EPS = 1e-6;
-const SEASON_MIN = 0.1;
-const SEASON_MAX = 4;
+/** A weekday below this share of the usual demand is a day off: its sales say nothing about the level. */
+const DAY_OFF = 0.05;
 
 export interface FitOptions {
   /** Season length in observations (7 = weekly seasonality on daily data). */
@@ -75,7 +75,7 @@ function initState(y: number[], m: number, seasonal: boolean): Init {
   const sm = mean(s) || 1;
   return {
     level: Math.max(seasonMeans[0], EPS),
-    seasonal: s.map((v) => clamp(v / sm, SEASON_MIN, SEASON_MAX)),
+    seasonal: s.map((v) => v / sm),
   };
 }
 
@@ -111,15 +111,9 @@ function run(
       cnt++;
       errors.push(e);
     }
-    const lNew = alpha * (y[t] / Math.max(st, EPS)) + (1 - alpha) * l;
-    if (seasonal) {
-      s[idx] = clamp(
-        gamma! * (y[t] / Math.max(lNew, EPS)) + (1 - gamma!) * st,
-        SEASON_MIN,
-        SEASON_MAX,
-      );
-    }
-    l = Math.max(lNew, 0);
+    if (st >= DAY_OFF) l = alpha * (y[t] / st) + (1 - alpha) * l;
+    // An index above m would mean more than the whole week sold on one day.
+    if (seasonal) s[idx] = Math.min(gamma! * (y[t] / Math.max(l, EPS)) + (1 - gamma!) * st, m);
   }
   return { mse: cnt ? sse / cnt : Infinity, level: l, seasonal: s, errors };
 }
@@ -147,7 +141,7 @@ function score(
     for (let t = 0; t < y.length; t++) {
       const e = y[t] - l;
       if (t >= warm) sse += e * e;
-      l = Math.max(alpha * y[t] + keep * l, 0);
+      l = alpha * y[t] + keep * l;
     }
     return sse / cnt;
   }
@@ -161,10 +155,9 @@ function score(
       sse += e * e;
       if (sse > limit) return Infinity;
     }
-    l = alpha * (y[t] / (st > EPS ? st : EPS)) + keep * l;
+    if (st >= DAY_OFF) l = alpha * (y[t] / st) + keep * l;
     const next = gamma * (y[t] / (l > EPS ? l : EPS)) + keepSeason * st;
-    s[idx] = next < SEASON_MIN ? SEASON_MIN : next > SEASON_MAX ? SEASON_MAX : next;
-    if (l < 0) l = 0;
+    s[idx] = next > m ? m : next;
     if (++idx === m) idx = 0;
   }
   return sse / cnt;
@@ -225,9 +218,11 @@ function tune(
 export function fitHoltWinters(series: number[], opts: FitOptions = {}): HoltWintersFit {
   const m = opts.seasonLength ?? 7;
   const window = opts.window ?? 90;
-  const gain = opts.seasonalityGain ?? 0.9;
   const y = series.slice(-window).map((v) => (Number.isFinite(v) && v > 0 ? v : 0));
   const n = y.length;
+  // With fewer than three sales per weekday the indices mostly repeat chance, so the proof must be stronger.
+  const sparse = y.filter((v) => v > 0).length < 3 * m;
+  const gain = opts.seasonalityGain ?? (sparse ? 0.5 : 0.9);
 
   if (n === 0) {
     return {
@@ -275,7 +270,8 @@ export function fitHoltWinters(series: number[], opts: FitOptions = {}): HoltWin
     mse: res.mse === Infinity ? 0 : res.mse,
     rmse: res.mse === Infinity ? 0 : Math.sqrt(res.mse),
     residualStd: Math.sqrt(variance),
-    level: res.level,
+    // The indices drift away from a mean of 1; the level takes the difference, so the product stays the same.
+    level: res.level * sm,
     seasonal: seasonal.map((v) => v / sm),
     seasonLength: seasonalityUsed ? m : 1,
     seasonalityUsed,

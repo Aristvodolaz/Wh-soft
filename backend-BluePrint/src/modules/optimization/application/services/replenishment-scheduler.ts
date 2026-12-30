@@ -2,33 +2,18 @@ import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/commo
 import { DataSource, QueryRunner } from 'typeorm';
 import { runAsSystem, runAsTenant } from '../../../../shared/database/tenant-context';
 import { ReplenishmentService } from './replenishment.service';
+import { replenishmentAutoConfig } from './replenishment-settings';
 import { allowedModules, PlanModule } from '../../../organization/domain/plan';
 import {
   clientAccess,
   effectiveSubscriptionStatus,
 } from '../../../organization/domain/subscription-state';
 
-export interface ReplenishmentAutoConfig {
-  enabled: boolean;
-  intervalMs: number;
-}
-
-/** Off unless REPLENISHMENT_AUTO_ENABLED=1; interval defaults to 15 minutes. */
-export function replenishmentAutoConfig(
-  env: NodeJS.ProcessEnv = process.env,
-): ReplenishmentAutoConfig {
-  const n = Number(env.REPLENISHMENT_AUTO_INTERVAL_MS);
-  return {
-    enabled: env.REPLENISHMENT_AUTO_ENABLED === '1' || env.REPLENISHMENT_AUTO_ENABLED === 'true',
-    intervalMs: Number.isFinite(n) && n >= 60_000 ? n : 15 * 60_000,
-  };
-}
-
 /** Same key on every replica: one instance creates replenishment tasks per tick. */
 export const REPLENISHMENT_AUTO_LOCK = 'inventum.replenishment_auto';
 
 /**
- * Periodically runs predictive replenishment for every active warehouse.
+ * Periodically runs predictive replenishment for every active warehouse that did not switch it off.
  * generateTasks is idempotent per SKU (skips open REPLENISH tasks under a warehouse lock), so a missed or repeated tick is safe.
  * A session advisory lock stops two replicas from running the same tick; a failing warehouse is logged and skipped.
  */
@@ -39,7 +24,7 @@ export class ReplenishmentScheduler implements OnModuleInit, OnModuleDestroy {
   private running: Promise<void> | null = null;
   private stopped = true;
 
-  private readonly config: ReplenishmentAutoConfig = replenishmentAutoConfig();
+  private readonly config = replenishmentAutoConfig();
 
   constructor(
     private readonly dataSource: DataSource,
@@ -96,7 +81,8 @@ export class ReplenishmentScheduler implements OnModuleInit, OnModuleDestroy {
     }[] = await runner.query(
       `SELECT w.tenant_id, w.id, t.subscription_status, t.trial_ends_at, t.is_active, t.activated_at, t.plan_modules
        FROM warehouses w JOIN tenants t ON t.id = w.tenant_id
-       WHERE w.is_active = true`,
+       LEFT JOIN replenishment_settings s ON s.tenant_id = w.tenant_id AND s.warehouse_id = w.id
+       WHERE w.is_active = true AND COALESCE(s.auto_enabled, true)`,
     );
     let created = 0;
     for (const row of rows) {
