@@ -34,4 +34,4 @@ pg_restore --enable-row-security -h <host> -p <port> -U <DB_OWNER_USER> -d <empt
 ```
 
 `scripts/backup-restore.ps1` prints these commands. Run `deploy.js` after a restore: it creates the role of the API and its grants.
-Drill of 2026-12-25 on a synthetic database: 141 checks, 0 differences. The docker compose installation makes a daily copy, sends it to another machine and restores it on trial, see `ONPREM_INSTALL.md` and `docs/business-plan/BACKUP_RESTORE_REPORT.md`.
+Drill of 2026-12-25 on a synthetic database: 141 checks, 0 differences. The docker compose installation makes a copy every 6 hours, sends it to another machine and restores it on trial, see `ONPREM_INSTALL.md` and `docs/business-plan/BACKUP_RESTORE_REPORT.md`.

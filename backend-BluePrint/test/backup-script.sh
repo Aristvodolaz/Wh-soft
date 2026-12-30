@@ -11,7 +11,7 @@ export BACKUP_HOUR_UTC=0 BACKUP_KEEP_DAYS=14 BACKUP_CHECK_DAYS=7 BACKUP_MIN_FREE
 trap 'rm -rf "$T" "$C"; dropdb --if-exists "$PGDATABASE"; dropdb --if-exists "${PGDATABASE}_backup_check"; psql -Xqd postgres -c "DROP ROLE IF EXISTS \"$PGDATABASE\""' EXIT
 mkdir "$T/b" "$T/d"
 sed -e "s#/backups#$T/b#g" -e "s#/copy#$C#g" -e "s#/pgdata#$T/d#g" -e "s#/tmp/backup-check#$T/check#" \
-  -e 's/sleep 900/sleep 1/' -e 's/sleep "$left"/sleep 5/' "$script" > "$T/s.sh"
+  -e 's/sleep 900/sleep 1/' -e 's/sleep "$left"/echo "next at $next"; sleep 5/' "$script" > "$T/s.sh"
 
 expect() { [ "$2" = "$3" ] || { echo "FAIL: $1: expected '$3', got '$2'"; cat "$T/o"; exit 1; }; echo "ok: $1"; }
 run() { code=0; sh "$T/s.sh" "$@" > "$T/o" 2>&1 || code=$?; echo "$code"; }
@@ -27,12 +27,17 @@ sql "CREATE TABLE goods (id int PRIMARY KEY, created_at timestamptz DEFAULT now(
   CREATE POLICY p ON goods USING (current_setting('app.system', true) = 'on');
   CREATE ROLE \"$PGDATABASE\"; ALTER TABLE goods OWNER TO \"$PGDATABASE\""
 
-expect 'status without copies is a problem' "$(run status)/$(said 'нет копии новее 26 часов')" 1/1
+expect 'status without copies is a problem' "$(run status)/$(said 'нет копии новее 8 часов')" 1/1
 expect 'copy' "$(run once)/$(copies "$T/b")/$(ls "$T/b"/*.sha256 | wc -l | tr -d ' ')" 0/1/1
 expect 'trial restore' "$(run check)/$(said 'CHECK OK.*сверено таблиц 1, строк в них 20000')" 0/1
 expect 'nothing is left of it' "$(psql -XtAc "SELECT count(*) FROM pg_database WHERE datname = '${PGDATABASE}_backup_check'")" 0
 expect 'health' "$(run health)" 0
 expect 'status' "$(run status)/$(said 'копии в порядке')/$(said 'НЕ НАСТРОЕНА')" 0/1/1
+
+old=$(last)
+touch -t "$(date -d "@$(($(date +%s) - 9 * 3600))" +%Y%m%d%H%M)" "$old"
+expect 'a copy of 9 hours ago is too old' "$(run health)/$(said 'нет копии новее 8 часов')" 1/1
+touch "$old"
 
 sleep 1
 expect 'no space: refused, the copy stays' "$(BACKUP_MIN_FREE_MB=99999999 run once)/$(said 'не хватает места')/$(copies "$T/b")" 1/1/1
@@ -71,6 +76,9 @@ sql 'DROP TABLE keep'
 rm -f "$T/b/$PGDATABASE"-* "$T/b/.check-ok"
 sh "$T/s.sh" > "$T/o" 2>&1 & pid=$!
 for _ in $(seq 60); do [ "$(said 'CHECK OK')" = 1 ] && break; sleep 1; done
+for _ in $(seq 10); do [ "$(said 'next at')" -gt 0 ] && break; sleep 1; done
+next=$(sed -n 's/^next at //p' "$T/o" | head -n 1)
+expect 'service: the next copy is within 6 hours, at 0, 6, 12 or 18' "$((next % 21600))/$((next > $(date +%s) && next <= $(date +%s) + 21600))" 0/1
 expect 'service: copy and check at start' "$(said 'done:')/$(said 'CHECK OK')/$(run health)" 1/1/0
 kill "$pid"
 echo 'Backup script check passed'

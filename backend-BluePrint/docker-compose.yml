@@ -116,7 +116,7 @@ services:
       - wms-network
 
   # ─────────────────────────────────────────────────────────────
-  # Daily database copy into BACKUP_DIR and, when set, BACKUP_COPY_DIR; a trial restore every BACKUP_CHECK_DAYS days
+  # Database copy every 6 hours into BACKUP_DIR and, when set, BACKUP_COPY_DIR; a trial restore every BACKUP_CHECK_DAYS days
   # ─────────────────────────────────────────────────────────────
   backup:
     image: postgres:16-alpine
@@ -139,7 +139,7 @@ services:
       - ${BACKUP_DIR:-./backups}:/backups
       - ${BACKUP_COPY_DIR:-${BACKUP_DIR:-./backups}}:/copy
       - pgdata:/pgdata:ro # only to see the free space on the disk of the database
-    healthcheck: # unhealthy when the newest copy, here or on the other machine, is older than 26 hours, or the last trial restore failed
+    healthcheck: # unhealthy when the newest copy, here or on the other machine, is older than 8 hours, or the last trial restore failed
       test: ['CMD', 'sh', '/backup.sh', 'health']
       interval: 60s
       retries: 1

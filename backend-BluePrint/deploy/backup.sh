@@ -1,5 +1,5 @@
 #!/bin/sh
-# Daily copy of the database into /backups, then to /copy when BACKUP_COPY_DIR is set (a share of another machine).
+# Copy of the database every 6 hours into /backups, then to /copy when BACKUP_COPY_DIR is set (a share of another machine).
 # Every copy is read to the end before it counts. Once in BACKUP_CHECK_DAYS days a copy is really restored into
 # a temporary database. The journal is /backups/backup.log.
 #   backup.sh          the service        backup.sh health   is everything in order (healthcheck of the container)
@@ -170,8 +170,8 @@ health() {
   code=0
   for d in /backups /copy; do
     [ "$d" = /backups ] || [ -n "${BACKUP_COPY_DIR:-}" ] || continue
-    [ -n "$(find "$d" -maxdepth 1 -name "$PGDATABASE-*.dump" -mmin -1560)" ] && continue
-    [ "$d" = /backups ] && echo 'нет копии новее 26 часов' || echo "на другой машине ($BACKUP_COPY_DIR) нет копии новее 26 часов"
+    [ -n "$(find "$d" -maxdepth 1 -name "$PGDATABASE-*.dump" -mmin -480)" ] && continue # one missed copy and two hours to make the next
+    [ "$d" = /backups ] && echo 'нет копии новее 8 часов' || echo "на другой машине ($BACKUP_COPY_DIR) нет копии новее 8 часов"
     code=1
   done
   case $BACKUP_CHECK_DAYS:$(last_check) in 0:*) ;; *' CHECK FAILED'*) echo 'последняя проверка восстановлением не прошла'; code=1 ;; esac
@@ -220,12 +220,12 @@ while true; do
   # The first copy is made at start. What failed, the copy or only its sending, is repeated in 15 minutes.
   if [ "$(date -u +%s)" -ge "$next" ] && backup; then
     now=$(date -u +%s)
-    next=$((now + (BACKUP_HOUR_UTC * 3600 - now % 86400 + 86399) % 86400 + 1))
+    next=$((now + (BACKUP_HOUR_UTC * 3600 - now % 21600 + 21599) % 21600 + 1)) # every 6 hours, BACKUP_HOUR_UTC is one of them
     fresh=1
   fi
   sent=
   if [ "$next" -gt 0 ] && send; then sent=1; fi
-  # Only after a new copy: a failed check is repeated the next day, not every 15 minutes.
+  # Only after a new copy: a failed check is repeated after the next one, not every 15 minutes.
   if [ -n "$fresh" ] && check_due; then check || true; fi
   left=$((next - $(date -u +%s)))
   if [ "$left" -gt 0 ] && [ -n "$sent" ]; then sleep "$left"; else sleep 900; fi
