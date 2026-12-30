@@ -1,0 +1,10 @@
+# Copies of the database, keys and passwords must not get into the build. The copies belong to root:
+# without this line an ordinary user cannot rebuild the images after the first copy.
+backups
+certs
+.env*
+*.dump
+node_modules
+dist
+coverage
+.git
