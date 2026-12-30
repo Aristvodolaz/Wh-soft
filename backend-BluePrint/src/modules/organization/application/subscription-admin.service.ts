@@ -32,6 +32,7 @@ export const SUBSCRIPTION_OPERATIONS = [
   'TRIAL_EXTENDED',
   'ORGANIZATION_ACTIVATED',
   'PLAN_ASSIGNED',
+  'TIME_ZONE_CHANGED',
 ] as const;
 
 const MAX_TRIAL_HORIZON_MS = 5 * 365 * 86_400_000;
@@ -251,6 +252,33 @@ export class SubscriptionAdminService {
         t.planAssignedAt ? { plan: t.plan, modules: t.planModules } : null,
         { plan: input.plan, modules, ...(input.key ? { idempotencyKey: input.key } : {}) },
         input.reason,
+      );
+      return this.result(t, true);
+    });
+  }
+
+  /** Days in reports, forecasts and the dashboard follow this zone. Stored instants, the trial end too, stay. */
+  async changeTimeZone(
+    actorId: string,
+    tenantId: string,
+    timeZone: string,
+    reason: string,
+    key?: string,
+  ): Promise<SubscriptionResult> {
+    return this.dataSource.transaction(async (m) => {
+      const t = await this.lock(m, tenantId);
+      const replay = await this.replay(m, tenantId, 'TIME_ZONE_CHANGED', key, t);
+      if (replay) return replay;
+      if (t.timeZone === timeZone) return this.result(t, false);
+      await m.query(`UPDATE tenants SET time_zone = $2 WHERE id = $1`, [tenantId, timeZone]);
+      await writePlatformAudit(
+        m,
+        actorId,
+        tenantId,
+        'TIME_ZONE_CHANGED',
+        { timeZone: t.timeZone },
+        { timeZone, ...(key ? { idempotencyKey: key } : {}) },
+        reason,
       );
       return this.result(t, true);
     });

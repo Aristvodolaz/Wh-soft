@@ -14,6 +14,7 @@ import type { OrganizationRow, Plan, PlanModule } from '../api/platform-api'
 import { useOrganizationHistory, useSubscriptionAction } from '../api/use-platform'
 import {
   ACTION_OPTIONS,
+  browserTimeZone,
   can,
   HISTORY_LABELS,
   MODULE_LABELS,
@@ -22,6 +23,7 @@ import {
   PLAN_TERMS,
   STARTER_MODULES,
   SUBSCRIPTION_LABELS,
+  timeZones,
   toSubscriptionAction,
 } from '../lib/labels'
 import { errorMessage } from './organizations-screen'
@@ -42,6 +44,7 @@ export function SubscriptionDialog({
   const [choice, setChoice] = useState('')
   const [untilDate, setUntilDate] = useState('')
   const [modules, setModules] = useState<PlanModule[]>([])
+  const [zone, setZone] = useState(browserTimeZone)
   const [reason, setReason] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -49,7 +52,7 @@ export function SubscriptionDialog({
   const [attemptKey, setAttemptKey] = useState(newActionKey)
 
   const selected = choice || options[0]?.value || ''
-  const action = toSubscriptionAction(selected, untilDate, modules)
+  const action = toSubscriptionAction(selected, untilDate, modules, zone)
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -83,6 +86,7 @@ export function SubscriptionDialog({
               Пробный период до: {organization.trialEndsAt ? formatDate(organization.trialEndsAt) : '—'}
             </span>
             <span className="text-neutral-600 dark:text-neutral-400">Тариф: {describePlan(organization.plan, organization.planModules)}</span>
+            <span className="text-neutral-600 dark:text-neutral-400">Часовой пояс: {organization.timeZone}</span>
           </div>
           {!organization.isActive && (
             <p className="flex items-center gap-2 text-sm text-warning-700 dark:text-warning-400">
@@ -102,6 +106,18 @@ export function SubscriptionDialog({
               </Select>
               {selected === 'extend:CUSTOM' && (
                 <Input label="Продлить до даты" type="date" value={untilDate} onChange={(e) => setUntilDate(e.target.value)} required />
+              )}
+              {selected === 'timeZone' && (
+                <>
+                  <Select label="Часовой пояс" value={zone} onChange={(e) => setZone(e.target.value)}>
+                    {timeZones(zone, organization.timeZone).map((z) => (
+                      <option key={z} value={z}>{z}</option>
+                    ))}
+                  </Select>
+                  <p className="text-sm text-neutral-600 dark:text-neutral-400">
+                    По нему считаются сутки в отчётах, прогнозах и на главной панели. Прошлые периоды тоже пересчитаются.
+                  </p>
+                </>
               )}
               {selected.startsWith('plan:') && (
                 <p className="text-sm text-neutral-600 dark:text-neutral-400">
@@ -192,6 +208,7 @@ export function describeChange(prev: Record<string, unknown> | null, next: Recor
     const parts: string[] = []
     if (typeof v?.status === 'string') parts.push(SUBSCRIPTION_LABELS[v.status] ?? v.status)
     if (v && 'plan' in v) parts.push(describePlan(v.plan, v.modules))
+    if (typeof v?.timeZone === 'string') parts.push(v.timeZone)
     if (typeof v?.trialEndsAt === 'string') parts.push(`до ${formatDate(v.trialEndsAt)}`)
     return parts.join(', ') || '—'
   }

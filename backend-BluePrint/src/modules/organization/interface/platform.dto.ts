@@ -57,6 +57,12 @@ export class ActivateOrganizationDto {
   @IsOptional() @IsString() @Length(1, 64) @IsIanaTimeZone() timeZone?: string;
 }
 
+export class ChangeTimeZoneDto {
+  @IsString() @Length(1, 64) @IsIanaTimeZone() timeZone!: string;
+  @IsString() @Length(3, 500) reason!: string;
+  @IsOptional() @IsString() @Matches(/^[A-Za-z0-9_-]{8,64}$/) idempotencyKey?: string;
+}
+
 export class InviteAdministratorDto {
   @IsString() @Length(3, 255) email!: string;
   @IsString() @Length(1, 100) firstName!: string;

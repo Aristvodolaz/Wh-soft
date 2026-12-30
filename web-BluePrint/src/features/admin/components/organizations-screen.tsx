@@ -21,6 +21,7 @@ import {
 import {
   PROFILE_LABELS,
   INDUSTRY_LABELS,
+  browserTimeZone,
   can,
   newProvisioningKey,
 } from '../lib/labels'
@@ -53,10 +54,16 @@ export function OrganizationsScreen({ me }: { me: PlatformMe }) {
   const rows = list.data?.items ?? []
 
   const onActivate = async (row: OrganizationRow) => {
-    if (!window.confirm(`Активировать «${row.name}»? Пробный период начнётся сразу и больше не перезапустится.`)) return
+    const timeZone = browserTimeZone()
+    if (
+      !window.confirm(
+        `Активировать «${row.name}»? Пробный период начнётся сразу и больше не перезапустится. Часовой пояс: ${timeZone}, его можно изменить в окне «Подписка».`,
+      )
+    )
+      return
     setActionError(null)
     try {
-      await activate.mutateAsync(row.id)
+      await activate.mutateAsync({ id: row.id, timeZone })
     } catch (err) {
       setActionError(errorMessage(err))
     }

@@ -123,5 +123,25 @@ describe('Platform administration (e2e)', () => {
       subscriptionStatus: 'PENDING',
       isActive: true,
     });
+
+    const post = (path: string, body: object) =>
+      request(app.getHttpServer())
+        .post(`/api/v1/platform/organizations/${created.body.data.tenantId}/${path}`)
+        .set('Authorization', `Bearer ${token}`)
+        .send(body);
+    await post('activate', { timeZone: 'Asia/Yekaterinburg' }).expect(200);
+    await post('time-zone', { timeZone: '+03:00', reason: 'an offset' }).expect(400);
+    const change = { timeZone: 'Europe/Moscow', reason: 'moved', idempotencyKey: `zone-${tag}` };
+    expect((await post('time-zone', change).expect(200)).body.data.changed).toBe(true);
+    expect((await post('time-zone', change).expect(200)).body.data.changed).toBe(false);
+    const history = await request(app.getHttpServer())
+      .get(`/api/v1/platform/organizations/${created.body.data.tenantId}/history`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(history.body.data[0]).toMatchObject({
+      operation: 'TIME_ZONE_CHANGED',
+      previousValues: { timeZone: 'Asia/Yekaterinburg' },
+      reason: 'moved',
+    });
   });
 });

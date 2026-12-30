@@ -32,7 +32,7 @@ export function useCreateOrganization() {
 export function useActivateOrganization() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (id: string) => platformApi.activate(id),
+    mutationFn: (args: { id: string; timeZone: string }) => platformApi.activate(args.id, args.timeZone),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['platform', 'organizations'] }),
   })
 }

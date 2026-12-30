@@ -30,6 +30,7 @@ import {
   ActivateOrganizationDto,
   AssignPlanDto,
   ChangeSubscriptionDto,
+  ChangeTimeZoneDto,
   ExtendTrialDto,
   ResumeSubscriptionDto,
   CreateOrganizationDto,
@@ -155,6 +156,23 @@ export class PlatformController {
     @Body() dto: ActivateOrganizationDto,
   ) {
     return this.provisioning.activateOrganization(actor.sub, id, dto.timeZone ?? 'UTC');
+  }
+
+  @Post('organizations/:id/time-zone')
+  @HttpCode(HttpStatus.OK)
+  @RequirePlatformPermission(PlatformPermission.ORGANIZATIONS_EDIT)
+  changeTimeZone(
+    @CurrentUser() actor: JwtPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ChangeTimeZoneDto,
+  ) {
+    return this.subscriptions.changeTimeZone(
+      actor.sub,
+      id,
+      dto.timeZone,
+      dto.reason,
+      dto.idempotencyKey,
+    );
   }
 
   @Post('organizations/:id/suspend')

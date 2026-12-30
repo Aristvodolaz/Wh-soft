@@ -15,7 +15,7 @@ jest.mock('../api/use-platform', () => ({
 const org: OrganizationRow = {
   id: 'o1', name: 'Демо', slug: 'demo', operationalProfile: 'MICRO', industryProfile: 'RETAIL',
   subscriptionStatus: 'TRIAL', effectiveSubscriptionStatus: 'EXPIRED', isActive: true,
-  activatedAt: '2027-01-01T00:00:00Z', trialEndsAt: '2027-04-01T00:00:00Z', userCount: 1,
+  activatedAt: '2027-01-01T00:00:00Z', trialEndsAt: '2027-04-01T00:00:00Z', userCount: 1, timeZone: 'UTC',
 }
 const all = ['TRIALS_MANAGE', 'SUBSCRIPTIONS_MANAGE']
 
@@ -90,6 +90,20 @@ describe('SubscriptionDialog', () => {
     expect(mutateAsync).toHaveBeenCalledWith(
       expect.objectContaining({ action: { kind: 'plan', plan: 'STARTER', modules: ['SLOTTING', 'LOADING'] } }),
     )
+  })
+
+  it('changes the time zone', async () => {
+    mutateAsync.mockResolvedValue({ changed: true })
+    render(<SubscriptionDialog organization={org} permissions={[...all, 'ORGANIZATIONS_EDIT']} onClose={() => {}} />)
+    expect(screen.getByText('Часовой пояс: UTC')).toBeInTheDocument()
+    await userEvent.selectOptions(screen.getByLabelText('Действие'), 'timeZone')
+    await userEvent.selectOptions(screen.getByLabelText('Часовой пояс'), 'Europe/Moscow')
+    await userEvent.type(screen.getByLabelText(/Причина/), 'клиент в Москве')
+    await userEvent.click(screen.getByRole('button', { name: 'Применить' }))
+    expect(mutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({ action: { kind: 'timeZone', timeZone: 'Europe/Moscow' } }),
+    )
+    expect(describeChange({ timeZone: 'UTC' }, { timeZone: 'Europe/Moscow' })).toBe('UTC → Europe/Moscow')
   })
 
   it('offers no actions without permissions', () => {

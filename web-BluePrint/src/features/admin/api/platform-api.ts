@@ -25,6 +25,8 @@ export interface OrganizationRow {
   activatedAt: string | null
   trialEndsAt: string | null
   userCount: number
+  /** IANA zone. Days in reports, forecasts and the dashboard follow it. */
+  timeZone: string
   /** Contract plan. null until a platform administrator assigns it: no limits apply before that. */
   plan?: Plan | null
   /** null = every module of the plan. */
@@ -60,6 +62,7 @@ export type SubscriptionAction =
   | { kind: 'status'; status: 'ACTIVE' | 'READ_ONLY' | 'SUSPENDED' }
   | { kind: 'resume' }
   | { kind: 'plan'; plan: Plan; modules?: PlanModule[] }
+  | { kind: 'timeZone'; timeZone: string }
   | { kind: 'extend'; preset?: TrialPreset; until?: string }
 
 export interface SubscriptionResult {
@@ -96,8 +99,8 @@ export const platformApi = {
     return data
   },
 
-  activate: async (id: string) => {
-    const { data } = await apiClient.post(`/platform/organizations/${id}/activate`, {})
+  activate: async (id: string, timeZone: string) => {
+    const { data } = await apiClient.post(`/platform/organizations/${id}/activate`, { timeZone })
     return data
   },
 
@@ -133,11 +136,13 @@ export const platformApi = {
                 modules: action.modules,
                 ...common,
               })
-            : await apiClient.post<SubscriptionResult>(`${base}/trial/extend`, {
-                preset: action.preset,
-                until: action.until,
-                ...common,
-              })
+            : action.kind === 'timeZone'
+              ? await apiClient.post<SubscriptionResult>(`${base}/time-zone`, { timeZone: action.timeZone, ...common })
+              : await apiClient.post<SubscriptionResult>(`${base}/trial/extend`, {
+                  preset: action.preset,
+                  until: action.until,
+                  ...common,
+                })
     return data
   },
 }

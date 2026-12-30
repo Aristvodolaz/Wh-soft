@@ -71,6 +71,7 @@ export const HISTORY_LABELS: Record<string, string> = {
   SUBSCRIPTION_RESUMED: 'Подписка возобновлена',
   TRIAL_EXTENDED: 'Пробный период продлён',
   PLAN_ASSIGNED: 'Тариф назначен',
+  TIME_ZONE_CHANGED: 'Часовой пояс изменён',
 }
 
 /** What the platform admin can pick. `permission` is the platform permission the server demands. */
@@ -88,10 +89,20 @@ export const ACTION_OPTIONS: ReadonlyArray<{ value: string; label: string; permi
   { value: 'status:READ_ONLY', label: 'Только чтение', permission: 'SUBSCRIPTIONS_MANAGE' },
   { value: 'status:SUSPENDED', label: 'Приостановить', permission: 'SUBSCRIPTIONS_MANAGE' },
   { value: 'resume', label: 'Возобновить', permission: 'SUBSCRIPTIONS_MANAGE' },
+  { value: 'timeZone', label: 'Изменить часовой пояс', permission: 'ORGANIZATIONS_EDIT' },
 ]
 
-/** Turns the selected option (with the date for CUSTOM or the modules for STARTER) into an API action. Null when input is incomplete. */
-export function toSubscriptionAction(value: string, untilDate: string, modules: PlanModule[] = []): SubscriptionAction | null {
+/** Zone of this browser: the default for a new organisation. */
+export const browserTimeZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+
+/** Every zone to choose from. UTC and the given ones are added: the browser's list may lack them. */
+export function timeZones(...extra: string[]): string[] {
+  return [...new Set(['UTC', ...extra, ...Intl.supportedValuesOf('timeZone')])].sort()
+}
+
+/** Turns the selected option (with the date for CUSTOM, the modules for STARTER or the zone) into an API action. Null when input is incomplete. */
+export function toSubscriptionAction(value: string, untilDate: string, modules: PlanModule[] = [], timeZone = ''): SubscriptionAction | null {
+  if (value === 'timeZone') return timeZone ? { kind: 'timeZone', timeZone } : null
   if (value === 'resume') return { kind: 'resume' }
   const [kind, arg] = value.split(':')
   if (kind === 'status' && (arg === 'ACTIVE' || arg === 'READ_ONLY' || arg === 'SUSPENDED')) return { kind: 'status', status: arg }

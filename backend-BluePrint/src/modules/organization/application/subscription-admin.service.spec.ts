@@ -229,6 +229,23 @@ describe('SubscriptionAdminService.extendTrial', () => {
   });
 });
 
+describe('SubscriptionAdminService.changeTimeZone', () => {
+  it('stores the zone with an audit row, and does nothing when it is already set', async () => {
+    const { service, audits, updates } = build(tenant());
+    expect(await service.changeTimeZone(ACTOR, TENANT, 'UTC', 'same')).toMatchObject({
+      changed: false,
+    });
+    expect(updates()).toHaveLength(0);
+
+    await service.changeTimeZone(ACTOR, TENANT, 'Europe/Moscow', 'client in Moscow');
+    expect(updates()[0].params).toEqual([TENANT, 'Europe/Moscow']);
+    const p = audits()[0].params;
+    expect(p[2]).toBe('TIME_ZONE_CHANGED');
+    expect(JSON.parse(p[3] as string)).toEqual({ timeZone: 'UTC' });
+    expect(JSON.parse(p[4] as string)).toEqual({ timeZone: 'Europe/Moscow' });
+  });
+});
+
 describe('SubscriptionAdminService reads', () => {
   it('card exposes stored and effective status', async () => {
     const { service, calls } = build(null);

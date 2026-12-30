@@ -110,6 +110,7 @@ describe('isValidTimeZone', () => {
     expect(isValidTimeZone('Europe/Moscow')).toBe(true);
     expect(isValidTimeZone('Mars/Olympus')).toBe(false);
     expect(isValidTimeZone('')).toBe(false);
+    expect(isValidTimeZone('+03:00')).toBe(false); // PostgreSQL would read it as UTC-3
     expect(isValidTimeZone('x'.repeat(65))).toBe(false);
   });
 });

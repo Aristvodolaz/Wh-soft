@@ -86,9 +86,13 @@ export function trialWindow(activatedAt: Date): TrialWindow {
   };
 }
 
-/** True when the runtime knows the IANA zone. Intl throws RangeError for unknown names. */
+/**
+ * True when the runtime knows the IANA zone. Intl throws RangeError for unknown names. Offsets such as "+03:00"
+ * are refused: Intl accepts them, but PostgreSQL reads them with the opposite sign.
+ */
 export function isValidTimeZone(timeZone: string): boolean {
   if (typeof timeZone !== 'string' || timeZone.length === 0 || timeZone.length > 64) return false;
+  if (/^[+-]/.test(timeZone)) return false;
   try {
     new Intl.DateTimeFormat('en-US', { timeZone });
     return true;
