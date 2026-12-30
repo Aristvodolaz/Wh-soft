@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from 'fs';
+import { join, sep } from 'path';
 import type Redis from 'ioredis';
 import { ThrottlerRedisStorage } from './throttler-redis.storage';
 
@@ -60,5 +62,23 @@ describe('ThrottlerRedisStorage', () => {
     await storage.increment('k', 60_000);
     jest.advanceTimersByTime(60_001);
     await expect(storage.increment('k', 60_000)).resolves.toMatchObject({ totalHits: 1 });
+  });
+});
+
+describe('Redis contents', () => {
+  it('holds request counters only: a cache of business data needs the organisation in its key', () => {
+    const src = join(__dirname, '..', '..');
+    const users = readdirSync(src, { recursive: true, encoding: 'utf8' })
+      .filter((f) => f.endsWith('.ts') && !f.endsWith('.spec.ts'))
+      .filter((f) => /REDIS_CLIENT|ioredis/.test(readFileSync(join(src, f), 'utf8')))
+      .map((f) => f.split(sep).join('/'))
+      .sort();
+    expect(users).toEqual([
+      'app.module.ts', // gives the client to the rate limiter
+      'infrastructure/redis/redis-health.indicator.ts',
+      'infrastructure/redis/redis.constants.ts',
+      'infrastructure/redis/redis.module.ts',
+      'infrastructure/redis/throttler-redis.storage.ts',
+    ]);
   });
 });
