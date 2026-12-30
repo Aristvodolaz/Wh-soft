@@ -14,7 +14,10 @@ sed -e "s|^APP_ENV=.*|APP_ENV=production|" \
   -e "s|^DB_OWNER_USER=.*|DB_OWNER_USER=wms_owner|" -e "s|^DB_OWNER_PASSWORD=.*|DB_OWNER_PASSWORD=$(secret)|" \
   -e "s|^REDIS_PASSWORD=.*|REDIS_PASSWORD=$(secret)|" \
   -e "s|^JWT_SECRET=.*|JWT_SECRET=$(secret)|" -e "s|^JWT_REFRESH_SECRET=.*|JWT_REFRESH_SECRET=$(secret)|" \
+  -e "s|^BACKUP_COPY_DIR=.*|BACKUP_COPY_DIR=./offsite|" \
   .env.example > .env
+mkdir offsite same-disk
+sudo mount -t tmpfs tmpfs offsite # stands for the share of another machine
 
 step() { echo; echo "== $*"; }
 expect() { [ "$2" = "$3" ] || { echo "::error::$1: expected '$3', got '$2'"; exit 1; }; echo "ok: $1"; }
@@ -81,7 +84,9 @@ warehouses 'after creation'
 
 step 'Copy and restore into a new database'
 docker compose exec -T backup sh /backup.sh once
-copy=$(docker compose exec -T backup sh -c 'ls -t /backups/*.dump | head -1' | tr -d '\r')
+expect 'a folder on the same disk is refused' "$(BACKUP_COPY_DIR=./same-disk docker compose run --rm -T backup once 2>&1 |
+  grep -c 'NOT SENT')/$(sudo ls same-disk | wc -l)" 1/0
+copy=$(docker compose exec -T backup sh -c 'ls /copy/*.dump | tail -n 1' | tr -d '\r') # the restore uses the second copy
 sql wms_db "UPDATE warehouses SET code = 'CHANGED-AFTER-COPY'" # proves that the data below comes from the copy
 docker compose exec -T backup createdb wms_restored
 docker compose exec -T backup pg_restore --enable-row-security --no-owner --exit-on-error -d wms_restored "$copy"
