@@ -42,6 +42,8 @@ class OfflineTaskController(
     ): TaskPage {
         flushQueue()
         pullOrKeepCache()
+        rememberWarehouse()
+        dropFinished()
         val needle = search?.trim()?.lowercase().orEmpty()
         val items = cachedTasks().filter { needle.isEmpty() || it.title.lowercase().contains(needle) }
         return TaskPage(items = items, nextCursor = null)
@@ -53,7 +55,33 @@ class OfflineTaskController(
         pullOrKeepCache()
     }
 
-    fun cachedTasks(): List<WorkerTask> = store.tasks()
+    /** What to do first is on top: started work, then by priority and due time. */
+    fun cachedTasks(): List<WorkerTask> = savedNames().let { data -> store.tasks().map { it.withNames(data) } }.sortedWith(
+        compareBy<WorkerTask> { it.status != "IN_PROGRESS" }
+            .thenBy { PRIORITIES.indexOf(it.priority).let { at -> if (at < 0) PRIORITIES.size else at } }
+            .thenBy(nullsLast()) { it.dueAt }
+            .thenBy { it.title },
+    )
+
+    /**
+     * Takes the next free task from the common queue, e.g. the rest of a partly received line.
+     * Online only: two workers must not get the same task.
+     */
+    suspend fun takeNextTask(type: String? = null): WorkerTask {
+        return try {
+            // Where the worker had tasks last; on a new terminal, the only warehouse open to them.
+            rememberWarehouse()
+            val warehouseId = store.warehouse()
+                ?: online.myWarehouses().singleOrNull()
+                ?: throw ApiException("Неизвестно, на каком складе вы работаете. Попросите руководителя назначить первое задание")
+            online.takeNextTask(warehouseId, type).also { store.upsertIfNoOpenOps(it) }.let(::named)
+        } catch (err: ApiException) {
+            if (err.statusCode == 404) throw ApiException("Свободных заданий сейчас нет", 404)
+            throw err
+        } catch (_: IOException) {
+            throw ApiException("Взять новое задание можно только при связи с сервером")
+        }
+    }
 
     /** Refused actions, and queued ones that have already failed at least once, for the worker to see. */
     fun problems(): List<OutboxOp> =
@@ -66,16 +94,16 @@ class OfflineTaskController(
 
     suspend fun refreshTask(taskId: String): WorkerTask {
         return try {
-            online.refreshTask(taskId).also { store.upsertIfNoOpenOps(it) }
+            named(online.refreshTask(taskId).also { store.upsertIfNoOpenOps(it) })
         } catch (_: IOException) {
-            cached(taskId)
+            named(cached(taskId))
         }
     }
 
     suspend fun claimTask(taskId: String): WorkerTask {
         return try {
             // Cached at once: the following start reads the task from the device.
-            online.claimTask(taskId).also { store.upsertIfNoOpenOps(it) }
+            named(online.claimTask(taskId).also { store.upsertIfNoOpenOps(it) })
         } catch (_: IOException) {
             throw ApiException("Бронирование задания требует связи с сервером")
         }
@@ -183,7 +211,30 @@ class OfflineTaskController(
             runCatching { refreshTask(taskId) }
             throw ApiException(refused.errorMessage ?: "Сервер отклонил действие с заданием")
         }
-        return next
+        return named(next)
+    }
+
+    /**
+     * Finished tasks come back with every pull and would fill the list during a shift.
+     */
+    private fun dropFinished() = store.transaction {
+        val open = store.taskIdsWithOpenOps()
+        store.deleteTasks(store.tasks().filter { it.status in FINISHED && it.id !in open }.map(WorkerTask::id))
+    }
+
+    private fun rememberWarehouse() {
+        val current = store.tasks().firstOrNull { it.warehouseId.isNotBlank() }?.warehouseId ?: return
+        if (current != store.warehouse()) store.setWarehouse(current)
+    }
+
+    @Volatile
+    private var parsed: Pair<String, TaskData?>? = null
+
+    private fun named(task: WorkerTask): WorkerTask = task.withNames(savedNames())
+
+    private fun savedNames(): TaskData? {
+        val text = store.taskData() ?: return null
+        return (parsed?.takeIf { it.first == text } ?: (text to parseTaskData(text)).also { parsed = it }).second
     }
 
     private fun cached(taskId: String): WorkerTask =
@@ -192,7 +243,7 @@ class OfflineTaskController(
 
     private fun requireStatus(task: WorkerTask, expected: String, action: String) {
         if (task.status != expected) {
-            throw ApiException("Нельзя $action задание в статусе ${task.status}")
+            throw ApiException("Нельзя $action это задание: его состояние изменилось. Обновите список заданий")
         }
     }
 
@@ -203,6 +254,8 @@ class OfflineTaskController(
     }
 
     private companion object {
+        val PRIORITIES = listOf("URGENT", "HIGH", "NORMAL", "LOW")
+        val FINISHED = setOf("COMPLETED", "FAILED", "CANCELLED")
         const val TYPE_START = "TASK_START"
         const val TYPE_COMPLETE = "TASK_COMPLETE"
         const val TYPE_FAIL = "TASK_FAIL"

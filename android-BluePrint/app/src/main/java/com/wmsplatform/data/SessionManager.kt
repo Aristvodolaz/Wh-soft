@@ -43,7 +43,7 @@ class SessionManager(
         val tokens = api.loginWithPin(normalizedUrl, normalizedEmail, pin.trim(), normalizedTenant)
         if (tokens.role != ROLE_WORKER) {
             tryRevoke(normalizedUrl, tokens.accessToken)
-            throw ApiException("Вход по PIN доступен только для роли WORKER", HTTP_FORBIDDEN)
+            throw ApiException("Вход по PIN доступен только работникам склада", HTTP_FORBIDDEN)
         }
 
         val session = toSession(normalizedUrl, normalizedTenant, normalizedEmail, tokens)
@@ -125,7 +125,7 @@ class SessionManager(
         } catch (err: Exception) {
             LogoutResult(
                 serverRevoked = false,
-                warning = "Локальная сессия очищена, но сервер недоступен: ${err.message ?: "ошибка сети"}",
+                warning = "Вы вышли на этом терминале, но сервер об этом не узнал: не было связи",
             )
         } finally {
             storage.clearSession()

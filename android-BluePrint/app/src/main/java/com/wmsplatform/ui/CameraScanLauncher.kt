@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import com.google.zxing.DecodeHintType
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import com.wmsplatform.scanner.ScanCodeFormat
@@ -17,6 +18,8 @@ import com.wmsplatform.scanner.scanFormatFromZxing
  */
 @Composable
 fun rememberBarcodeAndQrScanner(
+    /** Off where the screen itself sounds after the check: a beep on reading would praise a wrong code. */
+    beepOnRead: Boolean = true,
     onScanned: (raw: String, format: ScanCodeFormat) -> Unit,
     onError: (String) -> Unit,
 ): () -> Unit {
@@ -43,8 +46,10 @@ fun rememberBarcodeAndQrScanner(
                     ScanOptions.DATA_MATRIX,
                 ),
             )
-            setPrompt("Наведите камеру на штрихкод товара, ячейки или QR-код")
-            setBeepEnabled(true)
+            setPrompt("Наведите камеру на код товара или ячейки")
+            setBeepEnabled(beepOnRead)
+            // Without this hint the reader drops the FNC1 separators of GS1-128.
+            addExtra(DecodeHintType.ASSUME_GS1.name, true)
             setOrientationLocked(false)
         }
         scanLauncher.launch(options)

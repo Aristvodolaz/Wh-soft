@@ -9,9 +9,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -29,6 +31,8 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -40,11 +44,12 @@ import androidx.compose.ui.unit.dp
 import com.wmsplatform.api.WorkerTask
 import com.wmsplatform.offline.OpStatus
 import com.wmsplatform.offline.OutboxOp
+import kotlinx.coroutines.launch
 
 private enum class TaskFilter(val label: String) {
     ALL("Все"),
     IN_PROGRESS("В работе"),
-    ASSIGNED("Назначены"),
+    ASSIGNED("Новые"),
 }
 
 /** High-contrast personal task list with large glove-friendly controls and theme toggle. */
@@ -70,34 +75,81 @@ fun TasksScreen(
     onLoadMore: () -> Unit,
     onTaskClick: (WorkerTask) -> Unit,
     onLogout: () -> Unit,
+    takeNextTask: TakeNextTask = rememberTakeNextTask(),
 ) {
     val palette = LocalWmsColors.current
+    val scope = rememberCoroutineScope()
+    var takingNext by remember { mutableStateOf(false) }
+    var takeError by remember { mutableStateOf<String?>(null) }
+    var confirmLogout by remember { mutableStateOf(false) }
     var filter by rememberSaveable { mutableStateOf(TaskFilter.ALL) }
+    // Done work leaves the list. A cancelled task stays until the next refresh, so the worker learns about it.
+    val openTasks = tasks.filter { it.status != "COMPLETED" && it.status != "FAILED" }
     val filteredTasks = when (filter) {
-        TaskFilter.ALL -> tasks
-        TaskFilter.IN_PROGRESS -> tasks.filter { it.status == "IN_PROGRESS" }
-        TaskFilter.ASSIGNED -> tasks.filter { it.status == "ASSIGNED" }
+        TaskFilter.ALL -> openTasks
+        TaskFilter.IN_PROGRESS -> openTasks.filter { it.status == "IN_PROGRESS" }
+        TaskFilter.ASSIGNED -> openTasks.filter { it.status == "ASSIGNED" }
+    }
+
+    if (confirmLogout) {
+        AlertDialog(
+            onDismissRequest = { confirmLogout = false },
+            containerColor = palette.surface,
+            title = { Text("Выйти?") },
+            text = {
+                Text(
+                    if (syncNotice == null) {
+                        "Без связи войти снова не получится."
+                    } else {
+                        "На терминале остались действия, с которыми нужно разобраться. Пока это не сделано, другой " +
+                            "работник здесь не войдёт. Без связи не войдёте и вы."
+                    },
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmLogout = false
+                        onLogout()
+                    },
+                    modifier = Modifier.heightIn(min = WmsDimens.SecondaryButtonHeight),
+                ) { Text("Выйти", color = palette.danger, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { confirmLogout = false },
+                    modifier = Modifier.heightIn(min = WmsDimens.SecondaryButtonHeight),
+                ) { Text("Остаться", fontWeight = FontWeight.Bold) }
+            },
+        )
     }
 
     Scaffold(
         containerColor = palette.background,
         topBar = {
             TopAppBar(
-                title = { Text("Задания (${tasks.size})", fontWeight = FontWeight.Bold) },
+                title = { Text("Задания", fontWeight = FontWeight.Bold) },
                 actions = {
                     TextButton(
                         onClick = onToggleTheme,
                         enabled = !loading,
+                        modifier = Modifier.heightIn(min = WmsDimens.SecondaryButtonHeight),
                         colors = ButtonDefaults.textButtonColors(contentColor = palette.onTopBar),
                     ) { Text(if (darkHighContrast) "День" else "Ночь", fontWeight = FontWeight.Bold) }
                     TextButton(
-                        onClick = onRefresh,
+                        onClick = {
+                            takeError = null
+                            onRefresh()
+                        },
                         enabled = !loading,
+                        modifier = Modifier.heightIn(min = WmsDimens.SecondaryButtonHeight),
                         colors = ButtonDefaults.textButtonColors(contentColor = palette.onTopBar),
                     ) { Text("Обновить", fontWeight = FontWeight.Bold) }
                     TextButton(
-                        onClick = onLogout,
+                        onClick = { confirmLogout = true },
                         enabled = !loading,
+                        modifier = Modifier.heightIn(min = WmsDimens.SecondaryButtonHeight),
                         colors = ButtonDefaults.textButtonColors(contentColor = palette.onTopBar),
                     ) { Text("Выйти", fontWeight = FontWeight.Bold) }
                 },
@@ -148,10 +200,38 @@ fun TasksScreen(
                         }
                     }
 
+                    item {
+                        OutlinedButton(
+                            onClick = {
+                                scope.launch {
+                                    takingNext = true
+                                    takeError = takeNextTask(null)
+                                    takingNext = false
+                                    if (takeError == null) onRefresh()
+                                }
+                            },
+                            enabled = !loading && !takingNext,
+                            border = BorderStroke(WmsDimens.BorderWidth, palette.border),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = palette.surface,
+                                contentColor = palette.onSurface,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(WmsDimens.SecondaryButtonHeight),
+                        ) {
+                            Text(
+                                text = if (takingNext) "Ищем задание…" else "Взять следующее задание",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+
                     if (role.isNotBlank()) {
                         item {
                             Text(
-                                text = "Роль: $role",
+                                text = roleLabel(role),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = palette.onSurfaceMuted,
                             )
@@ -166,9 +246,9 @@ fun TasksScreen(
                             TaskFilter.entries.forEach { entry ->
                                 val selected = filter == entry
                                 val count = when (entry) {
-                                    TaskFilter.ALL -> tasks.size
-                                    TaskFilter.IN_PROGRESS -> tasks.count { it.status == "IN_PROGRESS" }
-                                    TaskFilter.ASSIGNED -> tasks.count { it.status == "ASSIGNED" }
+                                    TaskFilter.ALL -> openTasks.size
+                                    TaskFilter.IN_PROGRESS -> openTasks.count { it.status == "IN_PROGRESS" }
+                                    TaskFilter.ASSIGNED -> openTasks.count { it.status == "ASSIGNED" }
                                 }
                                 if (selected) {
                                     Button(
@@ -204,7 +284,8 @@ fun TasksScreen(
                         }
                     }
 
-                    if (!error.isNullOrBlank()) {
+                    val shownError = takeError ?: error
+                    if (!shownError.isNullOrBlank()) {
                         item {
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
@@ -213,7 +294,7 @@ fun TasksScreen(
                                 shape = MaterialTheme.shapes.medium,
                             ) {
                                 Text(
-                                    text = error,
+                                    text = shownError,
                                     color = palette.onDangerContainer,
                                     style = MaterialTheme.typography.bodyLarge,
                                     fontWeight = FontWeight.SemiBold,
@@ -260,8 +341,8 @@ fun TasksScreen(
                                 shape = MaterialTheme.shapes.medium,
                             ) {
                                 Text(
-                                    text = if (tasks.isEmpty()) {
-                                        "Нет активных назначенных заданий"
+                                    text = if (openTasks.isEmpty()) {
+                                        "Заданий нет. Нажмите «Взять следующее задание»"
                                     } else {
                                         "В выбранном фильтре нет заданий"
                                     },
@@ -321,7 +402,7 @@ private fun SyncProblemCard(
         "TASK_START" -> "Начало"
         "TASK_COMPLETE" -> "Завершение"
         "TASK_FAIL" -> "Сообщение об ошибке"
-        else -> op.type
+        else -> "Действие"
     }
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -333,7 +414,7 @@ private fun SyncProblemCard(
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
                 text = (if (rejected) "Отклонено: " else "Ожидает повтора: ") +
-                    "$action, ${taskTitle ?: "задание ${op.taskId.orEmpty().take(8)}"}",
+                    "$action, ${taskTitle ?: "задание закрыто или передано другому"}",
                 style = MaterialTheme.typography.titleMedium,
                 color = textColor,
                 fontWeight = FontWeight.Bold,
@@ -407,7 +488,7 @@ private fun TaskCard(
             val summaryParts = buildList {
                 task.quantity?.let { add("Кол-во: ${formatQuantity(it)}") }
                 task.metadata["zone"]?.let { add("Зона: $it") }
-                task.metadata["sku"]?.let { add("SKU: $it") }
+                task.metadata["sku"]?.let { add("Артикул: $it") }
             }
             if (summaryParts.isNotEmpty()) {
                 Text(
@@ -460,6 +541,14 @@ internal fun TaskStatusBadge(status: String) {
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
         )
     }
+}
+
+private fun roleLabel(role: String): String = when (role) {
+    "WORKER" -> "Работник склада"
+    "MANAGER" -> "Руководитель"
+    "WAREHOUSE_ADMIN", "SUPER_ADMIN" -> "Администратор"
+    "ANALYST" -> "Аналитик"
+    else -> role
 }
 
 internal fun taskTypeLabel(type: String): String = when (type) {
@@ -535,6 +624,7 @@ private fun TasksScreenPreview() {
             onLoadMore = {},
             onTaskClick = {},
             onLogout = {},
+            takeNextTask = { null },
         )
     }
 }

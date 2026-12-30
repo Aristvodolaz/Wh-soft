@@ -34,6 +34,35 @@ private class MapScanIntentExtras(
 
 class HardwareScannerAdaptersTest {
     @Test
+    fun repeatedReadIsOneEventAndAClockSetBackDoesNotMuteTheScanner() {
+        val dispatcher = HardwareScannerDispatcher()
+        fun scan(code: String, atMs: Long) =
+            dispatcher.acceptEvent(HardwareScanEvent(code, ScanCodeFormat.UNKNOWN, ScannerVendor.ZEBRA_DATAWEDGE, timestampMs = atMs))
+
+        assertNotNull(scan("4600000000008", 100_000L))
+        assertNull(scan("4600000000008", 100_050L))
+        assertNotNull(scan("4600000000008", 40_000L))
+    }
+
+    @Test
+    fun honeywellCodeLetterIsCaseSensitive() {
+        fun format(codeId: String) = HoneywellIntentAdapter().let { adapter ->
+            adapter.extract(adapter.supportedActions.first(), MapScanIntentExtras(mapOf("data" to "5901234123457", "codeId" to codeId)), 1L)
+        }?.format
+        assertEquals(ScanCodeFormat.BARCODE_1D, format("d"))
+        assertEquals(ScanCodeFormat.BARCODE_1D, format("I"))
+        assertEquals(ScanCodeFormat.DATA_MATRIX, format("w"))
+        assertEquals(ScanCodeFormat.QR_CODE, format("s"))
+    }
+
+    @Test
+    fun fastKeysAreAScannerAndSlowOnesAPerson() {
+        val run = FastKeyRun()
+        assertEquals(listOf(1, 2, 3, 4), listOf(100L, 110L, 120L, 130L).map(run::next))
+        assertEquals(listOf(1, 1, 1), listOf(1_000L, 1_200L, 1_400L).map(run::next))
+    }
+
+    @Test
     fun zebraDataWedgeAdapterParses1dAndQrIntents() {
         val adapter = ZebraDataWedgeAdapter()
 
@@ -275,6 +304,9 @@ class HardwareScannerAdaptersTest {
 
             override fun claimTask(baseUrl: String, accessToken: String, taskId: String): WorkerTask =
                 throw ApiException("unused")
+
+            override fun autoAssign(baseUrl: String, accessToken: String, warehouseId: String, type: String?): WorkerTask =
+                throw UnsupportedOperationException()
 
             override fun startTask(baseUrl: String, accessToken: String, taskId: String): WorkerTask =
                 throw ApiException("unused")

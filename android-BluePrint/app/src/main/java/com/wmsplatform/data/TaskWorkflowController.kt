@@ -31,6 +31,39 @@ val COMMON_FAILURE_REASONS = listOf(
     "Другая причина",
 )
 
+/** The likely reason goes first: for a receipt that is a shortage, and there is no cell to look in yet. */
+fun failureReasonsFor(type: String): List<String> = if (type == "RECEIVE") {
+    listOf("Недостача количества") + (COMMON_FAILURE_REASONS - "Недостача количества" - "Товар не найден в ячейке")
+} else {
+    COMMON_FAILURE_REASONS
+}
+
+/** Whether the server makes a new free task from the undone part (createRemainderTask on the server). */
+fun leavesRemainder(task: WorkerTask): Boolean {
+    val namesItem = task.metadata["inventoryItemId"] != null
+    return when (task.type) {
+        "RECEIVE" -> task.orderId != null
+        "PUT_AWAY" -> namesItem
+        "PICK" -> namesItem && task.orderId != null
+        else -> false
+    }
+}
+
+private val UUID_TEXT = Regex("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
+
+/** What a person can read of a reference: its name, or the id itself when it is a code and not a UUID. */
+private fun readable(name: String?, id: String?): String? = name ?: id?.takeUnless(UUID_TEXT::matches)
+
+fun fromCellName(task: WorkerTask): String? = readable(task.metadata["fromCellCode"], task.fromCellId)
+
+fun toCellName(task: WorkerTask): String? = readable(task.metadata["toCellCode"], task.toCellId)
+
+fun productLabel(task: WorkerTask): String? =
+    listOfNotNull(task.metadata["productName"], task.metadata["sku"]).distinct().joinToString(", ").ifBlank { null }
+        ?: readable(null, task.productId)
+
+fun orderLabel(task: WorkerTask): String? = readable(task.metadata["orderNumber"], task.orderId)
+
 fun workflowStageOf(status: String): TaskWorkflowStage = when (status) {
     "PENDING" -> TaskWorkflowStage.READY_TO_CLAIM
     "ASSIGNED" -> TaskWorkflowStage.READY_TO_START
@@ -45,9 +78,10 @@ fun workflowStageOf(status: String): TaskWorkflowStage = when (status) {
 fun buildTaskSteps(task: WorkerTask): List<TaskChecklistItem> {
     val qtyText = task.quantity?.let { formatStepQuantity(it) }
     val zoneHint = task.metadata["zone"]?.let { "Зона: $it" }
-    val skuHint = task.metadata["sku"] ?: task.productId?.let { "Товар ID: $it" }
-    val fromHint = task.fromCellId?.let { "Ячейка-источник: $it" } ?: zoneHint
-    val toHint = task.toCellId?.let { "Целевая ячейка: $it" }
+    val skuHint = productLabel(task)?.let { "Товар: $it" }
+    val fromHint = fromCellName(task)?.let { "Взять из ячейки $it" } ?: zoneHint
+    val toHint = toCellName(task)?.let { "Поставить в ячейку $it" }
+    val orderHint = orderLabel(task)?.let { "Заказ: $it" }
 
     return when (task.type) {
         "PICK" -> listOf(
@@ -64,7 +98,7 @@ fun buildTaskSteps(task: WorkerTask): List<TaskChecklistItem> {
             ),
         )
         "PACK" -> listOf(
-            TaskChecklistItem("check_items", "Проверить комплектность заказа", task.orderId?.let { "Заказ ID: $it" }),
+            TaskChecklistItem("check_items", "Проверить комплектность заказа", orderHint),
             TaskChecklistItem(
                 "pack_qty",
                 "Упаковать и промаркировать грузоместо",
@@ -72,17 +106,17 @@ fun buildTaskSteps(task: WorkerTask): List<TaskChecklistItem> {
             ),
         )
         "RECEIVE" -> listOf(
-            TaskChecklistItem("check_delivery", "Сверить поставку с заданием", task.orderId?.let { "Заказ ID: $it" } ?: task.title),
+            TaskChecklistItem("check_delivery", "Отсканировать товар поставки", skuHint ?: orderHint ?: task.title),
             TaskChecklistItem(
                 "check_qty",
                 "Проверить количество и целостность упаковки",
                 qtyText?.let { "Ожидается: $it" },
             ),
-            TaskChecklistItem("confirm_zone", "Подтвердить размещение в зоне приёмки", toHint ?: zoneHint),
+            TaskChecklistItem("confirm_zone", "Отсканировать ячейку, куда ставите товар", toHint ?: zoneHint),
         )
         "PUT_AWAY" -> listOf(
             TaskChecklistItem("take_goods", "Забрать товар из зоны приёмки", fromHint ?: skuHint),
-            TaskChecklistItem("move_to_cell", "Переместить в ячейку хранения", toHint ?: "Проверьте адрес ячейки"),
+            TaskChecklistItem("move_to_cell", "Переместить в ячейку хранения", toHint ?: "Выберите ячейку и отсканируйте её"),
             TaskChecklistItem(
                 "place_qty",
                 "Разместить и подтвердить остаток",
@@ -106,8 +140,12 @@ fun buildTaskSteps(task: WorkerTask): List<TaskChecklistItem> {
             TaskChecklistItem("inspect_target", "Осмотреть товар и упаковку", skuHint ?: task.title),
             TaskChecklistItem("record_verdict", "Зафиксировать результат проверки", qtyText?.let { "Проверено: $it" }),
         )
+        "SHIP", "LOAD" -> listOf(
+            TaskChecklistItem("prepare", "Сверить заказ и грузовые места", orderHint ?: task.title),
+            TaskChecklistItem("execute", if (task.type == "SHIP") "Передать груз водителю" else "Загрузить машину", qtyText?.let { "Количество: $it" }),
+        )
         else -> listOf(
-            TaskChecklistItem("prepare", "Проверить реквизиты задания", listOfNotNull(fromHint, toHint, skuHint).joinToString(" · ").ifBlank { null }),
+            TaskChecklistItem("prepare", "Сверить задание", listOfNotNull(fromHint, toHint, skuHint).joinToString(" · ").ifBlank { null }),
             TaskChecklistItem("execute", "Выполнить операцию", qtyText?.let { "Количество: $it" }),
         )
     }
@@ -151,6 +189,15 @@ class TaskWorkflowController(
     suspend fun claimTask(taskId: String): WorkerTask {
         return sessionManager.withValidSession { baseUrl, token ->
             api.claimTask(baseUrl, token, taskId)
+        }
+    }
+
+    suspend fun myWarehouses(): List<String> =
+        sessionManager.withValidSession { baseUrl, token -> api.myWarehouses(baseUrl, token) }
+
+    suspend fun takeNextTask(warehouseId: String, type: String?): WorkerTask {
+        return sessionManager.withValidSession { baseUrl, token ->
+            api.autoAssign(baseUrl, token, warehouseId, type)
         }
     }
 

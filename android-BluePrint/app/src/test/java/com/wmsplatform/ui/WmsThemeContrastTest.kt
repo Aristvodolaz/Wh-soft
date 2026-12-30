@@ -19,7 +19,7 @@ class WmsThemeContrastTest {
     fun warehouseDimensionsMeetGloveFriendlyMinimums() {
         assertTrue(WmsDimens.PrimaryButtonHeight >= 60.dp)
         assertTrue(WmsDimens.SecondaryButtonHeight >= 56.dp)
-        assertTrue(WmsDimens.FilterButtonHeight >= 52.dp)
+        assertTrue(WmsDimens.FilterButtonHeight >= 56.dp)
         assertTrue(WmsDimens.KeypadButtonHeight >= 56.dp)
         assertTrue(WmsDimens.BorderWidth >= 2.dp)
     }

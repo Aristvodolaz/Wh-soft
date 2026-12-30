@@ -97,6 +97,9 @@ private class WorkflowFakeApi : WmsApi {
         return updated
     }
 
+    override fun autoAssign(baseUrl: String, accessToken: String, warehouseId: String, type: String?): WorkerTask =
+        throw UnsupportedOperationException()
+
     override fun startTask(baseUrl: String, accessToken: String, taskId: String): WorkerTask {
         if (requireRefreshedTokenForStart && accessToken == "acc-1") {
             throw ApiException("Expired access token", statusCode = 401)

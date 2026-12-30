@@ -93,7 +93,7 @@ class OfflineTaskControllerTest {
             controller().startTask("t1")
             fail("expected ApiException")
         } catch (err: ApiException) {
-            assertEquals("Нельзя начать задание в статусе COMPLETED", err.message)
+            assertEquals("Нельзя начать это задание: его состояние изменилось. Обновите список заданий", err.message)
         }
         assertEquals(0, store.allOps().size)
     }
@@ -178,6 +178,9 @@ class OfflineTaskControllerTest {
         override fun myTasks(baseUrl: String, accessToken: String, cursor: String?, limit: Int?, search: String?) = unsupported()
         override fun getTask(baseUrl: String, accessToken: String, taskId: String) = unsupported()
         override fun claimTask(baseUrl: String, accessToken: String, taskId: String) = unsupported()
+        override fun autoAssign(baseUrl: String, accessToken: String, warehouseId: String, type: String?): com.wmsplatform.api.WorkerTask =
+            throw UnsupportedOperationException()
+
         override fun startTask(baseUrl: String, accessToken: String, taskId: String) = unsupported()
         override fun completeTask(baseUrl: String, accessToken: String, taskId: String, notes: String?) = unsupported()
         override fun failTask(baseUrl: String, accessToken: String, taskId: String, reason: String) = unsupported()
@@ -251,6 +254,67 @@ class OfflineTaskControllerTest {
             ServerScanResult("PRODUCT", null, null, null, listOf(stockLine("a"), stockLine("b"))),
         )
         assertEquals(null, evidence.inventoryItemId)
+    }
+
+    private class FreeTasks(private val answer: () -> com.wmsplatform.api.WorkerTask) : WmsApi by Unsupported {
+        var askedWarehouse: String? = null
+        override fun myWarehouses(baseUrl: String, accessToken: String) = listOf("wh-1")
+        override fun autoAssign(baseUrl: String, accessToken: String, warehouseId: String, type: String?) =
+            answer().also { askedWarehouse = warehouseId }
+    }
+
+    private fun taking(api: WmsApi): OfflineTaskController {
+        val session = object : SessionStorage by EmptySessionStorage {
+            override fun loadSession() = AuthSession("https://wms.test", "t", "w@wms.test", "a", "r", "WORKER", Long.MAX_VALUE)
+        }
+        return OfflineTaskController(store, SyncEngine(store, server, NoAuth), TaskWorkflowController(api, SessionManager(api, session)))
+    }
+
+    @Test
+    fun nextFreeTaskIsTakenAndSavedEvenWithAnEmptyList() = runBlocking {
+        val api = FreeTasks { task("free", status = "ASSIGNED") }
+
+        assertEquals("free", taking(api).takeNextTask().id)
+
+        assertEquals("wh-1", api.askedWarehouse)
+        assertEquals("free", store.tasks().single().id)
+    }
+
+    @Test
+    fun nextTaskIsTakenWhereTheLastOneWasAfterTheListIsEmpty() = runBlocking {
+        val api = FreeTasks { task("free") }
+        store.upsertTask(task("done", status = "COMPLETED").copy(warehouseId = "wh-2"))
+        store.setCursor("2026-12-30T09:00:00Z")
+        taking(api).loadMyTasks()
+        assertEquals(emptyList<Any>(), store.tasks())
+
+        taking(api).takeNextTask()
+
+        assertEquals("wh-2", api.askedWarehouse)
+    }
+
+    @Test
+    fun noFreeTaskAndNoNetworkAreExplainedToTheWorker() = runBlocking {
+        val none = runCatching { taking(FreeTasks { throw ApiException("x", 404) }).takeNextTask() }.exceptionOrNull()
+        assertEquals("Свободных заданий сейчас нет", none?.message)
+        val offline = runCatching { taking(FreeTasks { throw IOException("x") }).takeNextTask() }.exceptionOrNull()
+        assertEquals("Взять новое задание можно только при связи с сервером", offline?.message)
+    }
+
+    @Test
+    fun finishedTasksLeaveTheListButOnesWithUnsentWorkStay() = runBlocking {
+        store.setCursor("2026-12-30T09:00:00Z")
+        store.upsertTask(task("low").copy(priority = "LOW"))
+        store.upsertTask(task("urgent").copy(priority = "URGENT"))
+        store.upsertTask(task("done", status = "COMPLETED"))
+        store.upsertTask(task("unsent", status = "COMPLETED"))
+        store.enqueue(NewOp("TASK_COMPLETE", "unsent", "{}", "2026-12-30T10:00:00Z"), 0L)
+        store.upsertTask(task("started", status = "IN_PROGRESS").copy(priority = "LOW"))
+        repeat(2) { server.pushScript.addLast(IOException("offline")) }
+
+        val ids = controller().loadMyTasks().items.map { it.id }
+
+        assertEquals(listOf("started", "urgent", "unsent", "low"), ids)
     }
 
     private fun stockLine(id: String) = ScannedStockItem(
