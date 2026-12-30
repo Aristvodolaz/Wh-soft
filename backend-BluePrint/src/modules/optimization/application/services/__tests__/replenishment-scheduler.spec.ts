@@ -1,8 +1,5 @@
-import {
-  ReplenishmentScheduler,
-  replenishmentAutoConfig,
-  REPLENISHMENT_AUTO_LOCK,
-} from '../replenishment-scheduler';
+import { ReplenishmentScheduler, REPLENISHMENT_AUTO_LOCK } from '../replenishment-scheduler';
+import { replenishmentAutoConfig } from '../replenishment-settings';
 
 type Row = { tenant_id: string; id: string; subscription_status?: string };
 

@@ -15,6 +15,8 @@ import { ReplenishmentService } from './replenishment.service';
  * Loaded history → forecast → REPLENISH task → worker → stock, with row-level security, as an ordinary role.
  * Gate: RUN_STOCK_PG=1 and ORDERS_PG_* settings of a superuser, a migrated *_test database.
  */
+/** Today of the test organisations (time_zone is UTC), whatever the clock and zone of the database server. */
+const TODAY = `(now() AT TIME ZONE 'UTC')::date`;
 const describePg = process.env.RUN_STOCK_PG === '1' ? describe : describe.skip;
 
 describePg('replenishment (PostgreSQL, ordinary role, row-level security)', () => {
@@ -98,6 +100,7 @@ describePg('replenishment (PostgreSQL, ordinary role, row-level security)', () =
       reserve?: number;
       status?: string;
       modules?: string[] | null;
+      firstDay?: number;
       lastDay?: number;
       shipped?: boolean;
     } = {},
@@ -162,9 +165,9 @@ describePg('replenishment (PostgreSQL, ordinary role, row-level security)', () =
       );
     }
     const lines = ['артикул;дата;количество'];
-    for (let n = 89; n >= (opts.lastDay ?? 1); n -= 1) {
+    for (let n = opts.firstDay ?? 89; n >= (opts.lastDay ?? 1); n -= 1) {
       const [{ day }] = await owner.query(
-        `SELECT to_char(CURRENT_DATE - $1::int, 'YYYY-MM-DD') AS day`,
+        `SELECT to_char(${TODAY} - $1::int, 'YYYY-MM-DD') AS day`,
         [n],
       );
       lines.push(`S-1;${day};10`);
@@ -270,10 +273,110 @@ describePg('replenishment (PostgreSQL, ordinary role, row-level security)', () =
     expect(await none.generate()).toMatchObject({ created: 0, skipped: 1 });
     const expired = await world();
     await owner.query(
-      `UPDATE inventory_items SET expiry_date = CURRENT_DATE - 1 WHERE tenant_id = $1 AND cell_id = $2`,
+      `UPDATE inventory_items SET expiry_date = ${TODAY} - 1 WHERE tenant_id = $1 AND cell_id = $2`,
       [expired.tenantId, expired.reserveCell],
     );
     expect((await expired.generate()).created).toBe(0);
+  });
+
+  it('counts goods on their way to the pick cell and goods another task takes from the source', async () => {
+    const w = await world();
+    await owner.query(`UPDATE cells SET max_weight = 50 WHERE id = $1`, [w.pickCell]);
+    const move = (type: string, quantity: number, from: string | null, to: string | null) =>
+      owner.query(
+        `INSERT INTO tasks (tenant_id, warehouse_id, type, title, product_id, quantity, from_cell_id, to_cell_id)
+         VALUES ($1,$2,$3::task_type_enum,'x',$4,$5,$6,$7)`,
+        [w.tenantId, w.warehouseId, type, w.productId, quantity, from, to],
+      );
+    await move('PUT_AWAY', 12, null, w.pickCell);
+    expect((await w.generate()).created).toBe(1);
+    const planned = (await w.open()).find((t) => t.type === 'REPLENISH');
+    expect(planned).toMatchObject({ quantity: 30 }); // 50 kg − 8 in the cell − 12 on the way
+
+    const busy = await world({ reserve: 20 });
+    await owner.query(
+      `INSERT INTO tasks (tenant_id, warehouse_id, type, title, product_id, quantity, from_cell_id)
+       VALUES ($1,$2,'TRANSFER','x',$3,20,$4)`,
+      [busy.tenantId, busy.warehouseId, busy.productId, busy.reserveCell],
+    );
+    expect(await busy.item()).toMatchObject({ needsReplenishment: true, sourceCellCode: null });
+    expect((await busy.generate()).created).toBe(0);
+  });
+
+  it('tells the manager the source, the reason and the confidence, and ignores expired goods in the pick cell', async () => {
+    const w = await world({ pick: 300 });
+    expect(await w.item()).toMatchObject({
+      needsReplenishment: false,
+      sourceCellCode: null,
+      reason: null,
+      confidence: { level: 'HIGH' },
+    });
+    await owner.query(
+      `UPDATE inventory_items SET expiry_date = ${TODAY} - 1 WHERE tenant_id = $1 AND cell_id = $2`,
+      [w.tenantId, w.pickCell],
+    );
+    expect(await w.item()).toMatchObject({
+      pickQty: 0,
+      needsReplenishment: true,
+      sourceCellCode: 'TOP',
+      reason: expect.stringContaining('Ячейка отбора пуста'),
+    });
+    const short = await world({ shipped: false, lastDay: 70 });
+    expect((await short.item()).confidence).toBeNull();
+  });
+
+  it('lets a warehouse choose the lead time and switch automatic replenishment off', async () => {
+    const w = await world({ pick: 60 }); // about six days
+    const save = (autoEnabled: boolean, leadTimeHours: number) =>
+      runAsTenant(w.tenantId, () =>
+        apps[0].service.saveSettings(w.tenantId, w.warehouseId, {
+          autoEnabled,
+          leadTimeHours,
+          safetyHours: 0,
+        }),
+      );
+    const read = () =>
+      runAsTenant(w.tenantId, () => apps[1].service.settings(w.tenantId, w.warehouseId));
+    expect(await read()).toMatchObject({ autoEnabled: true, leadTimeHours: 24, safetyHours: 12 });
+    await apps[0].scheduler.tick();
+    expect(await w.open()).toEqual([]); // 36 hours ahead is too early
+
+    await save(false, 168);
+    expect(await read()).toMatchObject({ autoEnabled: false, leadTimeHours: 168, safetyHours: 0 });
+    await apps[0].scheduler.tick();
+    expect(await w.open()).toEqual([]); // off for this warehouse, the button still works
+    await save(true, 168);
+    await Promise.all(apps.map((app) => app.scheduler.tick()));
+    expect(await w.open()).toHaveLength(1);
+
+    const other = await world();
+    await expect(
+      runAsTenant(other.tenantId, () =>
+        apps[0].service.saveSettings(other.tenantId, w.warehouseId, {
+          autoEnabled: false,
+          leadTimeHours: 1,
+          safetyHours: 0,
+        }),
+      ),
+    ).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('checks the forecast on the history of the warehouse', async () => {
+    const w = await world({ firstDay: 130, lastDay: 20, shipped: false }); // the file ended 20 days ago
+    const report = await runAsTenant(w.tenantId, () =>
+      apps[0].service.accuracy(w.tenantId, w.warehouseId),
+    );
+    expect(report.windows).toHaveLength(3); // 111 days: 97 and two more weeks
+    expect(report.total).toMatchObject({ cases: 3, depleted: 9, censored: 0 });
+    expect(report.total.methods.model.depletionError).toBeCloseTo(0, 2);
+    const young = await world();
+    expect(
+      (
+        await runAsTenant(young.tenantId, () =>
+          apps[0].service.accuracy(young.tenantId, young.warehouseId),
+        )
+      ).windows,
+    ).toEqual([]);
   });
 
   it('refills a cell emptied by shipments, but not the old cell after a relocation', async () => {

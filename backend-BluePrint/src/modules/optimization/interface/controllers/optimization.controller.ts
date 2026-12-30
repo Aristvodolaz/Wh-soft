@@ -33,6 +33,7 @@ import {
   LoadingPlanDto,
   LoadingTaskDto,
   ReplenishmentQueryDto,
+  ReplenishmentSettingsDto,
   SaveVehicleDto,
   SlottingQueryDto,
   ValidatePlacementDto,
@@ -92,6 +93,46 @@ export class OptimizationController {
     @Query() q: ReplenishmentQueryDto,
   ) {
     return this.replenishment.generateTasks(user.tenantId, warehouseId, q);
+  }
+
+  @Get('warehouses/:warehouseId/replenishment/settings')
+  @RequirePlanModule(PlanModule.REPLENISHMENT)
+  @Roles(...READ)
+  @ApiOperation({ summary: 'Настройка автоматического пополнения склада' })
+  replenishmentSettings(
+    @CurrentUser() user: JwtPayload,
+    @Param('warehouseId', ParseUUIDPipe) warehouseId: string,
+  ) {
+    return this.replenishment.settings(user.tenantId, warehouseId);
+  }
+
+  @Put('warehouses/:warehouseId/replenishment/settings')
+  @RequirePlanModule(PlanModule.REPLENISHMENT)
+  @Roles(...WRITE)
+  @ApiOperation({ summary: 'Изменить настройку автоматического пополнения склада' })
+  saveReplenishmentSettings(
+    @CurrentUser() user: JwtPayload,
+    @Param('warehouseId', ParseUUIDPipe) warehouseId: string,
+    @Body() dto: ReplenishmentSettingsDto,
+  ) {
+    return this.replenishment.saveSettings(user.tenantId, warehouseId, dto);
+  }
+
+  @Get('warehouses/:warehouseId/replenishment/accuracy')
+  @RequirePlanModule(PlanModule.REPLENISHMENT)
+  @Roles(...READ)
+  @ApiOperation({
+    summary: 'Проверка прогноза на истории склада',
+    description:
+      'До четырёх окон: 90 дней расчёта, следующие 7 дней сравнения с фактом. Нужно не меньше 97 дней истории.',
+  })
+  async replenishmentAccuracy(
+    @CurrentUser() user: JwtPayload,
+    @Param('warehouseId', ParseUUIDPipe) warehouseId: string,
+  ) {
+    const report = await this.replenishment.accuracy(user.tenantId, warehouseId);
+    // The list by product can hold thousands of rows; the command line report has it.
+    return { ...report, skus: undefined };
   }
 
   @Get('warehouses/:warehouseId/demand-history')

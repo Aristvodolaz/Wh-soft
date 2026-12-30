@@ -1,0 +1,266 @@
+import { addDays, DemandPoint, enoughHistory, mergeDemand, trainingDemand } from './demand-history';
+import { fitHoltWinters, forecast, timeToDepletion } from './holt-winters';
+
+/**
+ * Accuracy check on history. Every window repeats what the product does in the morning of `origin`: it gets the
+ * 90 days before (trainingDemand reads nothing later), forecasts, and is compared with the next 7 days as they
+ * were, without any cleaning.
+ *
+ * Time to zero. The history of cell stock is not kept, so the stock is assumed: 2, 4 and 6 days of the average
+ * sale of the last 28 training days. The same stock is written off by the forecast (p) and by the real sales (f):
+ *   error = |p − f| / f, for the cases in which the real sales did empty the cell within the 7 days.
+ * If they did not, f is unknown (censored): such a case has no error and is counted separately.
+ * Demand: WAPE = Σ|forecast − fact| / Σ fact.
+ */
+export const METHODS = ['model', 'mean7', 'mean28'] as const;
+export type Method = (typeof METHODS)[number];
+export const TARGET_ERROR = 0.114;
+
+const TRAIN_DAYS = 90;
+const TEST_DAYS = 7;
+const COVER_DAYS = [2, 4, 6];
+/** A forecast that never empties the cell counts as this many days. */
+const HORIZON = 60;
+
+export interface BacktestInput {
+  /** Shipments recorded by the system. */
+  own: DemandPoint[];
+  /** History from a file, not cleaned. */
+  loaded: DemandPoint[];
+  products: Map<string, { sku: string; group?: string }>;
+  /** The first day that is not over yet. Default: the day after the last record. */
+  today?: string;
+  stepDays?: number;
+  maxWindows?: number;
+}
+
+export interface MethodScore {
+  /** Mean of |p − f| / f. Null when no cell was emptied. */
+  depletionError: number | null;
+  depletionErrorMedian: number | null;
+  /** Share of cases with an error up to 11.4 %. */
+  withinTarget: number | null;
+  /** Of the censored cases, the share for which the forecast also said "longer than 7 days". */
+  censoredAgreed: number | null;
+  /** Error of the demand of a whole week and of a single day. */
+  wapeWeek: number | null;
+  wapeDay: number | null;
+}
+
+export interface Score {
+  /** Product-windows with enough history: these are scored. */
+  cases: number;
+  /** Product-windows with too little history. */
+  insufficient: number;
+  /** Scored product-windows without a single sale in the 7 days. */
+  zeroDemand: number;
+  /** Stock write-offs that reached zero within the 7 days, and those that did not. */
+  depleted: number;
+  censored: number;
+  methods: Record<Method, MethodScore>;
+}
+
+export interface BacktestReport {
+  windows: Array<{ trainFrom: string; testFrom: string; testTo: string }>;
+  products: number;
+  /** Products that never had enough history, share of all. */
+  insufficientProducts: number;
+  insufficientShare: number;
+  total: Score;
+  groups: Array<{ group: string; products: number } & Score>;
+  skus: Array<{ sku: string; group: string } & Score>;
+}
+
+interface Tally {
+  cases: number;
+  insufficient: number;
+  zeroDemand: number;
+  depleted: number;
+  censored: number;
+  fact: number;
+  methods: Record<Method, { errors: number[]; agreed: number; week: number; day: number }>;
+}
+
+const emptyTally = (): Tally => ({
+  cases: 0,
+  insufficient: 0,
+  zeroDemand: 0,
+  depleted: 0,
+  censored: 0,
+  fact: 0,
+  methods: {
+    model: { errors: [], agreed: 0, week: 0, day: 0 },
+    mean7: { errors: [], agreed: 0, week: 0, day: 0 },
+    mean28: { errors: [], agreed: 0, week: 0, day: 0 },
+  },
+});
+const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
+const share = (part: number, whole: number) =>
+  whole > 0 ? Math.round((part / whole) * 10_000) / 10_000 : null;
+
+function merge(into: Tally, from: Tally): void {
+  for (const key of [
+    'cases',
+    'insufficient',
+    'zeroDemand',
+    'depleted',
+    'censored',
+    'fact',
+  ] as const) {
+    into[key] += from[key];
+  }
+  for (const method of METHODS) {
+    const [a, b] = [into.methods[method], from.methods[method]];
+    for (const error of b.errors) a.errors.push(error);
+    a.agreed += b.agreed;
+    a.week += b.week;
+    a.day += b.day;
+  }
+}
+
+function score(t: Tally): Score {
+  const methods = Object.fromEntries(
+    METHODS.map((method) => {
+      const { errors, agreed, week, day } = t.methods[method];
+      const sorted = [...errors].sort((a, b) => a - b);
+      const middle = sorted.length >> 1;
+      return [
+        method,
+        {
+          depletionError: share(sum(errors), errors.length),
+          depletionErrorMedian: errors.length
+            ? share(
+                sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2,
+                1,
+              )
+            : null,
+          withinTarget: share(errors.filter((e) => e <= TARGET_ERROR).length, errors.length),
+          censoredAgreed: share(agreed, t.censored),
+          wapeWeek: share(week, t.fact),
+          wapeDay: share(day, t.fact),
+        },
+      ];
+    }),
+  ) as Record<Method, MethodScore>;
+  const { cases, insufficient, zeroDemand, depleted, censored } = t;
+  return { cases, insufficient, zeroDemand, depleted, censored, methods };
+}
+
+/** Group for a product without its own one: how often it is sold. */
+function rhythm(activeDays: number, days: number): string {
+  const part = activeDays / days;
+  if (part >= 0.6) return 'Продаётся почти каждый день';
+  return part >= 0.2 ? 'Продаётся несколько раз в неделю' : 'Продаётся редко';
+}
+
+/** `pause` lets a server answer other requests between products. */
+export async function backtest(
+  input: BacktestInput,
+  pause: () => Promise<unknown> = async () => undefined,
+): Promise<BacktestReport> {
+  const { own, loaded, products, stepDays = 7, maxWindows = Infinity } = input;
+  const actual = new Map<string, Map<string, number>>();
+  let first = '9999';
+  let last = '';
+  for (const p of mergeDemand(own, loaded)) {
+    if (input.today && p.day >= input.today) continue;
+    if (p.day < first) first = p.day;
+    if (p.day > last) last = p.day;
+    const days = actual.get(p.productId) ?? new Map<string, number>();
+    days.set(p.day, (days.get(p.day) ?? 0) + p.qty);
+    actual.set(p.productId, days);
+  }
+
+  const origins: string[] = [];
+  if (last) {
+    for (
+      let origin = addDays(last, 1 - TEST_DAYS);
+      addDays(origin, -TRAIN_DAYS) >= first && origins.length < maxWindows;
+      origin = addDays(origin, -stepDays)
+    ) {
+      origins.unshift(origin);
+    }
+  }
+
+  const tallies = new Map<string, Tally>();
+  for (const productId of actual.keys()) tallies.set(productId, emptyTally());
+  let handled = 0;
+  for (const origin of origins) {
+    const training = trainingDemand(own, loaded, origin, TRAIN_DAYS);
+    for (const [productId, days] of actual) {
+      if (++handled % 50 === 0) await pause();
+      const tally = tallies.get(productId)!;
+      const series = training.series(productId);
+      if (!enoughHistory(series)) {
+        tally.insufficient += 1;
+        continue;
+      }
+      const fact = Array.from({ length: TEST_DAYS }, (_, i) => days.get(addDays(origin, i)) ?? 0);
+      // The simple forecasts take the days as they were recorded: that is what a person does in a table.
+      const mean = (n: number) =>
+        sum(Array.from({ length: n }, (_, i) => days.get(addDays(origin, -1 - i)) ?? 0)) / n;
+      const horizon = training.idle + HORIZON;
+      const daily: Record<Method, number[]> = {
+        model: forecast(fitHoltWinters(series, { window: TRAIN_DAYS }), horizon).slice(
+          training.idle,
+        ),
+        mean7: new Array<number>(HORIZON).fill(mean(7)),
+        mean28: new Array<number>(HORIZON).fill(mean(28)),
+      };
+
+      tally.cases += 1;
+      const sold = sum(fact);
+      tally.fact += sold;
+      if (sold === 0) tally.zeroDemand += 1;
+      for (const method of METHODS) {
+        const week = daily[method].slice(0, TEST_DAYS);
+        tally.methods[method].week += Math.abs(sum(week) - sold);
+        tally.methods[method].day += sum(week.map((qty, i) => Math.abs(qty - fact[i])));
+      }
+      for (const cover of COVER_DAYS) {
+        const stock = Math.ceil(mean(28) * cover);
+        if (stock <= 0) continue;
+        const real = timeToDepletion(stock, fact);
+        if (real === null) tally.censored += 1;
+        else tally.depleted += 1;
+        for (const method of METHODS) {
+          const expected = timeToDepletion(stock, daily[method]) ?? HORIZON;
+          if (real !== null) tally.methods[method].errors.push(Math.abs(expected - real) / real);
+          else if (expected > TEST_DAYS) tally.methods[method].agreed += 1;
+        }
+      }
+    }
+  }
+
+  const span = last ? (Date.parse(last) - Date.parse(first)) / 86_400_000 + 1 : 1;
+  const total = emptyTally();
+  const groups = new Map<string, { products: number; tally: Tally }>();
+  const skus: BacktestReport['skus'] = [];
+  for (const [productId, tally] of tallies) {
+    const product = products.get(productId);
+    const active = [...actual.get(productId)!.values()].filter((qty) => qty > 0).length;
+    const name = product?.group || rhythm(active, span);
+    const group = groups.get(name) ?? { products: 0, tally: emptyTally() };
+    group.products += 1;
+    merge(group.tally, tally);
+    merge(total, tally);
+    groups.set(name, group);
+    skus.push({ sku: product?.sku ?? productId, group: name, ...score(tally) });
+  }
+  const insufficientProducts = skus.filter((s) => s.cases === 0).length;
+  return {
+    windows: origins.map((origin) => ({
+      trainFrom: addDays(origin, -TRAIN_DAYS),
+      testFrom: origin,
+      testTo: addDays(origin, TEST_DAYS - 1),
+    })),
+    products: skus.length,
+    insufficientProducts,
+    insufficientShare: share(insufficientProducts, skus.length) ?? 0,
+    total: score(total),
+    groups: [...groups]
+      .map(([group, g]) => ({ group, products: g.products, ...score(g.tally) }))
+      .sort((a, b) => a.group.localeCompare(b.group, 'ru')),
+    skus: skus.sort((a, b) => a.sku.localeCompare(b.sku, 'ru')),
+  };
+}
