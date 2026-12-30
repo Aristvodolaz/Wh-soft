@@ -150,6 +150,17 @@ jobs:
         working-directory: backend-BluePrint
         run: docker compose ps -a && docker compose logs --tail 80
 
+  docker-upgrade:
+    name: Docker upgrade
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash backend-BluePrint/test/docker-upgrade.sh
+      - name: Container logs
+        if: failure()
+        run: docker ps -a && for c in wms-api wms-postgres; do docker logs --tail 80 "$c"; done
+
   design-system:
     name: Design system
     runs-on: ubuntu-latest
