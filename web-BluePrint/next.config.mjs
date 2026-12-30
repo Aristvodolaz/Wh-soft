@@ -1,9 +1,10 @@
 const dev = process.env.NODE_ENV !== 'production'
 
-/** The API and the socket may live on another origin; behind the TLS proxy both are 'self'. */
+/** The API, the socket and the assistant may live on another origin; behind the TLS proxy they are 'self'. */
 const apiOrigins = [
   process.env.NEXT_PUBLIC_API_URL ?? (dev ? 'http://localhost:3030' : ''),
   process.env.NEXT_PUBLIC_WS_URL ?? (dev ? 'http://localhost:3030' : ''),
+  process.env.NEXT_PUBLIC_AI_API_URL || (dev ? 'http://localhost:8000' : ''),
 ]
   .filter((url) => /^(http|ws)s?:/.test(url))
   .flatMap((url) => {
