@@ -46,6 +46,14 @@ export const validationSchema = Joi.object({
   THROTTLE_TTL: Joi.number().default(60),
   THROTTLE_LIMIT: Joi.number().default(100),
 
+  // Second factor of administrators. The key encrypts the secrets: openssl rand -hex 32
+  TWO_FACTOR_KEY: Joi.string()
+    .hex()
+    .length(64)
+    .empty('')
+    .when('TWO_FACTOR_REQUIRED', { is: 'true', then: Joi.required() }),
+  TWO_FACTOR_REQUIRED: Joi.string().valid('true', 'false').empty('').default('false'),
+
   // Mobile PIN
   MOBILE_PIN_EXPIRES_IN: Joi.string()
     .pattern(/^\d+[smhd]$/)

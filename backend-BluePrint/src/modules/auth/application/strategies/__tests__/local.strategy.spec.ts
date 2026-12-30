@@ -37,11 +37,16 @@ describe('LocalStrategy', () => {
   it('returns a User when credentials are valid', async () => {
     const user = makeUser();
     (authService.validateUser as jest.Mock).mockResolvedValueOnce(user);
-    const req = { body: { tenantSlug: 'acme' } } as Request;
+    const req = { body: { tenantSlug: 'acme', code: '123456' } } as Request;
 
     const result = await strategy.validate(req, 'admin@acme.com', 'correct-pass');
 
-    expect(authService.validateUser).toHaveBeenCalledWith('admin@acme.com', 'correct-pass', 'acme');
+    expect(authService.validateUser).toHaveBeenCalledWith(
+      'admin@acme.com',
+      'correct-pass',
+      'acme',
+      '123456',
+    );
     expect(result).toBe(user);
   });
 
@@ -68,6 +73,12 @@ describe('LocalStrategy', () => {
         'x'.repeat(1025),
       ),
     ).rejects.toThrow('Invalid login input');
+    for (const code of [123456, { $ne: null }, '1'.repeat(33)]) {
+      const withCode = { body: { tenantSlug: 'acme', code } } as Request;
+      await expect(strategy.validate(withCode, 'admin@acme.com', 'correct-pass')).rejects.toThrow(
+        'Invalid login input',
+      );
+    }
     expect(authService.validateUser).not.toHaveBeenCalled();
   });
 });

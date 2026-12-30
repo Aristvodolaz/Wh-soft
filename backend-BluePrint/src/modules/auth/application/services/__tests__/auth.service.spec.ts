@@ -11,6 +11,7 @@ import { TenantRepository } from '../../../infrastructure/repositories/tenant.re
 import { UserRepository } from '../../../infrastructure/repositories/user.repository';
 import { AuthService } from '../auth.service';
 import { digestRefreshToken } from '../session-policy';
+import { TwoFactorService } from '../two-factor.service';
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -96,6 +97,7 @@ describe('AuthService', () => {
   let tenantRepository: jest.Mocked<TenantRepository>;
   let jwtService: jest.Mocked<JwtService>;
   let configService: jest.Mocked<ConfigService>;
+  const twoFactor = { check: jest.fn() };
   let sessions: {
     rows: Map<
       string,
@@ -117,9 +119,11 @@ describe('AuthService', () => {
   };
 
   beforeEach(async () => {
+    twoFactor.check.mockReset().mockResolvedValue('off');
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         AuthService,
+        { provide: TwoFactorService, useValue: twoFactor },
         {
           provide: UserRepository,
           useValue: {
@@ -188,6 +192,32 @@ describe('AuthService', () => {
       expect(result).toBe(user);
       expect(tenantRepository.findBySlug).toHaveBeenCalledWith('acme');
       expect(userRepository.findByEmail).toHaveBeenCalledWith('admin@acme.com', tenant.id);
+    });
+
+    it.each([
+      ['missing', 'TWO_FACTOR_REQUIRED', 0],
+      ['wrong', 'TWO_FACTOR_INVALID', 1],
+    ])(
+      'second factor %s: refuses, keeps the failure counter, counts only a wrong code',
+      async (factor, code, failures) => {
+        tenantRepository.findBySlug.mockResolvedValue(makeTenant());
+        userRepository.findByEmail.mockResolvedValue(makeUser());
+        twoFactor.check.mockResolvedValue(factor);
+        await expect(
+          service.validateUser('admin@acme.com', 'correct-password', 'acme', '123456'),
+        ).rejects.toMatchObject({ code, status: 401 });
+        expect(userRepository.clearLoginAttempts).not.toHaveBeenCalled();
+        expect(userRepository.recordLoginFailure).toHaveBeenCalledTimes(failures);
+      },
+    );
+
+    it('does not ask for the second factor after a wrong password', async () => {
+      tenantRepository.findBySlug.mockResolvedValue(makeTenant());
+      userRepository.findByEmail.mockResolvedValue(makeUser());
+      await expect(service.validateUser('admin@acme.com', 'wrong', 'acme')).rejects.toMatchObject({
+        code: 'UNAUTHORIZED',
+      });
+      expect(twoFactor.check).not.toHaveBeenCalled();
     });
 
     it('throws 401 when tenant does not exist', async () => {

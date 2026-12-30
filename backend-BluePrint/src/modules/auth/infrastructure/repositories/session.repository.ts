@@ -15,6 +15,8 @@ export interface OpenAccess {
   is_active: boolean;
   activated_at: Date | null;
   plan_modules: string[] | null;
+  /** Always false while TWO_FACTOR_REQUIRED is off. */
+  two_factor_missing?: boolean;
 }
 
 export interface NewSession {
@@ -53,12 +55,17 @@ export class SessionRepository {
   async findOpenAccess(sid: string, userId: string, tenantId: string): Promise<OpenAccess | null> {
     const rows: OpenAccess[] = await this.repo.query(
       `SELECT u.email, u.role, u.can_write, u.read_warehouse_ids,
-              t.subscription_status, t.trial_ends_at, t.is_active, t.activated_at, t.plan_modules
+              t.subscription_status, t.trial_ends_at, t.is_active, t.activated_at, t.plan_modules,
+              $4::boolean AND (u.role = 'SUPER_ADMIN' OR EXISTS (
+                SELECT 1 FROM platform_admins pa WHERE pa.user_id = u.id AND pa.revoked_at IS NULL
+              )) AND NOT EXISTS (
+                SELECT 1 FROM user_two_factor f WHERE f.user_id = u.id AND f.enabled_at IS NOT NULL
+              ) AS two_factor_missing
        FROM user_sessions s
        JOIN users u ON u.id = s.user_id AND u.tenant_id = $3 AND u.is_active
        JOIN tenants t ON t.id = u.tenant_id AND t.is_active
        WHERE s.id = $1 AND s.user_id = $2 AND s.revoked_at IS NULL AND s.expires_at > now()`,
-      [sid, userId, tenantId],
+      [sid, userId, tenantId, process.env.TWO_FACTOR_REQUIRED === 'true'],
     );
     return rows[0] ?? null;
   }

@@ -23,7 +23,7 @@ export class LocalStrategy extends PassportStrategy(Strategy, 'local') {
   }
 
   async validate(req: Request, email: string, password: string): Promise<User> {
-    const { tenantSlug } = req.body as LoginDto;
+    const { tenantSlug, code } = req.body as LoginDto;
     if (
       typeof email !== 'string' ||
       email.length > 254 ||
@@ -32,10 +32,11 @@ export class LocalStrategy extends PassportStrategy(Strategy, 'local') {
       password.length < 6 ||
       password.length > 1024 ||
       typeof tenantSlug !== 'string' ||
-      !/^[a-z0-9][a-z0-9-]{0,62}$/.test(tenantSlug)
+      !/^[a-z0-9][a-z0-9-]{0,62}$/.test(tenantSlug) ||
+      (code !== undefined && (typeof code !== 'string' || code.length > 32))
     ) {
       throw new BadRequestException('Invalid login input');
     }
-    return this.authService.validateUser(email.trim().toLowerCase(), password, tenantSlug);
+    return this.authService.validateUser(email.trim().toLowerCase(), password, tenantSlug, code);
   }
 }

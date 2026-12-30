@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
@@ -17,8 +17,10 @@ import {
   MAX_FAILED_LOGINS,
   decideRefresh,
   digestRefreshToken,
+  isLoginLocked,
 } from './session-policy';
 import { comparePassword, NO_PASSWORD_HASH, NO_PIN_HASH } from './password-check';
+import { TwoFactorService } from './two-factor.service';
 
 interface JwtConfig {
   secret: string;
@@ -57,13 +59,19 @@ export class AuthService {
     private readonly sessions: SessionRepository,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
+    private readonly twoFactor: TwoFactorService,
   ) {}
 
   /**
-   * Validate email + password credentials.
+   * Validate email + password credentials, and the second factor when the account has one.
    * Called by LocalStrategy — throws AppException (→ 401) on failure.
    */
-  async validateUser(email: string, password: string, tenantSlug: string): Promise<User> {
+  async validateUser(
+    email: string,
+    password: string,
+    tenantSlug: string,
+    code?: string,
+  ): Promise<User> {
     const tenant = await runAsSystem(() => this.tenantRepository.findBySlug(tenantSlug));
     if (!tenant) {
       await comparePassword(password, NO_PASSWORD_HASH);
@@ -90,6 +98,25 @@ export class AuthService {
       await this.userRepository.recordLoginFailure(user.id, MAX_FAILED_LOGINS, LOGIN_LOCK_MS);
       this.logger.warn(`Failed password login for user ${user.id}`);
       throw AppException.unauthorized('Invalid credentials');
+    }
+
+    const factor = await this.twoFactor.check(user, code);
+    if (factor === 'missing') {
+      // The failure counter stays: the password alone must not reset it between guesses of the code.
+      throw new AppException(
+        'TWO_FACTOR_REQUIRED',
+        'Введите код из приложения-аутентификатора. Если поля для кода нет, войдите через веб-панель',
+        HttpStatus.UNAUTHORIZED,
+      );
+    }
+    if (factor === 'wrong') {
+      await this.userRepository.recordLoginFailure(user.id, MAX_FAILED_LOGINS, LOGIN_LOCK_MS);
+      this.logger.warn(`Failed second factor for user ${user.id}`);
+      throw new AppException(
+        'TWO_FACTOR_INVALID',
+        'Код не подошёл. Дождитесь нового кода и повторите',
+        HttpStatus.UNAUTHORIZED,
+      );
     }
 
     await this.userRepository.clearLoginAttempts(user.id);
@@ -222,8 +249,7 @@ export class AuthService {
   }
 
   private assertNotLocked(user: User): void {
-    const lockedUntil = user.loginLockedUntil?.getTime() ?? 0;
-    if (lockedUntil > Date.now()) {
+    if (isLoginLocked(user)) {
       throw AppException.unauthorized('Too many attempts. Try again later.');
     }
   }
@@ -270,6 +296,7 @@ export class AuthService {
       role: user.role,
       sid: sessionId,
       typ: 'access',
+      ...(pin ? { pin } : {}),
       ...(typeof user.canWrite === 'boolean' ? { can_write: user.canWrite } : {}),
       ...(Array.isArray(user.readWarehouseIds) ? { read_warehouses: user.readWarehouseIds } : {}),
     };
@@ -277,7 +304,6 @@ export class AuthService {
       ...accessPayload,
       typ: 'refresh',
       jti: randomUUID(),
-      ...(pin ? { pin } : {}),
     };
 
     const [accessToken, refreshToken] = await Promise.all([

@@ -23,6 +23,14 @@ describe('environment validation', () => {
     expect(error({ JWT_REFRESH_SECRET: env.JWT_SECRET })).toMatch(/JWT_REFRESH_SECRET/);
   });
 
+  it('checks the second-factor settings: a requirement without a key does not start', () => {
+    expect(error({ TWO_FACTOR_KEY: '', TWO_FACTOR_REQUIRED: '' })).toBeUndefined();
+    expect(error({ TWO_FACTOR_KEY: 'ab'.repeat(32), TWO_FACTOR_REQUIRED: 'true' })).toBeUndefined();
+    expect(error({ TWO_FACTOR_REQUIRED: 'true' })).toMatch(/TWO_FACTOR_KEY/);
+    expect(error({ TWO_FACTOR_KEY: 'short' })).toMatch(/TWO_FACTOR_KEY/);
+    expect(error({ TWO_FACTOR_REQUIRED: 'yes' })).toMatch(/TWO_FACTOR_REQUIRED/);
+  });
+
   it('development keeps the example secrets working, and NODE_ENV=production is the default for APP_ENV', () => {
     expect(
       error({

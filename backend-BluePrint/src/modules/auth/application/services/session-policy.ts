@@ -6,6 +6,11 @@ export const REFRESH_RACE_GRACE_MS = 5_000;
 export const MAX_FAILED_LOGINS = 5;
 export const LOGIN_LOCK_MS = 15 * 60 * 1000;
 
+/** Password, PIN and second-factor failures share one counter and one lock. */
+export function isLoginLocked(user: { loginLockedUntil?: Date | null }): boolean {
+  return (user.loginLockedUntil?.getTime() ?? 0) > Date.now();
+}
+
 export type RefreshDecision = 'accept' | 'race' | 'reuse' | 'closed';
 
 export interface RefreshSessionSnapshot {

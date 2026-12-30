@@ -3,7 +3,7 @@ import { Reflector } from '@nestjs/core';
 import { PlatformAdminGuard, PLATFORM_PERMISSION_KEY } from './platform-admin.guard';
 import { PlatformPermission } from '../domain/platform-permissions';
 
-const ctx = (user?: { sub: string }) =>
+const ctx = (user?: { sub: string; pin?: boolean }) =>
   ({
     switchToHttp: () => ({ getRequest: () => ({ user }) }),
     getHandler: () => () => undefined,
@@ -24,6 +24,13 @@ describe('PlatformAdminGuard', () => {
 
   it('refuses a request with no authenticated user', async () => {
     await expect(guardWith([]).canActivate(ctx(undefined))).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+  });
+
+  it('refuses a session opened with a PIN, whatever the grant', async () => {
+    const guard = guardWith([{ role: 'PLATFORM_SUPER_ADMIN' }]);
+    await expect(guard.canActivate(ctx({ sub: 'p1', pin: true }))).rejects.toBeInstanceOf(
       ForbiddenException,
     );
   });

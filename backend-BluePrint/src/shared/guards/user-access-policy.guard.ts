@@ -81,6 +81,7 @@ function collect(root: unknown, key: RegExp): string[] {
 /**
  * Enforces live server-side per-user `canWrite` and `readWarehouseIds` loaded by JwtStrategy.
  * - `canWrite === false`: blocks mutating HTTP verbs (403 USER_READ_ONLY).
+ * - `two_factor_missing`: a privileged user may only reach auth/* until the second factor is on.
  * - `readWarehouseIds !== null`: enforces explicit warehouse allowlist; empty `[]` denies all.
  *   An order id counts as its warehouse, because order routes carry no warehouse id.
  *   A route that declares neither is refused unless it is marked @WarehouseSelfScoped().
@@ -100,8 +101,6 @@ export class UserAccessPolicyGuard implements CanActivate {
     ]);
     if (isPublic) return true;
     const controllerPath = Reflect.getMetadata(PATH_METADATA, context.getClass());
-    if (hasPrefix(controllerPath, EXEMPT_PREFIXES)) return true;
-
     const req = context.switchToHttp().getRequest<{
       method: string;
       user?: JwtPayload;
@@ -110,7 +109,14 @@ export class UserAccessPolicyGuard implements CanActivate {
       body?: Record<string, unknown>;
     }>();
     const user = req.user;
-    if (!user) return true;
+    if (user?.two_factor_missing && !hasPrefix(controllerPath, ['auth'])) {
+      throw new AppException(
+        'TWO_FACTOR_SETUP_REQUIRED',
+        'Включите двухфакторный вход: без него работа администратора закрыта.',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+    if (!user || hasPrefix(controllerPath, EXEMPT_PREFIXES)) return true;
 
     const isPersonalMemory = this.reflector.getAllAndOverride<boolean>(
       IS_PERSONAL_MEMORY_ROUTE_KEY,
