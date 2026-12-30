@@ -98,6 +98,8 @@ expect 'the API shows the old warehouse' "$(curl -sS --cacert root.crt -H "Autho
 order=$(sql wms_db "SELECT id FROM orders WHERE order_number = 'ORD-2026-0012' AND status = 'PACKED'")
 expect 'an unfinished old order can be cancelled' "$(curl -sS --cacert root.crt -o /dev/null -w '%{http_code}' -X POST \
   -H "Authorization: Bearer $token" "https://localhost/api/v1/orders/$order/cancel")" 200
+expect 'old employees belong to the only warehouse' "$(sql wms_db "SELECT count(*) FROM users u WHERE is_active AND NOT EXISTS
+  (SELECT 1 FROM employee_warehouses w WHERE w.user_id = u.id) AND (SELECT count(*) FROM warehouses w WHERE w.tenant_id = u.tenant_id AND w.is_active) = 1")" 0
 step 'Tasks of the old version'
 receive=$(sql wms_db "SELECT t.id FROM tasks t JOIN orders o ON o.id = t.order_id WHERE t.type = 'RECEIVE' AND o.order_number = 'IN-2026-0001'")
 line=$(sql wms_db "SELECT i.product_id FROM order_items i JOIN orders o ON o.id = i.order_id WHERE o.order_number = 'IN-2026-0001' AND i.requested_quantity = 10")
