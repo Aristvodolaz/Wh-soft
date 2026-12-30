@@ -4,6 +4,7 @@ import * as bcrypt from 'bcryptjs';
 import * as request from 'supertest';
 import { DataSource } from 'typeorm';
 import { totpCode } from '../src/modules/auth/domain/totp';
+import { resetTwoFactor } from '../src/infrastructure/database/scripts/reset-two-factor';
 import { runAsSystem } from '../src/shared/database/tenant-context';
 import { createE2eApp } from './create-e2e-app';
 
@@ -188,6 +189,29 @@ describe('Two-factor sign-in (e2e)', () => {
     expect((await login('admin', code()).expect(503)).body.code).toBe('TWO_FACTOR_KEY_MISMATCH');
     await login('admin', recovery[0]).expect(200);
     await query(`DELETE FROM user_two_factor WHERE user_id = $1`, [ids.admin]);
+  });
+
+  it('the operator reset removes one factor, closes the sessions and leaves an audit row', async () => {
+    const { token } = await enroll('admin');
+    const { token: other } = await enroll('platform');
+    const reset = (org: string, email: string) =>
+      runAsSystem(() => ds.transaction((m) => resetTwoFactor(m, org, email)));
+    expect(await reset('another-org', 'admin@example.invalid')).toBe(false);
+    expect(await reset(slug, 'manager@example.invalid')).toBe(false);
+    await login('admin').expect(401);
+
+    expect(await reset(slug, 'Admin@example.invalid')).toBe(true);
+    await http().get('/api/v1/auth/me').set(bearer(token)).expect(401);
+    await http().get('/api/v1/auth/me').set(bearer(other)).expect(200);
+    await login('admin').expect(200);
+    expect((await login('platform').expect(401)).body.code).toBe('TWO_FACTOR_REQUIRED');
+    const audit = await query(
+      `SELECT target_id FROM admin_actions WHERE tenant_id = $1 AND action = 'TWO_FACTOR_RESET_BY_OPERATOR'`,
+      [tenantId],
+    );
+    expect(audit).toEqual([{ target_id: ids.admin }]);
+    expect(await reset(slug, 'admin@example.invalid')).toBe(false);
+    await query(`DELETE FROM user_two_factor WHERE user_id = $1`, [ids.platform]);
   });
 
   it('a PIN opens warehouse work but never platform administration', async () => {
