@@ -25,7 +25,8 @@ login() { # <curl arguments and base address>; an account of the old demo data
 }
 start_old() {
   docker compose up -d --build
-  for _ in $(seq 60); do curl -sf -o /dev/null http://localhost:3030/api/health/live && return; sleep 2; done
+  # Any HTTP answer will do: the old version has no /api/health/live.
+  for _ in $(seq 60); do curl -s -o /dev/null http://localhost:3030/ && return; sleep 2; done
   echo '::error::the old version did not start'; exit 1
 }
 
