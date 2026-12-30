@@ -55,7 +55,7 @@ fun QuickScanScreen(
     onOpenTask: (WorkerTask) -> Unit,
 ) {
     val palette = LocalWmsColors.current
-    var warehouseId by rememberSaveable { mutableStateOf(initialWarehouseId) }
+    val warehouseId = initialWarehouseId
     var codeInput by rememberSaveable { mutableStateOf("") }
     var localError by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -98,17 +98,14 @@ fun QuickScanScreen(
                 .padding(WmsDimens.ScreenPadding),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            OutlinedTextField(
-                value = warehouseId,
-                onValueChange = {
-                    warehouseId = it
-                    localError = null
-                },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("ID склада (warehouseId)") },
-                singleLine = true,
-                enabled = !loading,
-            )
+            if (warehouseId.isBlank()) {
+                Text(
+                    text = "Склад ещё не известен. Сначала откройте любое своё задание.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.onSurface,
+                )
+            }
 
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -318,7 +315,7 @@ private fun QuickScanResultCard(
                                 item.cellCode?.let { "Яч. $it" },
                                 item.productSku,
                                 item.lotNumber?.let { "лот $it" },
-                            ).joinToString(" · ").ifBlank { item.id }
+                            ).joinToString(" · ").ifBlank { "Без ячейки" }
                             Text(title, color = palette.onSurface, modifier = Modifier.weight(1f))
                             Text(
                                 text = "${formatQuantity(item.availableQuantity)} / ${formatQuantity(item.quantity)}",

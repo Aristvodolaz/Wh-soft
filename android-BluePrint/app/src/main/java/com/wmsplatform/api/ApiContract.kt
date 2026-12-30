@@ -207,7 +207,7 @@ fun scanInventoryUrl(baseUrl: String, barcode: String, warehouseId: String): Str
     }
     val cleanWarehouseId = warehouseId.trim()
     if (cleanWarehouseId.isEmpty()) {
-        throw ApiException("Не указан склад  задания для сканирования")
+        throw ApiException("Не указан склад задания для сканирования")
     }
     return "${apiUrl(baseUrl, "inventory/scan")}?barcode=${encodeQueryParam(cleanBarcode)}&warehouseId=${encodeQueryParam(cleanWarehouseId)}"
 }
