@@ -22,6 +22,8 @@ export interface PostingTask {
   quantity: number | null;
   /** The stock row the task was created for, when it names one. */
   inventoryItemId?: string | null;
+  /** A receipt of a supply: the supply line itself says how much may still come, surplus included. */
+  orderId?: string | null;
 }
 
 /**
@@ -62,7 +64,7 @@ export function planPosting(task: PostingTask, scan: CompletionScan): PostingPla
         throw AppException.unprocessable('Ячейка приёмки не совпадает с заданием');
       }
       const quantity = requirePositive(scan.quantity, 'Укажите принятое количество');
-      assertNotAbove(quantity, task.quantity, 'Принято больше, чем в задании');
+      if (!task.orderId) assertNotAbove(quantity, task.quantity, 'Принято больше, чем в задании');
       if (scan.serialNumber && quantity !== 1) {
         throw AppException.unprocessable('Серийный товар принимается по одной штуке');
       }

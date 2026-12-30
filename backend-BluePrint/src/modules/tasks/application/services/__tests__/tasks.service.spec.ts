@@ -53,8 +53,20 @@ describe('TasksService', () => {
   let service: TasksService;
   let taskRepository: jest.Mocked<TaskRepository>;
   let eventBus: jest.Mocked<EventBusService>;
+  let employee: Record<string, unknown>;
+  /** Rows a conditional UPDATE changed; false: someone was faster. */
+  let updated: boolean;
+  const query = async (text: string): Promise<unknown[]> => {
+    if (text.includes('SKIP LOCKED')) return [{ id: TASK_ID }];
+    if (text.includes('SELECT status FROM tasks')) return [{ status: 'PENDING' }];
+    if (text.includes('employee_warehouses')) return [employee];
+    if (text.includes('UPDATE tasks')) return updated ? [{ id: TASK_ID }] : [];
+    return [];
+  };
 
   beforeEach(async () => {
+    employee = { role: Role.WORKER, can_write: true, open: true, member: true, attached: true };
+    updated = true;
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         TasksService,
@@ -87,22 +99,9 @@ describe('TasksService', () => {
         {
           provide: DataSource,
           useValue: {
-            query: async (text: string) =>
-              text.includes('employee_warehouses') ? [{ ok: 1 }] : [],
-            transaction: (
-              work: (manager: {
-                query: (text: string, params?: unknown[]) => Promise<unknown[]>;
-              }) => Promise<unknown>,
-            ) =>
-              work({
-                query: async (text: string) => {
-                  if (text.includes('SKIP LOCKED')) return [{ id: TASK_ID }];
-                  if (text.includes('SELECT status FROM tasks')) return [{ status: 'PENDING' }];
-                  if (text.includes("SET status = 'CANCELLED'")) return [{ id: TASK_ID }];
-                  if (text.includes('employee_warehouses')) return [{ ok: 1 }];
-                  return [];
-                },
-              }),
+            query,
+            transaction: (work: (manager: { query: typeof query }) => Promise<unknown>) =>
+              work({ query }),
           },
         },
       ],
@@ -170,7 +169,7 @@ describe('TasksService', () => {
     it('assigns a PENDING task and emits task.assigned event', async () => {
       taskRepository.findById.mockResolvedValueOnce(makeTask());
       const assigned = makeTask({ status: TaskStatus.ASSIGNED, assignedTo: USER_ID });
-      taskRepository.save.mockResolvedValueOnce(assigned);
+      taskRepository.findById.mockResolvedValueOnce(assigned);
 
       const result = await service.assignTask(manager, TASK_ID, { userId: USER_ID });
 
@@ -179,6 +178,29 @@ describe('TasksService', () => {
       expect(eventBus.publish).toHaveBeenCalledWith(
         expect.objectContaining({ eventName: 'task.assigned' }),
       );
+    });
+
+    it('refuses an employee who could not finish the task', async () => {
+      taskRepository.findById.mockImplementation(async () => makeTask({ type: TaskType.COUNT }));
+      const assign = () => service.assignTask(manager, TASK_ID, { userId: USER_ID });
+
+      await expect(assign()).rejects.toThrow(/Роль сотрудника/);
+      employee = { ...employee, role: Role.MANAGER, member: false };
+      await expect(assign()).rejects.toThrow(/not assigned to this warehouse/);
+      employee = { ...employee, member: true, open: false };
+      await expect(assign()).rejects.toThrow(/not assigned to this warehouse/);
+      employee = { ...employee, open: true, can_write: false };
+      await expect(assign()).rejects.toThrow(/только на просмотр/);
+      expect(eventBus.publish).not.toHaveBeenCalled();
+    });
+
+    it('does not take the task from a worker who has just claimed it', async () => {
+      updated = false;
+      taskRepository.findById.mockResolvedValueOnce(makeTask());
+      await expect(service.assignTask(manager, TASK_ID, { userId: USER_ID })).rejects.toThrow(
+        /already claimed/,
+      );
+      expect(taskRepository.save).not.toHaveBeenCalled();
     });
 
     it('throws 422 when task is not PENDING', async () => {
@@ -204,8 +226,15 @@ describe('TasksService', () => {
       const dataSource = (service as unknown as { dataSource: { transaction: jest.Mock } })
         .dataSource;
       dataSource.transaction = jest.fn(
-        async (work: (manager: { query: () => Promise<unknown[]> }) => Promise<unknown>) =>
-          work({ query: async () => [] }),
+        async (
+          work: (manager: {
+            query: (...args: unknown[]) => Promise<unknown[]>;
+          }) => Promise<unknown>,
+        ) =>
+          work({
+            query: async (...args: unknown[]) =>
+              String(args[0]).includes('employee_warehouses') ? [employee] : [],
+          }),
       );
       await expect(service.autoAssign(worker, WH_ID)).rejects.toThrow(AppException);
     });
@@ -218,8 +247,6 @@ describe('TasksService', () => {
       taskRepository.findById.mockResolvedValueOnce(
         makeTask({ status: TaskStatus.ASSIGNED, assignedTo: USER_ID }),
       );
-      const started = makeTask({ status: TaskStatus.IN_PROGRESS, startedAt: new Date() });
-      taskRepository.save.mockResolvedValueOnce(started);
 
       const result = await service.startTask(worker, TASK_ID);
       expect(result.status).toBe(TaskStatus.IN_PROGRESS);
@@ -231,7 +258,6 @@ describe('TasksService', () => {
 
     it('announces a failed task', async () => {
       taskRepository.findById.mockResolvedValueOnce(makeTask({ status: TaskStatus.IN_PROGRESS }));
-      taskRepository.save.mockResolvedValueOnce(makeTask({ status: TaskStatus.FAILED }));
       await service.failTask(manager, TASK_ID);
       expect(eventBus.publish).toHaveBeenCalledWith(
         expect.objectContaining({ eventName: 'task.failed' }),
@@ -251,8 +277,6 @@ describe('TasksService', () => {
   describe('completeTask', () => {
     it('transitions IN_PROGRESS → COMPLETED and emits task.completed', async () => {
       taskRepository.findById.mockResolvedValueOnce(makeTask({ status: TaskStatus.IN_PROGRESS }));
-      const completed = makeTask({ status: TaskStatus.COMPLETED, completedAt: new Date() });
-      taskRepository.save.mockResolvedValueOnce(completed);
 
       const result = await service.completeTask(manager, TASK_ID);
 
@@ -330,12 +354,20 @@ describe('TasksService', () => {
       taskRepository.findById.mockResolvedValue(
         makeTask({ status: TaskStatus.IN_PROGRESS, assignedTo: other }),
       );
-      taskRepository.save.mockResolvedValue(
-        makeTask({ status: TaskStatus.COMPLETED, assignedTo: other }),
-      );
       const result = await service.completeTask(manager, TASK_ID);
       expect(result.status).toBe(TaskStatus.COMPLETED);
-      expect(taskRepository.save).toHaveBeenCalled();
+      expect(result.assignedTo).toBe(other);
+    });
+
+    it('does not overwrite a status that changed after the read', async () => {
+      updated = false;
+      taskRepository.findById.mockResolvedValue(makeTask({ status: TaskStatus.IN_PROGRESS }));
+      await expect(service.completeTask(manager, TASK_ID)).rejects.toThrow(/changed since/);
+      await expect(service.failTask(manager, TASK_ID)).rejects.toThrow(/changed since/);
+      taskRepository.findById.mockResolvedValue(makeTask({ status: TaskStatus.ASSIGNED }));
+      await expect(service.startTask(manager, TASK_ID)).rejects.toThrow(/changed since/);
+      expect(taskRepository.save).not.toHaveBeenCalled();
+      expect(eventBus.publish).not.toHaveBeenCalled();
     });
 
     it('does not save when command scope rejects a foreign reference', async () => {
