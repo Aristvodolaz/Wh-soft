@@ -7,7 +7,8 @@ import { usePlatformMe } from '@/features/admin/api/use-platform'
 import { FullPageSpinner } from '@/shared/ui/spinner'
 import { ErrorState } from '@/shared/ui/error-state'
 import { QueryError } from '@/shared/ui/query-error'
-import { LogOut } from 'lucide-react'
+import Link from 'next/link'
+import { LogOut, ShieldCheck } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { isAxiosError } from 'axios'
 import { apiClient } from '@/shared/api/client'
@@ -69,10 +70,16 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       <header className="flex items-center border-b border-neutral-200 bg-white px-6 py-3 dark:border-neutral-700 dark:bg-neutral-800">
         <span className="text-sm font-medium">Администрирование платформы</span>
         <span className="ml-3 text-sm text-neutral-500 dark:text-neutral-400">{roleLabel(me.data.role)}</span>
+        <Link
+          href="/security"
+          className="ml-auto flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-neutral-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 dark:hover:bg-neutral-700"
+        >
+          <ShieldCheck aria-hidden="true" className="h-4 w-4" /> Защита входа
+        </Link>
         <button
           type="button"
           onClick={handleLogout}
-          className="ml-auto flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-neutral-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 dark:hover:bg-neutral-700"
+          className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-neutral-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 dark:hover:bg-neutral-700"
         >
           <LogOut aria-hidden="true" className="h-4 w-4" /> Выйти
         </button>

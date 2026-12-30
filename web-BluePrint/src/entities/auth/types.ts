@@ -10,6 +10,15 @@ export interface LoginDto {
   email: string
   password: string
   tenantSlug: string
+  /** Second factor, sent after the server answered TWO_FACTOR_REQUIRED. */
+  code?: string
+}
+
+export interface TwoFactorStatus {
+  available: boolean
+  enabled: boolean
+  required: boolean
+  recoveryCodesLeft: number
 }
 
 export interface MobilePinLoginDto {

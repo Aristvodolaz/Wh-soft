@@ -68,6 +68,7 @@ export async function deploy(): Promise<void> {
       );
       await m.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${role}`);
       await m.query(`REVOKE INSERT, UPDATE, DELETE ON typeorm_migrations FROM ${role}`);
+      await m.query(`REVOKE UPDATE, DELETE ON platform_audit_log FROM ${role}`); // append-only
     });
     console.log(`[deploy] role ${user} is ready`);
   } finally {

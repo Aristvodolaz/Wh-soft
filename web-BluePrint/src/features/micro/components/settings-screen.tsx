@@ -1,5 +1,6 @@
 'use client'
 
+import { TwoFactorCard } from '@/features/auth/components/two-factor-card'
 import { QueryError, Skeleton } from '@/shared/ui'
 import { ThemeToggle } from '@/shared/ui/theme-toggle'
 import { useCapabilities, useSummary } from '../api/use-micro'
@@ -48,6 +49,7 @@ export function SettingsScreen() {
           <dd className="flex items-center gap-2"><ThemeToggle /> Переключить светлую и тёмную тему</dd>
         </dl>
       )}
+      <div className="mt-6 max-w-2xl"><TwoFactorCard /></div>
     </>
   )
 }

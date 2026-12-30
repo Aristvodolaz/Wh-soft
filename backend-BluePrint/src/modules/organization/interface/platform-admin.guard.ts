@@ -31,7 +31,8 @@ export class PlatformAdminGuard implements CanActivate {
     const userId: string | undefined = req.user?.sub;
     const denied = () =>
       new ForbiddenException('Platform administration requires a platform administrator');
-    if (!userId) throw denied();
+    // A PIN has 4 to 8 digits and no second factor: it opens warehouse work only.
+    if (!userId || req.user.pin) throw denied();
 
     const [grant] = await this.dataSource.query(
       `SELECT pa.role FROM platform_admins pa

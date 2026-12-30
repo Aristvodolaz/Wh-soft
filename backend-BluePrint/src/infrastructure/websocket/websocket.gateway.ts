@@ -85,7 +85,7 @@ export class WmsWebSocketGateway
     const access = await runAsTenant(tenantId, () =>
       this.sessions.findOpenAccess(sessionId, userId, tenantId),
     );
-    if (!access) return null;
+    if (!access || access.two_factor_missing) return null;
     // SUSPENDED, PENDING and archived organisations get no realtime events; read-only ones keep them.
     const status = effectiveSubscriptionStatus({
       subscriptionStatus: access.subscription_status,
@@ -244,26 +244,6 @@ export class WmsWebSocketGateway
     };
 
     this.logger.debug(`Broadcasting ${event.eventName} to ${recipients.length} clients`);
-
-    recipients.forEach((client) => {
-      client.emit('event', payload);
-    });
-  }
-
-  /**
-   * Broadcast a custom message to all clients in a tenant.
-   */
-  broadcastToTenant(tenantId: string, eventType: string, data: any) {
-    const recipients = Array.from(this.connectedClients.values()).filter(
-      (client) => client.tenantId === tenantId,
-    );
-
-    const payload = {
-      type: eventType,
-      payload: data,
-      tenantId,
-      timestamp: new Date().toISOString(),
-    };
 
     recipients.forEach((client) => {
       client.emit('event', payload);

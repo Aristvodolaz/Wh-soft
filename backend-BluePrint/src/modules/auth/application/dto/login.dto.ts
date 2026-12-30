@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsEmail, IsNotEmpty, IsString, MinLength } from 'class-validator';
 
@@ -22,4 +22,10 @@ export class LoginDto {
   @IsString()
   @IsNotEmpty()
   tenantSlug: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Second factor: six digits or a recovery code. Send it after 401 TWO_FACTOR_REQUIRED.',
+  })
+  code?: string;
 }
