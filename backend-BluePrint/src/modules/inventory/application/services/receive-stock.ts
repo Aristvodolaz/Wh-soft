@@ -24,7 +24,7 @@ export interface ReceiptResult {
   placed: number;
 }
 
-/** Confirm stays a status change. This command writes the counted units once. */
+/** Confirm stays a status change. Each command writes its counted units once; a line may take several. */
 export async function applyReceipt(
   sql: Sql,
   input: {

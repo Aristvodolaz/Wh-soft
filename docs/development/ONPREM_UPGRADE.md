@@ -40,6 +40,7 @@ docker compose exec -T postgres psql -U <старый DB_USER> -d wms_db -c "SEL
    | `REDIS_PASSWORD` | обязателен |
    | `JWT_SECRET`, `JWT_REFRESH_SECRET` | не короче 32 символов, разные |
    | `APP_CORS_ORIGIN` | адрес веб-панели с `https://`; с `http://` API не запустится |
+   | `MOBILE_PIN_EXPIRES_IN` | `12h`. Раньше значение не действовало, теперь терминал после такого перерыва в связи просит PIN заново; `8h` не покроет смену 8 часов без сети |
    | `WMS_DOMAIN`, `WMS_TLS` | адрес и сертификат, см. [ONPREM_INSTALL.md](ONPREM_INSTALL.md) |
 
    Не вписывайте в `DB_OWNER_USER` новое имя: переменные `POSTGRES_*` на существующий том не действуют, и такой роли в базе не будет.

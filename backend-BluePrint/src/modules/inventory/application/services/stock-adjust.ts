@@ -63,11 +63,14 @@ export async function applyStockAdjustment(
   const before = Number(row.quantity);
   const after = nextAdjustmentQuantity(before, Number(row.reserved_quantity), input);
   if (after === before) return { before, after };
+  // The counted goods already lie there, so the cell capacity trigger must not refuse the fact.
+  await sql.query(`SELECT set_config('app.stock_count', 'on', true)`);
   await sql.query(`UPDATE inventory_items SET quantity = $1 WHERE id = $2 AND tenant_id = $3`, [
     after,
     row.id,
     input.tenantId,
   ]);
+  await sql.query(`SELECT set_config('app.stock_count', '', true)`);
   if (row.cell_id) {
     await sql.query(
       `UPDATE cells c SET is_occupied = EXISTS (

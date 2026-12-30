@@ -159,6 +159,7 @@ describe('AuthService', () => {
                 expiresIn: '1h',
                 refreshSecret: 'test-refresh-secret',
                 refreshExpiresIn: '7d',
+                mobilePinExpiresIn: '12h',
               };
             }),
           },
@@ -330,6 +331,7 @@ describe('AuthService', () => {
           expiresIn: '1h',
           refreshSecret: 'rs',
           refreshExpiresIn: '7d',
+          mobilePinExpiresIn: '12h',
         };
       });
 
@@ -344,6 +346,35 @@ describe('AuthService', () => {
       );
       expect(userRepository.updateLastLogin).toHaveBeenCalledWith(user.id);
     });
+  });
+
+  it('a PIN session lives 12 hours and keeps that after a refresh', async () => {
+    const user = makeUser();
+    const hours = (at: Date) => Math.round((at.getTime() - Date.now()) / 3_600_000);
+    await service.login(user, true);
+    const created = sessions.create.mock.calls[0][0];
+    expect(hours(created.expiresAt)).toBe(12);
+    expect(jwtService.signAsync).toHaveBeenLastCalledWith(
+      expect.objectContaining({ typ: 'refresh', pin: true }),
+      expect.objectContaining({ expiresIn: '12h' }),
+    );
+
+    jwtService.verify.mockReturnValue({
+      sub: user.id,
+      tenantId: user.tenantId,
+      sid: created.id,
+      typ: 'refresh',
+      jti: 'j',
+      pin: true,
+    });
+    userRepository.findById.mockResolvedValue(user);
+    tenantRepository.findActiveById.mockResolvedValue(makeTenant());
+    jwtService.signAsync.mockResolvedValue('next-token' as never);
+    await service.refresh('mock-token');
+    expect(hours(sessions.rows.get(created.id)!.expiresAt)).toBe(12);
+
+    await service.login(user);
+    expect(hours(sessions.create.mock.calls[1][0].expiresAt)).toBe(24 * 7);
   });
 
   // ── hashPassword / hashPin ─────────────────────────────────────────────────

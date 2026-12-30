@@ -47,5 +47,7 @@ export const validationSchema = Joi.object({
   THROTTLE_LIMIT: Joi.number().default(100),
 
   // Mobile PIN
-  MOBILE_PIN_EXPIRES_IN: Joi.string().default('8h'),
+  MOBILE_PIN_EXPIRES_IN: Joi.string()
+    .pattern(/^\d+[smhd]$/)
+    .default('12h'),
 });

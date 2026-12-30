@@ -1,6 +1,9 @@
 import { AppException } from '../../../../shared/exceptions/app.exception';
 
-/** First receipt stores the counted units and the gap. A repeat adds nothing. */
+/**
+ * A line is received in parts, one per lot. The first part may bring more than expected (a surplus is a fact);
+ * the next ones only what is still missing. A fully received line takes nothing more.
+ */
 export function planReceipt(input: { expected: number; actual: number; receivedSoFar: number }): {
   accepted: number;
   discrepancy: number;
@@ -11,7 +14,10 @@ export function planReceipt(input: { expected: number; actual: number; receivedS
   if (!Number.isInteger(input.actual) || input.actual < 0) {
     throw AppException.unprocessable('Received quantity cannot be negative');
   }
-  if (input.receivedSoFar > 0)
-    return { accepted: 0, discrepancy: input.expected - input.receivedSoFar };
-  return { accepted: input.actual, discrepancy: input.expected - input.actual };
+  const left = input.expected - input.receivedSoFar;
+  if (left <= 0) return { accepted: 0, discrepancy: left };
+  if (input.receivedSoFar > 0 && input.actual > left) {
+    throw AppException.unprocessable(`По этой строке осталось принять ${left} шт.`);
+  }
+  return { accepted: input.actual, discrepancy: left - input.actual };
 }

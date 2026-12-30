@@ -43,7 +43,7 @@ const hex = (n) => crypto.randomBytes(n).toString('hex');
         `DB_NAME=${spec.db}`, 'DB_SSL=false',
         'REDIS_HOST=127.0.0.1', `REDIS_PORT=${PROJECT_REDIS_PORT}`, `REDIS_PASSWORD=${admin.REDIS_PASSWORD}`,
         `JWT_SECRET=${hex(32)}`, 'JWT_EXPIRES_IN=15m', `JWT_REFRESH_SECRET=${hex(32)}`, 'JWT_REFRESH_EXPIRES_IN=7d',
-        'THROTTLE_TTL=60', 'THROTTLE_LIMIT=1000', 'MOBILE_PIN_EXPIRES_IN=8h', '',
+        'THROTTLE_TTL=60', 'THROTTLE_LIMIT=1000', 'MOBILE_PIN_EXPIRES_IN=12h', '',
       ].join('\n'));
       console.log(`wrote ${spec.file} (secrets not shown)`);
     }

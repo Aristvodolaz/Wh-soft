@@ -339,8 +339,8 @@ describePg('warehouse flow (PostgreSQL, migrated schema)', () => {
     expect(receives.map((t) => t.quantity).sort()).toEqual([4, 6]);
 
     const scans: Record<number, Record<string, string>> = {
-      6: { lotNumber: 'LATE', expiryDate: '2027-12-31' },
-      4: { lotNumber: 'SOON', expiryDate: '2027-01-31' },
+      6: { lotNumber: 'LATE', expiryDate: '2099-12-31' },
+      4: { lotNumber: 'SOON', expiryDate: '2099-01-31' },
     };
     for (const task of receives.sort((a, b) => b.quantity - a.quantity)) {
       const op = randomUUID();
@@ -363,8 +363,8 @@ describePg('warehouse flow (PostgreSQL, migrated schema)', () => {
       [w.tenantId],
     );
     expect(dock).toEqual([
-      { lot_number: 'LATE', expiry: '2027-12-31', quantity: 6 },
-      { lot_number: 'SOON', expiry: '2027-01-31', quantity: 4 },
+      { lot_number: 'LATE', expiry: '2099-12-31', quantity: 6 },
+      { lot_number: 'SOON', expiry: '2099-01-31', quantity: 4 },
     ]);
     expect(await openTasks(w, 'RECEIVE')).toHaveLength(0);
 
@@ -515,8 +515,8 @@ describePg('warehouse flow (PostgreSQL, migrated schema)', () => {
       ['FEFO', 'SOON'],
     ] as const) {
       const w = await world();
-      await receive(w, 5, { lotNumber: 'OLD', expiryDate: '2027-12-31' });
-      await receive(w, 5, { lotNumber: 'SOON', expiryDate: '2027-01-31' });
+      await receive(w, 5, { lotNumber: 'OLD', expiryDate: '2099-12-31' });
+      await receive(w, 5, { lotNumber: 'SOON', expiryDate: '2099-01-31' });
       const sale = await order(w, OrderType.OUTBOUND, [5]);
       await ds.transaction(async (m) => {
         const sql = {
@@ -823,8 +823,8 @@ describePg('warehouse flow (PostgreSQL, migrated schema)', () => {
 
   it('goods reserved for another order cannot be picked, and a cancelled order cannot be revived', async () => {
     const w = await world();
-    const soon = await receive(w, 5, { lotNumber: 'SOON', expiryDate: '2027-01-31' });
-    await receive(w, 5, { lotNumber: 'LATE', expiryDate: '2027-12-31' }, w.cells['A-2']);
+    const soon = await receive(w, 5, { lotNumber: 'SOON', expiryDate: '2099-01-31' });
+    await receive(w, 5, { lotNumber: 'LATE', expiryDate: '2099-12-31' }, w.cells['A-2']);
     const first = await order(w, OrderType.OUTBOUND, [5]); // FEFO holds the whole SOON lot
     const second = await order(w, OrderType.OUTBOUND, [5]);
     for (const id of [first, second]) {
@@ -860,6 +860,116 @@ describePg('warehouse flow (PostgreSQL, migrated schema)', () => {
     ).rejects.toMatchObject({ status: 409 });
     expect(await orderStatus(second)).toBe('CANCELLED');
     await assertLedger(w);
+  });
+
+  it('an expired lot is not reserved, a lot on its last day is', async () => {
+    const w = await world();
+    // 14 hours ahead of UTC and 11 behind: the day is the organization's, not the server's.
+    await ds.query(`UPDATE tenants SET time_zone = 'Pacific/Kiritimati' WHERE id = $1`, [
+      w.tenantId,
+    ]);
+    const [{ today, yesterday }] = await ds.query(
+      `SELECT d::text AS today, (d - 1)::text AS yesterday
+       FROM (SELECT (now() AT TIME ZONE 'Pacific/Kiritimati')::date AS d) x`,
+    );
+    const old = await receive(w, 5, { lotNumber: 'OLD', expiryDate: yesterday });
+    const last = await receive(w, 5, { lotNumber: 'LAST', expiryDate: today });
+
+    const tooMuch = await order(w, OrderType.OUTBOUND, [6]);
+    await expect(confirm(w, tooMuch)).rejects.toThrow(/истёкшим сроком/);
+    const sale = await order(w, OrderType.OUTBOUND, [5]);
+    await confirm(w, sale);
+    const held = await ds.query(
+      `SELECT id, reserved_quantity::int AS held FROM inventory_items WHERE tenant_id = $1 AND quantity > 0`,
+      [w.tenantId],
+    );
+    expect(held).toEqual(
+      expect.arrayContaining([
+        { id: old, held: 0 },
+        { id: last, held: 5 },
+      ]),
+    );
+    await assertLedger(w);
+  });
+
+  it('one supply line is received in several lots, from the web and the terminal', async () => {
+    const w = await world();
+    const supply = await order(w, OrderType.INBOUND, [10]);
+    await confirm(w, supply);
+    const [line] = await ds.query(`SELECT id FROM order_items WHERE order_id = $1`, [supply]);
+    const web = (actualQuantity: number, lotNumber: string, more: object = {}) =>
+      api.orders.receiveLine(w.tenantId, supply, line.id, {
+        commandId: randomUUID(),
+        warehouseId: w.warehouseId,
+        actualQuantity,
+        lotNumber,
+        performedBy: w.manager.sub,
+        ...more,
+      });
+    const commandId = randomUUID();
+    expect(await web(4, 'A', { commandId })).toMatchObject({ received: 4, discrepancy: 6 });
+    expect(await web(4, 'A', { commandId })).toMatchObject({ received: 4, accepted: 0 });
+    let [task] = await openTasks(w, 'RECEIVE');
+    expect(task.quantity).toBe(6);
+
+    // The terminal takes the next lot; the rest stays as a task.
+    expect(
+      await scanTask(w.worker, task.id, { cellId: w.cells['A-1'], quantity: 3, lotNumber: 'B' }),
+    ).toMatchObject({ outcome: 'APPLIED' });
+    const rest = await openTasks(w, 'RECEIVE');
+    expect(rest.map((t) => t.quantity)).toEqual([3]);
+    [task] = rest;
+
+    await expect(web(4, 'C')).rejects.toThrow(/осталось принять 3/);
+    // Two units come, the third never will.
+    expect(await web(2, 'C', { closeLine: true })).toMatchObject({ received: 9, discrepancy: 1 });
+    expect(await openTasks(w, 'RECEIVE')).toEqual([]);
+    const lots = await ds.query(
+      `SELECT lot_number AS lot, quantity FROM inventory_items WHERE tenant_id = $1 ORDER BY 1`,
+      [w.tenantId],
+    );
+    expect(lots).toEqual([
+      { lot: 'A', quantity: 4 },
+      { lot: 'B', quantity: 3 },
+      { lot: 'C', quantity: 2 },
+    ]);
+    expect(await assertLedger(w)).toBe(9);
+  });
+
+  it('the database refuses to overload a cell; a count may record what already lies there', async () => {
+    const w = await world();
+    await ds.query(`UPDATE products SET weight = 2 WHERE id = $1`, [w.productId]);
+    await ds.query(`UPDATE cells SET max_weight = 10 WHERE id = $1`, [w.cells['A-1']]);
+    const item = await receive(w, 3, {});
+    const set = (sql: string, params: unknown[]) => ds.query(sql, params);
+    const add = `UPDATE inventory_items SET quantity = quantity + $2 WHERE id = $1`;
+    await expect(set(add, [item, 3])).rejects.toMatchObject({ code: 'IV002' });
+    await expect(
+      set(
+        `INSERT INTO inventory_items (tenant_id, warehouse_id, product_id, cell_id, quantity, lot_number)
+         VALUES ($1,$2,$3,$4,3,'X')`,
+        [w.tenantId, w.warehouseId, w.productId, w.cells['A-1']],
+      ),
+    ).rejects.toMatchObject({ code: 'IV002' });
+    // Two writers at once: 3 + 1 + 1 fits, 3 + 1 + 1 + 1 does not.
+    const at = (lot: string) =>
+      set(
+        `INSERT INTO inventory_items (tenant_id, warehouse_id, product_id, cell_id, quantity, lot_number)
+         VALUES ($1,$2,$3,$4,1,$5) RETURNING id`,
+        [w.tenantId, w.warehouseId, w.productId, w.cells['A-1'], lot],
+      );
+    const race = await Promise.allSettled(['1', '2', '3'].map(at));
+    expect(race.filter((r) => r.status === 'fulfilled')).toHaveLength(2);
+
+    await api.inventory.adjust(w.tenantId, w.manager.sub, {
+      inventoryItemId: item,
+      warehouseId: w.warehouseId,
+      expectedQuantity: 3,
+      actualQuantity: 7,
+      reason: 'count',
+    } as never);
+    await expect(set(add, [item, 1])).rejects.toMatchObject({ code: 'IV002' });
+    await set(add, [item, -1]); // still overloaded, but goods may leave
   });
 
   it('a supply is received only in its own warehouse', async () => {
@@ -905,8 +1015,8 @@ describePg('warehouse flow (PostgreSQL, migrated schema)', () => {
 
   it('a move task takes the lot it names, not another lot of the same product in the cell', async () => {
     const w = await world();
-    await receive(w, 5, { lotNumber: 'LATE', expiryDate: '2027-12-31' });
-    const soon = await receive(w, 5, { lotNumber: 'SOON', expiryDate: '2027-01-31' });
+    await receive(w, 5, { lotNumber: 'LATE', expiryDate: '2099-12-31' });
+    const soon = await receive(w, 5, { lotNumber: 'SOON', expiryDate: '2099-01-31' });
     const [{ id }] = await ds.query(
       `INSERT INTO tasks (id, tenant_id, warehouse_id, type, status, title, product_id, quantity, from_cell_id, to_cell_id, metadata)
        VALUES (gen_random_uuid(),$1,$2,'REPLENISH','PENDING','Move',$3,2,$4,$5,$6) RETURNING id`,
@@ -916,7 +1026,7 @@ describePg('warehouse flow (PostgreSQL, migrated schema)', () => {
         w.productId,
         w.cells['A-1'],
         w.cells['A-3'],
-        { lotNumber: 'SOON', expiryDate: '2027-01-31' },
+        { lotNumber: 'SOON', expiryDate: '2099-01-31' },
       ],
     );
     expect(

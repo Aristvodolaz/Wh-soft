@@ -216,7 +216,10 @@ export async function completeTask(
   if (!updated[0]) throw AppException.conflict('Task changed since it was read');
   if (task.type === 'TRANSFER') await continueSlotting(sql, input);
   const tracked =
-    (task.type === 'PICK' && !!task.order_id && !!itemId) || (task.type === 'PUT_AWAY' && !!itemId);
+    (task.type === 'PICK' && !!task.order_id && !!itemId) ||
+    (task.type === 'PUT_AWAY' && !!itemId) ||
+    // The next lot of the supply line, or a shortage the worker reports by failing the rest.
+    (task.type === 'RECEIVE' && !!task.order_id);
   if (tracked && task.quantity && done < Number(task.quantity)) {
     await createRemainderTask(sql, { ...input, quantity: Number(task.quantity) - done });
   }
@@ -478,7 +481,7 @@ async function receiveAgainstOrder(
     expiryDate: plan.expiryDate,
     performedBy: input.performedBy,
   });
-  // A line is received once. Completing anyway would lose the goods the worker is holding.
+  // The line may be full already. Completing anyway would lose the goods the worker is holding.
   if (receipt.accepted === 0) throw AppException.unprocessable('Строка заказа уже принята');
   await createPutAwayTask(sql, {
     tenantId: input.tenantId,

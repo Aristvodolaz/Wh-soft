@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  IsBoolean,
   IsDateString,
   IsInt,
   IsNotEmpty,
@@ -82,6 +83,14 @@ export class ReceiveLineDto {
   @IsString()
   @MaxLength(100)
   serialNumber?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'The rest of the line will not come. Without it the line stays open for the next lot.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  closeLine?: boolean;
 }
 
 export class PlaceReceiptDto {

@@ -119,6 +119,8 @@ export const ordersApi = {
       lotNumber?: string
       expiryDate?: string
       serialNumber?: string
+      /** The rest of the line will not come: its receiving task closes. */
+      closeLine?: boolean
     },
   ): Promise<{ expected: number; received: number; accepted: number; discrepancy: number; inventoryItemId: string | null; placed: number }> => {
     const { data } = await apiClient.post(`/orders/${orderId}/items/${itemId}/receive`, dto)

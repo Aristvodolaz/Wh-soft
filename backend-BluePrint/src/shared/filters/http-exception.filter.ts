@@ -48,6 +48,11 @@ export class HttpExceptionFilter implements ExceptionFilter {
       code = users ? 'PLAN_USER_LIMIT' : 'PLAN_WAREHOUSE_LIMIT';
       message = `Достигнут предел тарифа: ${users ? 'активных пользователей' : 'складов'} — ${detail}. Чтобы добавить ещё, смените тариф.`;
       details = { limit: Number(detail) };
+    } else if ((exception as { code?: unknown } | null)?.code === 'IV002') {
+      // enforce_cell_capacity() trigger: the goods do not fit the cell by weight or volume.
+      status = HttpStatus.UNPROCESSABLE_ENTITY;
+      code = 'CELL_CAPACITY';
+      message = (exception as Error).message;
     } else if (exception instanceof Error) {
       this.logger.error(`Unhandled error: ${exception.message}`, exception.stack);
     }

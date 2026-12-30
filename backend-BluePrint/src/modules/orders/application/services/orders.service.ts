@@ -371,6 +371,8 @@ export class OrdersService {
       lotNumber?: string | null;
       expiryDate?: string | null;
       serialNumber?: string | null;
+      /** Nothing more will come on this line: its receiving task closes with the shortage. */
+      closeLine?: boolean;
       performedBy: string;
     },
   ): Promise<ReceiptResult> {
@@ -384,8 +386,13 @@ export class OrdersService {
           inventoryItemId: receipt.inventoryItemId,
           quantity: receipt.accepted,
         });
-        await syncOrderTasks(sql, { tenantId, orderId, performedBy: input.performedBy });
       }
+      await syncOrderTasks(sql, {
+        tenantId,
+        orderId,
+        performedBy: input.performedBy,
+        closedLineId: input.closeLine ? orderItemId : null,
+      });
       return receipt;
     });
   }

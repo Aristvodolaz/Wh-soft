@@ -62,6 +62,8 @@ export async function syncOrderTasks(
     orderId: string;
     performedBy: string | null;
     inventoryItemId?: string | null;
+    /** Supply line that gets nothing more, although less than ordered was received. */
+    closedLineId?: string | null;
   },
 ): Promise<void> {
   const [order] = (await sql.query(`SELECT status FROM orders WHERE id = $1 AND tenant_id = $2`, [
@@ -80,13 +82,24 @@ export async function syncOrderTasks(
     return;
   }
 
-  const received = await openTasks(
-    sql,
-    `order_id = $2 AND type = 'RECEIVE' AND metadata->>'orderItemId' IN (
-       SELECT order_item_id::text FROM inbound_receipts WHERE tenant_id = $1 AND order_id = $2 AND accepted > 0)`,
-    [input.tenantId, input.orderId],
-  );
-  await reduceTasks(sql, input, received, 0);
+  const supply = (await sql.query(
+    `SELECT oi.id, CASE WHEN oi.id = $3::uuid THEN 0 ELSE GREATEST(oi.requested_quantity - COALESCE(SUM(r.accepted), 0), 0) END::int AS left_to_receive
+     FROM order_items oi
+     LEFT JOIN inbound_receipts r ON r.order_item_id = oi.id AND r.tenant_id = oi.tenant_id
+     WHERE oi.tenant_id = $1 AND oi.order_id = $2 AND EXISTS (
+       SELECT 1 FROM tasks t WHERE t.tenant_id = $1 AND t.order_id = $2 AND t.type = 'RECEIVE'
+         AND t.status IN ${OPEN} AND t.metadata->>'orderItemId' = oi.id::text)
+     GROUP BY oi.id ORDER BY oi.id`,
+    [input.tenantId, input.orderId, input.closedLineId ?? null],
+  )) as Array<{ id: string; left_to_receive: number }>;
+  for (const line of supply) {
+    const receipts = await openTasks(
+      sql,
+      `order_id = $2 AND type = 'RECEIVE' AND metadata->>'orderItemId' = $3`,
+      [input.tenantId, input.orderId, line.id],
+    );
+    await reduceTasks(sql, input, receipts, Number(line.left_to_receive));
+  }
 
   const lines = (await sql.query(
     `SELECT id, requested_quantity - picked_quantity AS left_to_pick FROM order_items oi

@@ -75,6 +75,8 @@ describePg('postgres order reserve', () => {
     await db.query('DROP SCHEMA IF EXISTS bp09 CASCADE');
     await db.query('CREATE SCHEMA bp09');
     await db.query('SET search_path TO bp09');
+    await db.query(`CREATE TABLE tenants (id uuid PRIMARY KEY, time_zone varchar NOT NULL)`);
+    await db.query(`INSERT INTO tenants VALUES ($1, 'UTC')`, [TENANT]);
     await db.query(
       `CREATE TABLE products (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, is_active boolean NOT NULL)`,
     );

@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import { AppException } from '../../../../shared/exceptions/app.exception';
+import { LOCAL_TODAY } from '../../../../shared/database/local-day';
 import { Sql } from '../../../inventory/application/services/stock-move';
 import { OrderStatus, STATUS_TRANSITIONS } from '../../domain/entities/order.entity';
 import { planLineReserve, ReservePolicy, ShortagePolicy } from './order-reserve';
@@ -27,6 +28,7 @@ interface LotRow {
   reserved_quantity: number | string;
   created_at: Date | string;
   expiry_date: Date | string | null;
+  expired: boolean;
 }
 
 function rows<T>(value: unknown): T[] {
@@ -116,7 +118,8 @@ export async function applyReserve(
   const productIds = [...new Set(lines.map((line) => line.product_id))];
   const lots = rows<LotRow>(
     await sql.query(
-      `SELECT id, product_id, quantity, reserved_quantity, created_at, expiry_date
+      `SELECT id, product_id, quantity, reserved_quantity, created_at, expiry_date,
+              COALESCE(expiry_date < ${LOCAL_TODAY}, false) AS expired
        FROM inventory_items
        WHERE tenant_id = $1 AND warehouse_id = $2 AND product_id = ANY($3::uuid[])
        ORDER BY id
@@ -126,8 +129,13 @@ export async function applyReserve(
   );
   const held = new Map(lots.map((lot) => [lot.id, Number(lot.reserved_quantity)]));
   const plans = lines.map((line) => {
-    const lineLots = lots
-      .filter((lot) => lot.product_id === line.product_id)
+    const ofProduct = lots.filter((lot) => lot.product_id === line.product_id);
+    // Goods are good through their expiry day. An expired lot stays in stock but goes to no order.
+    const expired = ofProduct
+      .filter((lot) => lot.expired)
+      .reduce((sum, lot) => sum + Number(lot.quantity) - (held.get(lot.id) ?? 0), 0);
+    const lineLots = ofProduct
+      .filter((lot) => !lot.expired)
       .map((lot) => ({
         id: lot.id,
         quantity: Number(lot.quantity),
@@ -139,8 +147,13 @@ export async function applyReserve(
       lineLots,
       Number(line.requested_quantity),
       input.policy,
-      input.shortage,
+      expired > 0 ? 'partial' : input.shortage,
     );
+    if (plan.short > 0 && input.shortage === 'reject') {
+      throw AppException.unprocessable(
+        `Не хватает ${plan.short} шт. годного товара: ещё ${expired} шт. с истёкшим сроком годности не резервируются`,
+      );
+    }
     for (const allocation of plan.allocations) {
       held.set(
         allocation.inventoryItemId,

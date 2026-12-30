@@ -25,6 +25,7 @@ interface JwtConfig {
   expiresIn: string;
   refreshSecret: string;
   refreshExpiresIn: string;
+  mobilePinExpiresIn: string;
 }
 
 /** Convert a JWT expiresIn string ('1h', '15m', '7d') to seconds. */
@@ -138,16 +139,15 @@ export class AuthService {
   /**
    * Issue a new device session. Other sessions for this user stay valid.
    */
-  async login(user: User): Promise<TokenResponseDto> {
+  async login(user: User, pin = false): Promise<TokenResponseDto> {
     const sessionId = randomUUID();
-    const tokens = await this.generateTokenPair(user, sessionId);
-    const jwtConfig = this.jwtConfig();
+    const tokens = await this.generateTokenPair(user, sessionId, pin);
     await this.sessions.create({
       id: sessionId,
       tenantId: user.tenantId,
       userId: user.id,
       refreshHash: digestRefreshToken(tokens.refreshToken),
-      expiresAt: new Date(Date.now() + parseTtlToSeconds(jwtConfig.refreshExpiresIn) * 1000),
+      expiresAt: new Date(Date.now() + parseTtlToSeconds(this.sessionTtl(pin)) * 1000),
     });
     await this.userRepository.updateLastLogin(user.id);
 
@@ -184,13 +184,13 @@ export class AuthService {
       throw AppException.unauthorized('Session is no longer valid');
     }
 
-    const tokens = await this.generateTokenPair(user, session.id);
-    const jwtConfig = this.jwtConfig();
+    const pin = payload.pin === true;
+    const tokens = await this.generateTokenPair(user, session.id, pin);
     const rotated = await this.sessions.rotate(
       session.id,
       presentedHash,
       digestRefreshToken(tokens.refreshToken),
-      new Date(Date.now() + parseTtlToSeconds(jwtConfig.refreshExpiresIn) * 1000),
+      new Date(Date.now() + parseTtlToSeconds(this.sessionTtl(pin)) * 1000),
     );
     if (rotated) return tokens;
 
@@ -251,7 +251,17 @@ export class AuthService {
     return jwtConfig;
   }
 
-  private async generateTokenPair(user: User, sessionId: string): Promise<TokenResponseDto> {
+  /** How long a session lives without a refresh. A PIN is short, so its session is too. */
+  private sessionTtl(pin: boolean): string {
+    const jwtConfig = this.jwtConfig();
+    return pin ? jwtConfig.mobilePinExpiresIn : jwtConfig.refreshExpiresIn;
+  }
+
+  private async generateTokenPair(
+    user: User,
+    sessionId: string,
+    pin: boolean,
+  ): Promise<TokenResponseDto> {
     const jwtConfig = this.jwtConfig();
     const accessPayload: JwtPayload = {
       sub: user.id,
@@ -267,6 +277,7 @@ export class AuthService {
       ...accessPayload,
       typ: 'refresh',
       jti: randomUUID(),
+      ...(pin ? { pin } : {}),
     };
 
     const [accessToken, refreshToken] = await Promise.all([
@@ -276,7 +287,7 @@ export class AuthService {
       }),
       this.jwtService.signAsync(refreshPayload, {
         secret: jwtConfig.refreshSecret,
-        expiresIn: jwtConfig.refreshExpiresIn,
+        expiresIn: this.sessionTtl(pin),
       }),
     ]);
 

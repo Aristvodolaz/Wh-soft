@@ -116,7 +116,7 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<IssuedTokens> {
-    return deliver(req, res, await this.authService.login(user));
+    return deliver(req, res, await this.authService.login(user, true));
   }
 
   /**

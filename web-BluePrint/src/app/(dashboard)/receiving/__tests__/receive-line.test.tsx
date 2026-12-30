@@ -36,7 +36,43 @@ it('sends lot, serial and expiry, repeats a lost receipt with the same command, 
   expect(receive.mock.calls[1][2].commandId).toBe(receive.mock.calls[0][2].commandId)
 
   fireEvent.click(screen.getByRole('button', { name: 'Разместить' }))
-  expect(await screen.findByText('Размещено: A-1')).toBeInTheDocument()
+  expect(await screen.findByText(/Размещено: A-1/)).toBeInTheDocument()
   expect(place.mock.calls[0][2]).toMatchObject({ inventoryItemId: 'i-1', cellId: 'cell-uuid' })
   expect(onChange).toHaveBeenLastCalledWith({ received: 1, placed: 1 })
+})
+
+it('receives one line in two lots, places each, and closes with a shortage', async () => {
+  const answer = { expected: 10, accepted: 0, placed: 0 }
+  const receive = jest
+    .spyOn(ordersApi, 'receive')
+    .mockResolvedValueOnce({ ...answer, received: 6, discrepancy: 4, inventoryItemId: 'i-1' })
+    .mockResolvedValueOnce({ ...answer, received: 9, discrepancy: 1, inventoryItemId: 'i-2' })
+  jest.spyOn(inventoryApi, 'scan').mockResolvedValue({ matchType: 'CELL', cellId: 'cell-uuid' })
+  const place = jest.spyOn(ordersApi, 'place').mockResolvedValue({ quantity: 3, cellId: 'cell-uuid' })
+  const onChange = jest.fn()
+  const item = { id: 'line-1', productId: 'p-1', requestedQuantity: 10, product: { name: 'Молоко', sku: 'M-1' } } as OrderItem
+  render(<ReceiveLine orderId="o-1" warehouseId="wh-1" item={item} onChange={onChange} />)
+  const fill = (label: string | RegExp, value: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } })
+
+  fill(/Факт/, '6')
+  fill('Партия', 'A')
+  fireEvent.click(screen.getByRole('button', { name: 'Принять' }))
+  expect(await screen.findByText('Принято: 6, осталось: 4')).toBeInTheDocument()
+
+  fill(/Факт/, '3')
+  fill('Партия', 'B')
+  fireEvent.click(screen.getByLabelText(/закрыть строку с недостачей 1/))
+  fireEvent.click(screen.getByRole('button', { name: 'Принять ещё партию' }))
+  expect(await screen.findByText('Принято: 9')).toBeInTheDocument()
+  expect(screen.queryByLabelText(/Факт/)).not.toBeInTheDocument()
+  expect(receive.mock.calls[0][2].closeLine).toBeUndefined()
+  expect(receive.mock.calls[1][2]).toMatchObject({ actualQuantity: 3, lotNumber: 'B', closeLine: true })
+  expect(receive.mock.calls[1][2].commandId).not.toBe(receive.mock.calls[0][2].commandId)
+
+  fireEvent.change(screen.getAllByLabelText(/Ячейка/)[1], { target: { value: 'A-2' } })
+  fireEvent.click(screen.getAllByRole('button', { name: 'Разместить' })[1])
+  expect(await screen.findByText('3 шт., партия B. Размещено: A-2')).toBeInTheDocument()
+  expect(place.mock.calls[0][2]).toMatchObject({ inventoryItemId: 'i-2' })
+  expect(onChange).toHaveBeenLastCalledWith({ received: 9, placed: 3 })
 })

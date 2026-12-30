@@ -280,7 +280,7 @@ describePg('terminal flow (PostgreSQL, migrated schema)', () => {
     expect(await status(t)).toBe('IN_PROGRESS');
   });
 
-  it('a second receipt of an already received line is refused, not silently dropped', async () => {
+  it('a supply line takes the rest in a second receipt; a third is refused, not silently dropped', async () => {
     const w = await world();
     const orderId = await supply(w, 5);
     const scan = { productId: w.productId, cellId: w.cellA };
@@ -289,9 +289,13 @@ describePg('terminal flow (PostgreSQL, migrated schema)', () => {
     ).toMatchObject({ outcome: 'APPLIED' });
     const second = await task(w, 'RECEIVE', { orderId });
     expect(await complete(w, second, { ...scan, quantity: 2 })).toMatchObject({
+      outcome: 'APPLIED',
+    });
+    const third = await task(w, 'RECEIVE', { orderId });
+    expect(await complete(w, third, { ...scan, quantity: 1 })).toMatchObject({
       outcome: 'REJECTED',
     });
-    expect(await status(second)).toBe('IN_PROGRESS');
+    expect(await status(third)).toBe('IN_PROGRESS');
   });
 
   it('unplaced units of two supplies join the balance row of the cell they are placed in', async () => {
