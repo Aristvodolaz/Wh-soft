@@ -610,10 +610,10 @@ function sqlOf(manager: { query: (text: string, params?: unknown[]) => Promise<u
  */
 async function lockDraft(manager: EntityManager, order: Order, refusal: string): Promise<void> {
   const [row] = rowsOf(
-    await manager.query(`SELECT status FROM orders WHERE id = $1 AND tenant_id = $2 FOR NO KEY UPDATE`, [
-      order.id,
-      order.tenantId,
-    ]),
+    await manager.query(
+      `SELECT status FROM orders WHERE id = $1 AND tenant_id = $2 FOR NO KEY UPDATE`,
+      [order.id, order.tenantId],
+    ),
   ) as Array<{ status: string }>;
   if (row?.status !== OrderStatus.DRAFT) throw AppException.unprocessable(refusal);
 }

@@ -236,10 +236,10 @@ export async function applyCancel(
   input: { tenantId: string; orderId: string },
 ): Promise<void> {
   const orders = rows<{ id: string; status: string }>(
-    await sql.query(`SELECT id, status FROM orders WHERE id = $1 AND tenant_id = $2 FOR NO KEY UPDATE`, [
-      input.orderId,
-      input.tenantId,
-    ]),
+    await sql.query(
+      `SELECT id, status FROM orders WHERE id = $1 AND tenant_id = $2 FOR NO KEY UPDATE`,
+      [input.orderId, input.tenantId],
+    ),
   );
   const order = orders[0];
   if (!order) throw AppException.notFound('Order', input.orderId);
