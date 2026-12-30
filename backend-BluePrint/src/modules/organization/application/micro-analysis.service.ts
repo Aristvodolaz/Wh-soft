@@ -3,6 +3,7 @@ import { DataSource } from 'typeorm';
 import { classifyDemand, AnalysisResult, ANALYSIS_WEEKS, ProductDemand } from '../domain/abc-xyz';
 import { Capability } from '../domain/capability.model';
 import { OrganizationService } from './organization.service';
+import { instantOf, localTime } from '../../../shared/database/local-day';
 
 @Injectable()
 export class MicroAnalysisService {
@@ -17,12 +18,12 @@ export class MicroAnalysisService {
     const rows: { productId: string; name: string; sku: string; wk: number; qty: number }[] =
       await this.dataSource.query(
         `SELECT m.product_id AS "productId", p.name, p.sku,
-              FLOOR(EXTRACT(EPOCH FROM (date_trunc('week', now()) - date_trunc('week', m.created_at))) / 604800)::int AS wk,
+              FLOOR(EXTRACT(EPOCH FROM (date_trunc('week', ${localTime('now()')}) - date_trunc('week', ${localTime('m.created_at')}))) / 604800)::int AS wk,
               SUM(m.quantity)::int AS qty
          FROM inventory_movements m
          JOIN products p ON p.id = m.product_id AND p.tenant_id = m.tenant_id
         WHERE m.tenant_id = $1 AND m.type = 'OUTBOUND' AND m.status = 'COMPLETED'
-          AND m.created_at >= date_trunc('week', now()) - ($2::int * interval '1 week')
+          AND m.created_at >= ${instantOf(`date_trunc('week', ${localTime('now()')}) - ($2::int * interval '1 week')`)}
           AND ($3::uuid[] IS NULL OR m.warehouse_id = ANY($3::uuid[]))
         GROUP BY m.product_id, p.name, p.sku, 4`,
         [tenantId, ANALYSIS_WEEKS - 1, allowed],

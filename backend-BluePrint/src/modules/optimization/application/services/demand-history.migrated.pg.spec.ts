@@ -25,6 +25,7 @@ describePg('demand history (PostgreSQL, migrated schema)', () => {
       database: process.env.ORDERS_PG_DATABASE,
       username: process.env.ORDERS_PG_USER,
       password: process.env.ORDERS_PG_PASSWORD,
+      extra: { options: '-c TimeZone=UTC' }, // CURRENT_DATE below is the day of the organization
       entities: [resolve(__dirname, '../../../../**/*.entity.ts')],
     });
     await ds.initialize();

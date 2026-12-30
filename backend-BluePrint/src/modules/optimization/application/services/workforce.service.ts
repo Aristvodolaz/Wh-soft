@@ -21,6 +21,7 @@ import {
   performance,
 } from '../../domain/workforce/live';
 import { LiveQueryDto, WorkloadQueryDto } from '../dto/optimization.dto';
+import { LOCAL_TODAY, SELECT_TODAY, localDay } from '../../../../shared/database/local-day';
 
 export interface WorkloadForecast {
   warehouseId: string;
@@ -176,11 +177,11 @@ export class WorkforceService {
       `
         SELECT assigned_to, type::text AS type, quantity,
                EXTRACT(EPOCH FROM (completed_at - COALESCE(started_at, assigned_at))) / 60.0 AS minutes,
-               to_char(COALESCE((
+               to_char(${localDay(`COALESCE((
                  SELECT MIN(s.starts_at) FROM employee_shifts s
                  WHERE s.tenant_id = t.tenant_id AND s.user_id = t.assigned_to AND s.warehouse_id = t.warehouse_id
                    AND s.starts_at <= t.completed_at AND s.ends_at > t.completed_at
-               ), completed_at)::date, 'YYYY-MM-DD') AS shift,
+               ), completed_at)`)}, 'YYYY-MM-DD') AS shift,
                completed_at >= NOW() - make_interval(days => $3) AS recent
         FROM tasks t
         WHERE tenant_id = $1 AND warehouse_id = $2 AND status = 'COMPLETED'
@@ -239,7 +240,7 @@ export class WorkforceService {
     }> = await this.dataSource.query(
       `
         SELECT id, type::text AS type, quantity, assigned_to,
-               to_char(due_at::date, 'YYYY-MM-DD') AS due_day
+               to_char(${localDay('due_at')}, 'YYYY-MM-DD') AS due_day
         FROM tasks
         WHERE tenant_id = $1 AND warehouse_id = $2 AND status IN ('PENDING','ASSIGNED','IN_PROGRESS')
         `,
@@ -257,7 +258,7 @@ export class WorkforceService {
     const staff: Array<{ id: string; first_name: string; last_name: string; day: string }> =
       await this.dataSource.query(
         `SELECT DISTINCT u.id, u.first_name, u.last_name,
-              to_char(GREATEST(s.starts_at::date, CURRENT_DATE), 'YYYY-MM-DD') AS day
+              to_char(GREATEST(${localDay('s.starts_at')}, ${LOCAL_TODAY}), 'YYYY-MM-DD') AS day
        FROM users u
        JOIN employee_warehouses w
          ON w.user_id = u.id AND w.tenant_id = u.tenant_id AND w.warehouse_id = $2
@@ -272,9 +273,7 @@ export class WorkforceService {
         .filter((s) => s.day === day)
         .map((s) => ({ userId: s.id, name: `${s.first_name} ${s.last_name}` }));
 
-    const [{ today }] = await this.dataSource.query(
-      `SELECT to_char(CURRENT_DATE, 'YYYY-MM-DD') AS today`,
-    );
+    const [{ today }] = await this.dataSource.query(SELECT_TODAY, [tenantId]);
 
     return {
       warehouseId,

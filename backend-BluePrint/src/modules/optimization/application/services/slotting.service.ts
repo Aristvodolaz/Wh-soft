@@ -23,6 +23,7 @@ import {
 import { createNextStep, lockWarehousePlans, openSlottingSteps } from './slotting-chain';
 import { rowsOf } from '../../../../shared/database/rows-of';
 import { ApplySlottingDto, SlottingQueryDto } from '../dto/optimization.dto';
+import { LOCAL_TODAY, localDay } from '../../../../shared/database/local-day';
 
 function definedOnly<T extends object>(o: T): Partial<T> {
   return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
@@ -299,11 +300,11 @@ export class SlottingService {
     const demandRows: Array<Record<string, string>> = (await sql.query(
       `
       SELECT product_id,
-             FLOOR((CURRENT_DATE - COALESCE(completed_at, created_at)::date) / 7)::int AS week,
+             FLOOR((${LOCAL_TODAY} - ${localDay('COALESCE(completed_at, created_at)')}) / 7)::int AS week,
              COUNT(*) AS picks, SUM(quantity) AS units
       FROM inventory_movements
       WHERE tenant_id = $1 AND warehouse_id = $2 AND type = 'OUTBOUND' AND status = 'COMPLETED'
-        AND COALESCE(completed_at, created_at)::date > CURRENT_DATE - ($3::int * 7)
+        AND ${localDay('COALESCE(completed_at, created_at)')} > ${LOCAL_TODAY} - ($3::int * 7)
       GROUP BY product_id, 2
       `,
       [tenantId, warehouseId, windowWeeks],

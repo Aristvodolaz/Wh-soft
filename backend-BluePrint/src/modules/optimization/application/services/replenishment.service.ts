@@ -13,6 +13,7 @@ import {
 import { DemandHistoryService } from './demand-history.service';
 import { lockWarehousePlans, openSlottingSteps } from './slotting-chain';
 import { ReplenishmentQueryDto } from '../dto/optimization.dto';
+import { LOCAL_TODAY, SELECT_TODAY, localDay } from '../../../../shared/database/local-day';
 
 export interface ReplenishmentItem {
   productId: string;
@@ -65,7 +66,7 @@ const SOURCE = `
   JOIN cells c ON c.id = ii.cell_id AND c.is_active
   JOIN zones z ON z.id = c.zone_id AND z.is_active AND z.type NOT IN ${NOT_STORAGE}
   WHERE ii.tenant_id = $1 AND ii.warehouse_id = $2 AND ii.product_id = $3 AND ii.cell_id <> $4
-    AND ii.quantity > ii.reserved_quantity AND (ii.expiry_date IS NULL OR ii.expiry_date >= CURRENT_DATE)
+    AND ii.quantity > ii.reserved_quantity AND (ii.expiry_date IS NULL OR ii.expiry_date >= ${LOCAL_TODAY})
   ORDER BY ii.expiry_date NULLS LAST, ii.created_at, ii.id LIMIT 1`;
 
 /** Units of the product that still fit into the cell; null = no limit. $1 tenant, $2 cell, $3 product. */
@@ -107,7 +108,7 @@ export class ReplenishmentService {
       await this.dataSource.query(
         `
         SELECT product_id,
-               to_char(COALESCE(completed_at, created_at)::date, 'YYYY-MM-DD') AS day,
+               to_char(${localDay('COALESCE(completed_at, created_at)')}, 'YYYY-MM-DD') AS day,
                SUM(quantity) AS qty
         FROM inventory_movements
         WHERE tenant_id = $1 AND warehouse_id = $2
@@ -136,7 +137,7 @@ export class ReplenishmentService {
         SELECT ii.product_id, ii.cell_id, SUM(ii.quantity) AS qty,
                SUM(ii.quantity - ii.reserved_quantity) AS free,
                COALESCE(SUM(ii.quantity - ii.reserved_quantity)
-                 FILTER (WHERE ii.expiry_date IS NULL OR ii.expiry_date >= CURRENT_DATE), 0) AS usable
+                 FILTER (WHERE ii.expiry_date IS NULL OR ii.expiry_date >= ${LOCAL_TODAY}), 0) AS usable
         FROM inventory_items ii
         JOIN cells c ON c.id = ii.cell_id AND c.is_active
         JOIN zones z ON z.id = c.zone_id AND z.is_active AND z.type NOT IN ${NOT_STORAGE}
@@ -178,9 +179,7 @@ export class ReplenishmentService {
     );
     const openSet = new Set(openTasks.map((t) => t.product_id));
 
-    const [{ today }] = await this.dataSource.query(
-      `SELECT to_char(CURRENT_DATE, 'YYYY-MM-DD') AS today`,
-    );
+    const [{ today }] = await this.dataSource.query(SELECT_TODAY, [tenantId]);
     const byProduct = new Map<string, Array<{ day: string; qty: number }>>();
     const loaded = await this.history.loadForForecast(
       tenantId,

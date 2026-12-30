@@ -10,7 +10,7 @@ import {
   TaskTypeBreakdownDto,
   WarehouseUtilizationDto,
 } from '../dto/analytics-response.dto';
-import { dayBounds, warehouseDay } from './kpi-stock';
+import { instantOf, LOCAL_TODAY } from '../../../../shared/database/local-day';
 
 @Injectable()
 export class AnalyticsService {
@@ -111,13 +111,7 @@ export class AnalyticsService {
 
   // ── Tasks Summary ─────────────────────────────────────────────────────────────
 
-  async getTasksSummary(
-    tenantId: string,
-    warehouseId: string,
-    timeZone = 'UTC',
-    now = new Date(),
-  ): Promise<TasksSummaryDto> {
-    const bounds = dayBounds(warehouseDay(now, timeZone), timeZone);
+  async getTasksSummary(tenantId: string, warehouseId: string): Promise<TasksSummaryDto> {
     const rows = await this.dataSource.query(
       `
       SELECT
@@ -131,10 +125,9 @@ export class AnalyticsService {
       FROM tasks
       WHERE tenant_id = $1
         AND warehouse_id = $2
-        AND created_at >= $3
-        AND created_at < $4
+        AND created_at >= ${instantOf(`${LOCAL_TODAY}::timestamp`)}
       `,
-      [tenantId, warehouseId, bounds.start.toISOString(), bounds.end.toISOString()],
+      [tenantId, warehouseId],
     );
 
     const r = rows[0];

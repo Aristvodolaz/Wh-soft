@@ -9,6 +9,7 @@ import {
   LineError,
   parseDemandCsv,
 } from '../../domain/forecasting/demand-history';
+import { LOCAL_TODAY, SELECT_TODAY } from '../../../../shared/database/local-day';
 
 export interface DemandHistorySummary {
   rows: number;
@@ -57,9 +58,7 @@ export class DemandHistoryService {
     dryRun: boolean,
   ): Promise<DemandImportReport> {
     await this.scope.assertCommand({ tenantId, warehouseId });
-    const [{ today }] = await this.dataSource.query(
-      `SELECT to_char(CURRENT_DATE, 'YYYY-MM-DD') AS today`,
-    );
+    const [{ today }] = await this.dataSource.query(SELECT_TODAY, [tenantId]);
     let parsed: ReturnType<typeof parseDemandCsv>;
     try {
       parsed = parseDemandCsv(decodeCsv(file), today);
@@ -152,7 +151,7 @@ export class DemandHistoryService {
     const rows: Array<{ product_id: string; day: string; quantity: string }> =
       await this.dataSource.query(
         `SELECT product_id, to_char(day, 'YYYY-MM-DD') AS day, quantity FROM demand_history
-         WHERE tenant_id = $1 AND warehouse_id = $2 AND day > CURRENT_DATE - $3::int`,
+         WHERE tenant_id = $1 AND warehouse_id = $2 AND day > ${LOCAL_TODAY} - $3::int`,
         [tenantId, warehouseId, windowDays],
       );
     if (rows.length === 0) return [];
