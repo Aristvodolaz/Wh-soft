@@ -61,11 +61,16 @@ jest.mock('@/features/users/api/use-users', () => ({
   userKeys: { all: ['users'] },
 }))
 
+jest.mock('@/features/warehouses/api/use-warehouses', () => ({
+  useWarehouses: () => ({ data: [{ id: 'w1', name: 'Юг' }, { id: 'w2', name: 'Север' }] }),
+}))
+
 jest.mock('@/features/employees/api/employees-api', () => ({
   employeesApi: {
     create: jest.fn().mockResolvedValue({ id: 'new' }),
     updateProfile: jest.fn().mockResolvedValue(undefined),
     changeRole: jest.fn().mockResolvedValue(undefined),
+    setWarehouseAccess: jest.fn().mockResolvedValue(undefined),
     deactivate: jest.fn().mockResolvedValue(undefined),
   },
 }))
@@ -79,6 +84,7 @@ const sampleEmployee = {
   email: 'ivan@acme.com',
   role: Role.WORKER,
   isActive: true,
+  readWarehouseIds: null,
   createdAt: '2026-01-01T00:00:00Z',
 }
 
@@ -245,6 +251,22 @@ describe('EmployeesPage', () => {
       })
       expect(employeesApi.changeRole).toHaveBeenCalledWith(sampleEmployee.id, Role.MANAGER)
     })
+  })
+
+  it('shows and limits the warehouses a person can open', async () => {
+    show([sampleEmployee, { ...sampleEmployee, id: 'id-2', email: 'p@x.com', readWarehouseIds: ['w2'] }])
+    render(<EmployeesPage />)
+    expect(screen.getByText('ivan@acme.com').closest('tr')).toHaveTextContent('Все склады')
+    expect(screen.getByText('p@x.com').closest('tr')).toHaveTextContent('Север')
+
+    fireEvent.click(screen.getAllByRole('button', { name: /Доступ к складам/ })[0])
+    const dialog = within(screen.getByRole('dialog'))
+    fireEvent.click(dialog.getByLabelText('Только выбранные'))
+    expect(dialog.getByRole('button', { name: 'Сохранить' })).toBeDisabled() // nothing chosen would lock the person out
+    fireEvent.click(dialog.getByLabelText('Юг'))
+    fireEvent.click(dialog.getByRole('button', { name: 'Сохранить' }))
+    await waitFor(() => expect(employeesApi.setWarehouseAccess).toHaveBeenCalledWith(sampleEmployee.id, ['w1']))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 
   it('opens detail modal on row click', async () => {

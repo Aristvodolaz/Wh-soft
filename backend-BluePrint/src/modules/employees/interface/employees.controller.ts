@@ -13,6 +13,8 @@ import {
 import { AuthGuard } from '@nestjs/passport';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
+  ArrayNotEmpty,
+  IsArray,
   IsEnum,
   IsISO8601,
   IsOptional,
@@ -20,6 +22,7 @@ import {
   IsUUID,
   Matches,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
 import { CurrentUser, JwtPayload } from '../../../shared/decorators/current-user.decorator';
 import { Roles } from '../../../shared/decorators/roles.decorator';
@@ -49,6 +52,15 @@ class RoleDto {
 
 class PinDto {
   @IsString() @Matches(/^\d{4,6}$/) pin: string;
+}
+
+class WarehouseAccessDto {
+  /** null opens every warehouse. The key is required, so an empty body cannot widen access. */
+  @ValidateIf((dto: WarehouseAccessDto) => dto.warehouseIds !== null)
+  @IsArray()
+  @ArrayNotEmpty()
+  @IsUUID(undefined, { each: true })
+  warehouseIds: string[] | null;
 }
 
 class ShiftDto {
@@ -104,6 +116,17 @@ export class EmployeesController {
     @Body() dto: PinDto,
   ) {
     return this.employees.setPin(actor, id, dto.pin);
+  }
+
+  @Put(':id/warehouse-access')
+  @HttpCode(204)
+  @WarehouseSelfScoped()
+  warehouseAccess(
+    @CurrentUser() actor: JwtPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: WarehouseAccessDto,
+  ) {
+    return this.employees.setWarehouseAccess(actor, id, dto.warehouseIds);
   }
 
   @Post(':id/shifts')

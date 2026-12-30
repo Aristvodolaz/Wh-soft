@@ -24,6 +24,9 @@ export const employeesApi = {
     const { data } = await apiClient.patch(`/employees/${id}/role`, { role })
     return data
   },
+  setWarehouseAccess: async (id: string, warehouseIds: string[] | null) => {
+    await apiClient.put(`/employees/${id}/warehouse-access`, { warehouseIds })
+  },
   deactivate: async (id: string) => {
     const { data } = await apiClient.post(`/employees/${id}/deactivate`)
     return data

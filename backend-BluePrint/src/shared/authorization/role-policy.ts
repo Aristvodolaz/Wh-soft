@@ -20,7 +20,7 @@ export const MANAGEABLE_ROLES: Readonly<Record<string, readonly Role[]>> = {
 };
 
 /** CREATE and CHANGE_ROLE carry a new role; EDIT covers profile, PIN and shifts. */
-export type RoleAction = 'CREATE' | 'EDIT' | 'CHANGE_ROLE' | 'DEACTIVATE';
+export type RoleAction = 'CREATE' | 'EDIT' | 'CHANGE_ROLE' | 'CHANGE_ACCESS' | 'DEACTIVATE';
 
 export interface RoleActor {
   id: string;
@@ -29,7 +29,7 @@ export interface RoleActor {
 
 /**
  * `target.role` is the current role (the new role for CREATE). `newRole` is required for CHANGE_ROLE.
- * Fails closed on unknown roles. Nobody changes or deactivates their own account.
+ * Fails closed on unknown roles. Nobody changes the role or warehouse access of their own account, or deactivates it.
  */
 export function canManageRole(
   actor: RoleActor,
@@ -40,7 +40,7 @@ export function canManageRole(
   const allowed = (MANAGEABLE_ROLES[actor.role] ?? []) as readonly string[];
   if (!allowed.includes(target.role)) return false;
   const self = target.id !== undefined && target.id === actor.id;
-  if (self && (action === 'CHANGE_ROLE' || action === 'DEACTIVATE')) return false;
+  if (self && action !== 'CREATE' && action !== 'EDIT') return false;
   if (action === 'CHANGE_ROLE') return newRole !== undefined && allowed.includes(newRole);
   return true;
 }

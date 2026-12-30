@@ -45,6 +45,7 @@ export class UsersController {
       lastName: u.lastName,
       role: u.role,
       isActive: u.isActive,
+      readWarehouseIds: u.readWarehouseIds ?? null,
       lastLoginAt: u.lastLoginAt,
       createdAt: u.createdAt,
     }));

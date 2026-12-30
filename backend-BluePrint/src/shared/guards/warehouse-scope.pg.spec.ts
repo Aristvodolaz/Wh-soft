@@ -447,6 +447,77 @@ describePg('warehouse scope (PostgreSQL, HTTP)', () => {
     expect(await list(free.body.id)).toBeNull();
   });
 
+  it('warehouse access is set within the list of the administrator and closes work elsewhere', async () => {
+    const id = randomUUID();
+    const task = randomUUID();
+    await ds.query(
+      `INSERT INTO users (id, tenant_id, first_name, last_name, email, role) VALUES ($1,$2,'A','B',$3,'WORKER')`,
+      [id, t.tenant, `${id}@example.invalid`],
+    );
+    const set = (warehouseIds: unknown, user = id) =>
+      http().put(`/employees/${user}/warehouse-access`).send({ warehouseIds });
+    const list = async () =>
+      (await ds.query(`SELECT read_warehouse_ids AS ids FROM users WHERE id = $1`, [id]))[0].ids;
+
+    as([t.a], 'SUPER_ADMIN', t.admin);
+    await set([t.a]).expect(403); // an employee without a restriction is outside a limited administrator's reach
+
+    as(null, 'SUPER_ADMIN', t.admin);
+    await set(undefined).expect(400);
+    await set([]).expect(400);
+    await set([randomUUID()]).expect(404);
+    await set([t.a], t.admin).expect(403); // nobody changes their own access
+    await http().put(`/employees/${id}/warehouses/${t.b}`).expect(204);
+    await ds.query(
+      `INSERT INTO tasks (id, tenant_id, warehouse_id, type, status, priority, title, assigned_to, assigned_at)
+       VALUES ($1,$2,$3,'COUNT','ASSIGNED','NORMAL','T',$4, now())`,
+      [task, t.tenant, t.b, id],
+    );
+    await set([t.a]).expect(409);
+    expect(await list()).toBeNull();
+    await ds.query(`UPDATE tasks SET status = 'CANCELLED' WHERE id = $1`, [task]);
+    await set([t.a, t.a.toUpperCase()]).expect(204);
+    expect(await list()).toEqual([t.a]);
+    expect(
+      await ds.query(`SELECT warehouse_id FROM employee_warehouses WHERE user_id = $1`, [id]),
+    ).toEqual([]);
+    await http().put(`/employees/${id}/warehouses/${t.b}`).expect(422); // no access, so no work there
+    await http().put(`/employees/${id}/warehouses/${t.a}`).expect(204);
+
+    as([t.a], 'SUPER_ADMIN', t.admin);
+    await set([t.a, t.b]).expect(403);
+    await set(null).expect(403);
+    await set([t.a]).expect(204);
+
+    as(null, 'SUPER_ADMIN', t.admin);
+    await set(null).expect(204);
+    expect(await list()).toBeNull();
+    const audit = await ds.query(
+      `SELECT detail FROM admin_actions WHERE target_id = $1 AND action = 'WAREHOUSE_ACCESS' ORDER BY created_at`,
+      [id],
+    );
+    expect(audit[0].detail).toEqual({ from: null, to: [t.a] });
+    expect(audit).toHaveLength(3);
+  });
+
+  it('the last administrator with every warehouse cannot be limited', async () => {
+    const other = randomUUID();
+    await ds.query(
+      `INSERT INTO users (id, tenant_id, first_name, last_name, email, role) VALUES ($1,$2,'A','B',$3,'SUPER_ADMIN')`,
+      [other, t.tenant, `${other}@example.invalid`],
+    );
+    // The state after the other half of a race: the actor's token is still unrestricted, its row is not.
+    await ds.query(`UPDATE users SET read_warehouse_ids = $2 WHERE id = $1`, [t.admin, [t.a]]);
+    as(null, 'SUPER_ADMIN', t.admin);
+    const limit = () =>
+      http()
+        .put(`/employees/${other}/warehouse-access`)
+        .send({ warehouseIds: [t.a] });
+    await limit().expect(409);
+    await ds.query(`UPDATE users SET read_warehouse_ids = NULL WHERE id = $1`, [t.admin]);
+    await limit().expect(204);
+  });
+
   it('a warehouse can be created with and without a restriction', async () => {
     for (const read of [[t.a], null]) {
       as(read, 'SUPER_ADMIN', t.admin);

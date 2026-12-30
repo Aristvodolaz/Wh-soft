@@ -33,7 +33,7 @@ async function audit(
 
 /**
  * Server-side role policy for every employee write. Runs inside the caller's transaction.
- * Role changes and deactivation first lock the tenant's active SUPER_ADMIN rows in id order, so two
+ * Role changes, warehouse access and deactivation first lock the tenant's active SUPER_ADMIN rows in id order, so two
  * concurrent demotions serialise and the second one sees the first. The actor's role is re-read here,
  * not taken from the token. Returns the locked target row (null for CREATE).
  * `allowed` is the actor's warehouse allowlist: the target must have its own list, and inside this one.
@@ -49,7 +49,7 @@ async function authorize(
     allowed?: string[] | null;
   },
 ): Promise<{ role: string; isActive: boolean } | null> {
-  const guardsAdmins = input.action === 'CHANGE_ROLE' || input.action === 'DEACTIVATE';
+  const guardsAdmins = input.action !== 'CREATE' && input.action !== 'EDIT';
   const admins = guardsAdmins
     ? ((await sql.query(
         `SELECT id FROM users WHERE tenant_id = $1 AND role = 'SUPER_ADMIN' AND is_active = true
@@ -245,6 +245,71 @@ export async function changeEmployeeRole(
   });
 }
 
+/**
+ * `warehouseIds` null opens every warehouse. Nobody grants more than their own list (`allowed`).
+ * The list is read from the database on every request, so open sessions follow it without a new sign-in.
+ * Closed warehouses also stop offering the employee for tasks and shifts.
+ */
+export async function setWarehouseAccess(
+  sql: Sql,
+  input: {
+    tenantId: string;
+    actorId: string;
+    userId: string;
+    warehouseIds: string[] | null;
+    allowed?: string[] | null;
+  },
+): Promise<void> {
+  const target = await authorize(sql, { ...input, action: 'CHANGE_ACCESS' });
+  const { allowed } = input;
+  const ids = input.warehouseIds && [...new Set(input.warehouseIds.map((id) => id.toLowerCase()))];
+  if (Array.isArray(allowed) && !ids?.every((id) => allowed.includes(id))) {
+    throw new AppException(
+      'WAREHOUSE_ACCESS_DENIED',
+      'Нельзя выдать доступ шире вашего списка складов.',
+      HttpStatus.FORBIDDEN,
+    );
+  }
+  if (ids) {
+    const known = await sql.query(
+      `SELECT id FROM warehouses WHERE tenant_id = $1 AND id = ANY($2::uuid[])`,
+      [input.tenantId, ids],
+    );
+    if (known.length !== ids.length) throw AppException.notFound('Warehouse', ids.join(', '));
+    await assertNoOpenWork(sql, input, '<> ALL', ids);
+    await sql.query(
+      `DELETE FROM employee_warehouses
+       WHERE tenant_id = $1 AND user_id = $2 AND warehouse_id <> ALL($3::uuid[])`,
+      [input.tenantId, input.userId, ids],
+    );
+  }
+  const [before] = (await sql.query(
+    `SELECT read_warehouse_ids AS ids FROM users WHERE id = $1 AND tenant_id = $2`,
+    [input.userId, input.tenantId],
+  )) as Array<{ ids: string[] | null }>;
+  await sql.query(
+    `UPDATE users SET read_warehouse_ids = $3::uuid[] WHERE id = $1 AND tenant_id = $2`,
+    [input.userId, input.tenantId, ids],
+  );
+  if (ids && target!.role === 'SUPER_ADMIN') {
+    // Two administrators limiting each other at once would leave nobody able to lift the limits.
+    const free = await sql.query(
+      `SELECT 1 FROM users WHERE tenant_id = $1 AND role = 'SUPER_ADMIN' AND is_active
+         AND read_warehouse_ids IS NULL LIMIT 1`,
+      [input.tenantId],
+    );
+    if (!free.length)
+      throw AppException.conflict('At least one administrator must keep access to every warehouse');
+  }
+  await audit(sql, {
+    tenantId: input.tenantId,
+    actorId: input.actorId,
+    action: 'WAREHOUSE_ACCESS',
+    targetId: input.userId,
+    detail: { from: before.ids, to: ids },
+  });
+}
+
 /** Deactivation removes sign-in and open sessions. */
 export async function deactivateEmployee(
   sql: Sql,
@@ -374,7 +439,30 @@ export async function cancelEmployeeShift(
   });
 }
 
-/** Lets an existing employee get tasks and shifts on one more warehouse. Repeating it changes nothing. */
+async function assertNoOpenWork(
+  sql: Sql,
+  input: { tenantId: string; userId: string },
+  match: '= ANY' | '<> ALL',
+  warehouseIds: string[],
+): Promise<void> {
+  const busy = await sql.query(
+    `SELECT 1 AS busy FROM tasks
+     WHERE tenant_id = $1 AND assigned_to = $2 AND warehouse_id ${match}($3::uuid[])
+       AND status IN ('ASSIGNED','IN_PROGRESS')
+     UNION ALL
+     SELECT 1 FROM employee_shifts
+     WHERE tenant_id = $1 AND user_id = $2 AND warehouse_id ${match}($3::uuid[]) AND ends_at > now()
+     LIMIT 1`,
+    [input.tenantId, input.userId, warehouseIds],
+  );
+  if (busy.length)
+    throw AppException.conflict('Employee still has open tasks or shifts on this warehouse');
+}
+
+/**
+ * Lets an existing employee get tasks and shifts on one more warehouse. Repeating it changes nothing.
+ * Refused when the employee's own access list excludes it: they could not open the work given to them.
+ */
 export async function attachEmployee(
   sql: Sql,
   input: { tenantId: string; actorId: string; userId: string; warehouseId: string },
@@ -391,6 +479,13 @@ export async function attachEmployee(
     input.tenantId,
   ]);
   if (!warehouse.length) throw AppException.notFound('Warehouse', input.warehouseId);
+  const open = await sql.query(
+    `SELECT 1 FROM users WHERE id = $1 AND tenant_id = $2
+       AND (read_warehouse_ids IS NULL OR $3::uuid = ANY(read_warehouse_ids))`,
+    [input.userId, input.tenantId, input.warehouseId],
+  );
+  if (!open.length)
+    throw AppException.unprocessable('Employee has no access to this warehouse; grant it first');
   const added = await sql.query(
     `INSERT INTO employee_warehouses (tenant_id, user_id, warehouse_id) VALUES ($1, $2, $3)
      ON CONFLICT DO NOTHING RETURNING user_id`,
@@ -417,22 +512,11 @@ export async function detachEmployee(
     userId: input.userId,
     action: 'EDIT',
   });
-  const key = [input.tenantId, input.userId, input.warehouseId];
-  const busy = await sql.query(
-    `SELECT 1 AS busy FROM tasks
-     WHERE tenant_id = $1 AND assigned_to = $2 AND warehouse_id = $3 AND status IN ('ASSIGNED','IN_PROGRESS')
-     UNION ALL
-     SELECT 1 FROM employee_shifts
-     WHERE tenant_id = $1 AND user_id = $2 AND warehouse_id = $3 AND ends_at > now()
-     LIMIT 1`,
-    key,
-  );
-  if (busy.length)
-    throw AppException.conflict('Employee still has open tasks or shifts on this warehouse');
+  await assertNoOpenWork(sql, input, '= ANY', [input.warehouseId]);
   const removed = await sql.query(
     `DELETE FROM employee_warehouses
      WHERE tenant_id = $1 AND user_id = $2 AND warehouse_id = $3 RETURNING user_id`,
-    key,
+    [input.tenantId, input.userId, input.warehouseId],
   );
   if (!removed.length) return;
   await audit(sql, {

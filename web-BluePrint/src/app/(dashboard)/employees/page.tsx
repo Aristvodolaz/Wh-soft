@@ -5,9 +5,12 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import { roleFromServer, type EmployeeProfile } from '@/features/employees/store/employee-store'
 import { employeesApi } from '@/features/employees/api/employees-api'
 import { useUsers, userKeys } from '@/features/users/api/use-users'
+import type { TenantUser } from '@/features/users/api/users-api'
 import { useAuthStore } from '@/features/auth/store/auth-store'
-import { useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { isAxiosError } from 'axios'
 import { useEmployeeKpi } from '@/features/analytics/api/use-analytics'
+import { useWarehouses } from '@/features/warehouses/api/use-warehouses'
 import { useTasks, useAssignTask } from '@/features/tasks/api/use-tasks'
 import { Card, CardHeader, CardContent } from '@/shared/ui/card'
 import { KpiCard } from '@/shared/ui/kpi-card'
@@ -21,13 +24,14 @@ import { EmptyState } from '@/shared/ui/empty-state'
 import { QueryError } from '@/shared/ui/query-error'
 import { Table } from '@/shared/ui/table'
 import { AssignTaskForm } from '@/widgets/tasks/assign-task-form'
+import { WarehouseAccessForm } from '@/widgets/employees/warehouse-access-form'
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend,
 } from 'recharts'
 import {
   Users, Search, CheckCircle, XCircle, Clock, Target,
   Plus, Pencil, Trash2, BarChart2, ListTodo, UserCircle,
-  X, Zap, ClipboardList, Shuffle, Copy, Check,
+  X, Zap, ClipboardList, Shuffle, Copy, Check, Warehouse,
 } from 'lucide-react'
 import { formatDate } from '@/shared/lib/format'
 import type { EmployeeKpi } from '@/entities/analytics/types'
@@ -723,6 +727,8 @@ export default function EmployeesPage() {
   const searchParams = useSearchParams()
   const queryClient = useQueryClient()
   const warehouseId = useAuthStore((s) => s.selectedWarehouseId)
+  const ownId = useAuthStore((s) => s.user?.sub)
+  const warehouses = useWarehouses().data
   const usersQuery = useUsers()
   const tenantUsers = usersQuery.data
   const tasksQuery = useTasks()
@@ -747,6 +753,33 @@ export default function EmployeesPage() {
   const [assignEmployee, setAssignEmployee] = useState<EmployeeProfile | null>(null)
   const [assignOpen, setAssignOpen] = useState(false)
   const [deleteConfirm, setDeleteConfirm] = useState<EmployeeProfile | null>(null)
+
+  const [accessFor, setAccessFor] = useState<TenantUser | null>(null)
+  const saveAccess = useMutation({
+    mutationFn: ({ id, warehouseIds }: { id: string; warehouseIds: string[] | null }) =>
+      employeesApi.setWarehouseAccess(id, warehouseIds),
+    onSuccess: () => {
+      toast.success('Доступ к складам изменён')
+      setAccessFor(null)
+      return queryClient.invalidateQueries({ queryKey: userKeys.all })
+    },
+    onError: (err) => {
+      const status = isAxiosError(err) ? err.response?.status : undefined
+      toast.error(
+        status === 409
+          ? 'Сначала закройте задачи и смены сотрудника на закрываемых складах. Хотя бы у одного администратора должны остаться все склады'
+          : status === 403
+            ? 'Нет прав: нельзя менять свой доступ и выдавать шире своего'
+            : 'Не удалось изменить доступ',
+      )
+    },
+  })
+
+  const accessLabel = (ids: string[] | null) => {
+    if (!ids) return 'Все склады'
+    if (ids.length === 1) return warehouses?.find((w) => w.id === ids[0])?.name ?? 'Складов: 1'
+    return `Складов: ${ids.length}`
+  }
 
   // URL-driven filters
   const roleFilter = searchParams.get('role') as Role | null
@@ -990,9 +1023,12 @@ export default function EmployeesPage() {
               ),
             },
             {
-              key: 'hiredAt',
-              header: 'Принят',
-              render: (e) => e.hiredAt ? formatDate(e.hiredAt) : '—',
+              key: 'access',
+              header: 'Доступ к складам',
+              render: (e) => {
+                const user = tenantUsers?.find((u) => u.id === e.id)
+                return user && <span className="text-sm">{accessLabel(user.readWarehouseIds)}</span>
+              },
             },
             {
               key: 'workload',
@@ -1043,6 +1079,21 @@ export default function EmployeesPage() {
                   >
                     <Pencil className="h-3.5 w-3.5" />
                   </Button>
+                  {e.id !== ownId && (
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      title="Доступ к складам"
+                      aria-label={`Доступ к складам: ${e.firstName} ${e.lastName}`}
+                      disabled={!warehouses}
+                      onClick={(ev) => {
+                        ev.stopPropagation()
+                        setAccessFor(tenantUsers?.find((u) => u.id === e.id) ?? null)
+                      }}
+                    >
+                      <Warehouse aria-hidden className="h-3.5 w-3.5" />
+                    </Button>
+                  )}
                   <Button
                     size="xs"
                     variant="ghost"
@@ -1094,6 +1145,17 @@ export default function EmployeesPage() {
 
       {assignOpen && (
         <AssignTaskModal onClose={() => setAssignOpen(false)} />
+      )}
+
+      {accessFor && warehouses && (
+        <WarehouseAccessForm
+          name={`${accessFor.firstName} ${accessFor.lastName}`}
+          current={accessFor.readWarehouseIds}
+          warehouses={warehouses}
+          busy={saveAccess.isPending}
+          onSave={(warehouseIds) => saveAccess.mutate({ id: accessFor.id, warehouseIds })}
+          onClose={() => setAccessFor(null)}
+        />
       )}
 
       {/* Delete confirm */}

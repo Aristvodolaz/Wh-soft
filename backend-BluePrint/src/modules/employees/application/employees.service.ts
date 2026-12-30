@@ -12,6 +12,7 @@ import {
   deactivateEmployee,
   detachEmployee,
   setEmployeePin,
+  setWarehouseAccess,
   updateEmployeeProfile,
 } from './employee-admin';
 import { rowsOf } from '../../../shared/database/rows-of';
@@ -94,6 +95,18 @@ export class EmployeesService {
         allowed: actor.read_warehouses,
         userId,
         pin,
+      }),
+    );
+  }
+
+  setWarehouseAccess(actor: JwtPayload, userId: string, warehouseIds: string[] | null) {
+    return this.dataSource.transaction((manager) =>
+      setWarehouseAccess(sqlOf(manager), {
+        tenantId: actor.tenantId,
+        actorId: actor.sub,
+        allowed: actor.read_warehouses,
+        userId,
+        warehouseIds,
       }),
     );
   }

@@ -63,6 +63,7 @@ const SELF_SCOPED = [
   'POST tasks/:taskId/fail',
   'POST tasks/:taskId/start',
   'POST warehouses', // the new warehouse is in nobody's list yet, and the reply shows only itself
+  'PUT employees/:id/warehouse-access', // same check as PATCH employees
   'PUT optimization/vehicles/:vehicleId',
 ];
 

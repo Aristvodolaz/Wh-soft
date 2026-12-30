@@ -8,6 +8,8 @@ export interface TenantUser {
   lastName: string
   role: Role
   isActive: boolean
+  /** null means every warehouse. */
+  readWarehouseIds: string[] | null
   lastLoginAt: string | null
   createdAt: string
 }
