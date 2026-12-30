@@ -21,6 +21,7 @@
    | `DB_OWNER_USER`, `DB_OWNER_PASSWORD` | владелец таблиц, только для миграций и копий |
    | `DB_USER`, `DB_PASSWORD` | другое имя и другой пароль, роль API |
    | `REDIS_PASSWORD`, `JWT_SECRET`, `JWT_REFRESH_SECRET` | три разных значения `openssl rand -hex 32` |
+   | `TWO_FACTOR_KEY` | ещё одно значение `openssl rand -hex 32`; без него администратор не сможет включить вход по коду. Храните отдельно от копий базы |
 
 2. Проверьте сервер и настройки: `sh deploy/wms.sh check`. Затем запустите: `docker compose up -d --build --wait`.
 3. Откройте `https://<WMS_DOMAIN>/login`.

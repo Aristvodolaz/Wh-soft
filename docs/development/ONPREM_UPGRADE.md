@@ -39,7 +39,7 @@ docker compose exec -T postgres psql -U <старый DB_USER> -d wms_db -c "SEL
 
    | Переменная | Значение |
    |---|---|
-   | `DB_OWNER_USER`, `DB_OWNER_PASSWORD` | **старые** `DB_USER` и `DB_PASSWORD` |
+   | `DB_OWNER_USER`, `DB_OWNER_PASSWORD` | **старые** `DB_USER` и `DB_PASSWORD`. Под владельцем таблиц новая версия API не запустится |
    | `DB_USER`, `DB_PASSWORD` | **новое** имя, например `wms_api`, и новый пароль |
    | `REDIS_PASSWORD` | обязателен |
    | `JWT_SECRET`, `JWT_REFRESH_SECRET` | не короче 32 символов, разные |
