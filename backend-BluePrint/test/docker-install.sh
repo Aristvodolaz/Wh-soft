@@ -43,9 +43,16 @@ warehouses() {
   expect "saved warehouse is present $1" "$(grep -c '"INSTALL-1"' body.json)" 1
 }
 
+step 'Check before the start'
+sed 's|^DB_USER=.*|DB_USER=wms_owner|' .env > .env.good && mv .env .env.keep && mv .env.good .env
+expect 'one role for the API and the tables is noticed' "$(sh deploy/wms.sh check | grep -c 'должны различаться')" 1
+mv .env.keep .env
+sh deploy/wms.sh check || true # the free space of this machine is not the subject
+
 step 'Start'
 docker compose up -d --build --wait --wait-timeout 300
 docker compose cp proxy:/data/caddy/pki/authorities/local/root.crt root.crt
+expect 'every service is checked and healthy' "$(docker compose ps -q | xargs docker inspect -f '{{.State.Health.Status}}' | sort | uniq -c | xargs)" '6 healthy'
 
 step 'Proxy'
 expect 'HTTP is redirected to HTTPS' "$(curl -s -o /dev/null -w '%{redirect_url}' http://localhost/login)" https://localhost/login
@@ -84,10 +91,14 @@ warehouses 'after creation'
 
 step 'Copy and restore into a new database'
 docker compose exec -T backup sh /backup.sh once
+docker compose exec -T backup sh /backup.sh check
+sh deploy/wms.sh status
+docker compose run --rm -T --no-deps -v "$PWD/test/backup-script.sh:/test.sh:ro" --entrypoint sh backup /test.sh /backup.sh
 expect 'a folder on the same disk is refused' "$(BACKUP_COPY_DIR=./same-disk docker compose run --rm -T backup once 2>&1 |
   grep -c 'NOT SENT')/$(sudo ls same-disk | wc -l)" 1/0
 copy=$(docker compose exec -T backup sh -c 'ls /copy/*.dump | tail -n 1' | tr -d '\r') # the restore uses the second copy
 sql wms_db "UPDATE warehouses SET code = 'CHANGED-AFTER-COPY'" # proves that the data below comes from the copy
+expect 'the second copy has its checksum' "$(docker compose exec -T backup sh -c 'cd /copy && sha256sum -c ./*.sha256 | grep -vc OK' | tr -d '\r')" 0
 docker compose exec -T backup createdb wms_restored
 docker compose exec -T backup pg_restore --enable-row-security --no-owner --exit-on-error -d wms_restored "$copy"
 sed -i 's|^DB_NAME=.*|DB_NAME=wms_restored|' .env
