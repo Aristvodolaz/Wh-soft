@@ -4,7 +4,10 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
+import java.net.UnknownServiceException
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLException
 
 /** HTTP contract for the WMS backend API used by mobile sessions and tasks. */
 interface WmsApi {
@@ -21,6 +24,10 @@ interface WmsApi {
     ): TaskPage
     fun getTask(baseUrl: String, accessToken: String, taskId: String): WorkerTask
     fun claimTask(baseUrl: String, accessToken: String, taskId: String): WorkerTask
+    fun autoAssign(baseUrl: String, accessToken: String, warehouseId: String, type: String?): WorkerTask
+
+    /** Warehouses open to the signed-in worker; empty when the server does not name them (all are open). */
+    fun myWarehouses(baseUrl: String, accessToken: String): List<String> = emptyList()
     fun startTask(baseUrl: String, accessToken: String, taskId: String): WorkerTask
     fun completeTask(baseUrl: String, accessToken: String, taskId: String, notes: String? = null): WorkerTask
     fun failTask(baseUrl: String, accessToken: String, taskId: String, reason: String): WorkerTask
@@ -112,6 +119,26 @@ class WmsClient(
         return mapTask(execute(request, "Не удалось забронировать задание"))
     }
 
+    /** GET /auth/me */
+    override fun myWarehouses(baseUrl: String, accessToken: String): List<String> {
+        val request = Request.Builder()
+            .url(apiUrl(baseUrl, "auth/me"))
+            .header("Authorization", "Bearer $accessToken")
+            .get()
+            .build()
+        return mapMyWarehouses(execute(request, "Не удалось узнать склад"))
+    }
+
+    /** POST /tasks/auto-assign — the server gives this worker the next free task (404 when there is none). */
+    override fun autoAssign(baseUrl: String, accessToken: String, warehouseId: String, type: String?): WorkerTask {
+        val request = Request.Builder()
+            .url(autoAssignUrl(baseUrl, warehouseId, type))
+            .header("Authorization", "Bearer $accessToken")
+            .post("{}".toRequestBody(JSON))
+            .build()
+        return mapTask(execute(request, "Не удалось взять задание"))
+    }
+
     /** POST /tasks/:taskId/start — ASSIGNED → IN_PROGRESS. */
     override fun startTask(baseUrl: String, accessToken: String, taskId: String): WorkerTask {
         val request = Request.Builder()
@@ -201,17 +228,26 @@ class WmsClient(
         return parseSyncPull(execute(request, "Не удалось загрузить задачи"))
     }
 
-    private fun execute(request: Request, fallback: String): String {
+    /** Every failure leaves here with a text the worker can read; the type still tells the callers what it was. */
+    private fun execute(request: Request, fallback: String): String = try {
         http.newCall(request).execute().use { response ->
             val text = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
-                throw ApiException(
-                    message = apiErrorMessage(text, "$fallback (${response.code})"),
-                    statusCode = response.code,
-                )
+                val shown = "$fallback (${response.code})"
+                throw ApiException(textForWorker(apiErrorMessage(text, shown), shown), response.code)
             }
-            return text
+            // A Wi-Fi sign-in page answers 200 with HTML: for the terminal that is "no connection".
+            if (text.isNotBlank() && !text.trimStart().startsWith("{")) {
+                throw IOException("Ответил не сервер склада. Проверьте подключение к сети")
+            }
+            text
         }
+    } catch (err: SSLException) {
+        throw IOException("Защищённое соединение с сервером не установлено. Сообщите администратору", err)
+    } catch (err: UnknownServiceException) {
+        throw IOException("Адрес сервера должен начинаться с https://. Сообщите администратору", err)
+    } catch (err: IOException) {
+        throw IOException(textForWorker(err.message, "Нет связи с сервером. Проверьте сеть и повторите"), err)
     }
 
     private companion object {

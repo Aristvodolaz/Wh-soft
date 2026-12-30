@@ -7,6 +7,7 @@ import com.wmsplatform.api.SyncOpResult
 import com.wmsplatform.data.SessionExpiredException
 import com.wmsplatform.api.WorkerTask
 import com.wmsplatform.api.taskDataHash
+import com.wmsplatform.api.textForWorker
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -111,7 +112,7 @@ class SyncEngine(
                 if (code !in BAD_BODY_CODES) {
                     return transientFailure(batch, code?.let { "HTTP_$it" } ?: "BAD_RESPONSE", err.message, applied)
                 }
-                reject(batch.first(), "HTTP_$code", err.message ?: "Запрос отклонён")
+                reject(batch.first(), "HTTP_$code", textForWorker(err.message, "Сервер отклонил действие. Сообщите руководителю"))
                 store.requeue(batch.drop(1).map { it.opId })
                 continue
             } catch (err: Exception) {
@@ -135,7 +136,7 @@ class SyncEngine(
                     "REJECTED" -> reject(
                         op,
                         result.errorCode ?: "REJECTED",
-                        result.errorMessage ?: "Сервер отклонил операцию",
+                        textForWorker(result.errorMessage, "Сервер отклонил действие. Сообщите руководителю"),
                     )
                     else -> {
                         // RETRY, IN_FLIGHT or no answer for this op: stop here, keep order.
@@ -144,7 +145,7 @@ class SyncEngine(
                             op.opId,
                             at,
                             result?.errorCode ?: result?.outcome ?: "NO_RESULT",
-                            result?.errorMessage ?: "Сервер не подтвердил операцию",
+                            textForWorker(result?.errorMessage, "Сервер пока не принял действие. Отправим ещё раз"),
                         )
                         retryAt = at
                     }
@@ -166,7 +167,7 @@ class SyncEngine(
     private fun transientFailure(batch: List<OutboxOp>, code: String, message: String?, applied: Int): SyncReport {
         val head = batch.first()
         val at = clockMs() + backoffMs(head.attempts, random)
-        store.scheduleRetry(head.opId, at, code, message ?: "Нет связи с сервером")
+        store.scheduleRetry(head.opId, at, code, textForWorker(message, "Нет связи с сервером"))
         store.requeue(batch.drop(1).map { it.opId })
         return report(SyncOutcome.OFFLINE, applied, nextAttemptAt = at)
     }

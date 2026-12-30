@@ -89,11 +89,17 @@ class HoneywellIntentAdapter : HardwareScanAdapter {
         )
         return HardwareScanEvent(
             rawValue = raw,
-            format = mapVendorSymbology(symbology),
+            // Honeywell names a symbology with one letter, and its case matters.
+            format = symbology?.let(HONEYWELL_CODE_IDS::get) ?: mapVendorSymbology(symbology),
             vendor = vendor,
             symbology = symbology,
             timestampMs = nowMs,
         )
+    }
+
+    private companion object {
+        val HONEYWELL_CODE_IDS = mapOf("s" to ScanCodeFormat.QR_CODE, "w" to ScanCodeFormat.DATA_MATRIX) +
+            listOf("d", "D", "c", "E", "j", "I", "b", "i", "e").associateWith { ScanCodeFormat.BARCODE_1D }
     }
 }
 
@@ -174,6 +180,21 @@ class KeyboardWedgeBuffer(
 }
 
 /**
+ * A wedge scanner also types its code into the focused field. Counts keys that follow each other faster
+ * than a person can press them; 1 = a new run.
+ */
+class FastKeyRun(private val maxGapMs: Long = 60L) {
+    private var lastAtMs = 0L
+    private var length = 0
+
+    fun next(atMs: Long): Int {
+        length = if (length > 0 && atMs - lastAtMs in 0..maxGapMs) length + 1 else 1
+        lastAtMs = atMs
+        return length
+    }
+}
+
+/**
  * Exported scan receivers accept broadcasts from any app. On API 34+ the sender package is known,
  * so a package outside the vendor namespaces (or this app) is rejected. An unknown sender (older
  * Android) cannot be verified and is accepted; the payload bound and debounce still apply.
@@ -219,7 +240,10 @@ class HardwareScannerDispatcher(
         // Broadcast senders are not authenticated, so bound the payload before it reaches the lookup.
         if (cleaned.isEmpty() || cleaned.length > MAX_RAW_VALUE_LENGTH) return null
         val now = event.timestampMs
-        if (lastRawValue == cleaned && lastAcceptedAtMs != Long.MIN_VALUE && now - lastAcceptedAtMs < debounceWindowMs) {
+        if (lastRawValue == cleaned && lastAcceptedAtMs != Long.MIN_VALUE &&
+            // A clock set back by a time sync must not mute the scanner until it catches up.
+            now - lastAcceptedAtMs in 0 until debounceWindowMs
+        ) {
             return null
         }
         lastRawValue = cleaned

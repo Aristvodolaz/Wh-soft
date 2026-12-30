@@ -87,6 +87,9 @@ private class FakeWmsApi : WmsApi {
     override fun claimTask(baseUrl: String, accessToken: String, taskId: String): WorkerTask =
         WorkerTask(taskId, "Task", "PICK", "ASSIGNED", "NORMAL", null, null)
 
+    override fun autoAssign(baseUrl: String, accessToken: String, warehouseId: String, type: String?): WorkerTask =
+        throw UnsupportedOperationException()
+
     override fun startTask(baseUrl: String, accessToken: String, taskId: String): WorkerTask =
         WorkerTask(taskId, "Task", "PICK", "IN_PROGRESS", "NORMAL", null, null)
 

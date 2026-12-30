@@ -77,7 +77,8 @@ class WmsClientTest {
         }
 
         assertEquals(403, error.statusCode)
-        assertEquals("PIN authentication is only available for warehouse workers", error.message)
+        // The worker reads Russian: an English server text gives way to the action that failed.
+        assertEquals("Вход по PIN не выполнен (403)", error.message)
     }
 
     @Test
@@ -112,7 +113,7 @@ class WmsClientTest {
             client.myTasks(baseUrl, "acc-2")
         }
         assertEquals(401, unauthorized.statusCode)
-        assertEquals("Session is no longer valid", unauthorized.message)
+        assertEquals("Не удалось загрузить задачи (401)", unauthorized.message)
     }
 
     @Test
@@ -177,14 +178,39 @@ class WmsClientTest {
     @Test
     fun unprocessableTransition422PreservesStatusCodeAndMessage() {
         nextStatus = 422
-        nextBody = """{"statusCode":422,"message":"Task must be ASSIGNED before it can be started (current: PENDING)"}"""
+        nextBody = """{"statusCode":422,"message":"Сначала возьмите задание (сейчас: ожидает)"}"""
 
         val err = assertThrows(ApiException::class.java) {
             client.startTask(baseUrl, "tok-1", "t-1")
         }
 
         assertEquals(422, err.statusCode)
-        assertEquals("Task must be ASSIGNED before it can be started (current: PENDING)", err.message)
+        assertEquals("Сначала возьмите задание (сейчас: ожидает)", err.message)
+    }
+
+    @Test
+    fun noConnectionAndForeignAnswerGiveRussianTextAndStayNetworkFailures() {
+        nextStatus = 200
+        nextBody = "<html>Wi-Fi login</html>"
+        val portal = assertThrows(java.io.IOException::class.java) { client.myTasks(baseUrl, "tok-1") }
+        assertEquals("Ответил не сервер склада. Проверьте подключение к сети", portal.message)
+
+        val offline = assertThrows(java.io.IOException::class.java) { client.myTasks("http://127.0.0.1:1/api/v1", "tok-1") }
+        assertEquals("Нет связи с сервером. Проверьте сеть и повторите", offline.message)
+    }
+
+    @Test
+    fun nextFreeTaskAndOwnWarehouseUseTheServerRoutes() {
+        nextStatus = 200
+        nextBody = """{"data":{"read_warehouses":["wh-1"]}}"""
+        assertEquals(listOf("wh-1"), client.myWarehouses(baseUrl, "tok-1"))
+        nextBody = """{"data":{"read_warehouses":null}}"""
+        assertEquals(emptyList<String>(), client.myWarehouses(baseUrl, "tok-1"))
+        assertEquals("GET /api/v1/auth/me", seenPaths.last())
+
+        nextBody = """{"data":{"id":"t-9","title":"Приёмка","type":"RECEIVE","status":"ASSIGNED"}}"""
+        assertEquals("t-9", client.autoAssign(baseUrl, "tok-1", "wh-1", "RECEIVE").id)
+        assertEquals("POST /api/v1/tasks/auto-assign", seenPaths.last())
     }
 
     @Test

@@ -73,6 +73,9 @@ private class ScanFakeApi : WmsApi {
         taskHandler(taskId)
 
     override fun claimTask(baseUrl: String, accessToken: String, taskId: String): WorkerTask = taskHandler(taskId)
+    override fun autoAssign(baseUrl: String, accessToken: String, warehouseId: String, type: String?): WorkerTask =
+        throw UnsupportedOperationException()
+
     override fun startTask(baseUrl: String, accessToken: String, taskId: String): WorkerTask = taskHandler(taskId)
     override fun completeTask(baseUrl: String, accessToken: String, taskId: String, notes: String?): WorkerTask =
         taskHandler(taskId)
@@ -94,6 +97,19 @@ private class ScanFakeApi : WmsApi {
 }
 
 class ScanControllerTest {
+    @Test
+    fun putAwayWithoutDestinationAcceptsAnyCellAndWithOneOnlyThatCell() {
+        val dockTask = WorkerTask(
+            id = "t", title = "Размещение", type = "PUT_AWAY", status = "IN_PROGRESS", priority = "NORMAL",
+            description = null, quantity = 5.0, fromCellId = "dock", metadata = mapOf("fromCellCode" to "DOCK"),
+        )
+        val shelf = ServerScanResult("CELL", null, "A-1", null, emptyList(), cellId = "shelf")
+        val code = com.wmsplatform.scanner.parseScanCode("A-1")
+
+        assertEquals(TaskScanStatus.MATCHED, verifyScanForTask(dockTask, code, shelf).status)
+        assertEquals(TaskScanStatus.MISMATCH, verifyScanForTask(dockTask.copy(toCellId = "other"), code, shelf).status)
+    }
+
     @Test
     fun matchingProductQrMarksChecklistStepsAndBuildsAuditNote() = runBlocking {
         val storage = ScanMemoryStorage()

@@ -82,12 +82,17 @@ interface LocalStore {
 
     fun setCursor(cursor: String?)
 
+    /** Where the worker had tasks last: free tasks are taken there, even when the list is empty now. */
+    fun warehouse(): String?
+
+    fun setWarehouse(id: String)
+
     /** The account these offline rows belong to (see ownerKey), or null before the first sign-in. */
     fun owner(): String?
 
     fun setOwner(owner: String)
 
-    /** Drops cached tasks, task data and the pull cursor. Queued operations are kept. */
+    /** Drops cached tasks, task data, the warehouse and the pull cursor. Queued operations are kept. */
     fun clearCache()
 
     fun deviceId(): String

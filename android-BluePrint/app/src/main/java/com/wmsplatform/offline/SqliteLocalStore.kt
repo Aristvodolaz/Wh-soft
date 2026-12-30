@@ -174,12 +174,17 @@ class SqliteLocalStore(context: Context, fileName: String = FILE_NAME) : LocalSt
         Unit
     }
 
+    override fun warehouse(): String? = readMeta(KEY_WAREHOUSE)
+
+    override fun setWarehouse(id: String) = writeMeta(KEY_WAREHOUSE, id)
+
     override fun owner(): String? = readMeta(KEY_OWNER)
 
     override fun setOwner(owner: String) = writeMeta(KEY_OWNER, owner)
 
     override fun clearCache() {
         db.delete("tasks", null, null)
+        db.delete("meta", "k = ?", arrayOf(KEY_WAREHOUSE))
         setTaskData(null)
         setCursor(null)
     }
@@ -234,6 +239,7 @@ class SqliteLocalStore(context: Context, fileName: String = FILE_NAME) : LocalSt
         const val SCHEMA_VERSION = 1
         const val KEY_CURSOR = "tasks_cursor"
         const val KEY_OWNER = "owner"
+        const val KEY_WAREHOUSE = "warehouse"
         const val KEY_TASK_DATA = "task_data_"
         const val TASK_DATA_CHUNK = 256_000
         const val KEY_DEVICE_ID = "device_id"

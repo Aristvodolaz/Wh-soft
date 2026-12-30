@@ -52,11 +52,11 @@ data class WmsColorPalette(
     val onInfoContainer: Color,
 )
 
-/** Glove-friendly warehouse ergonomics dimensions (all interactive targets >= 52.dp). */
+/** Glove-friendly warehouse ergonomics dimensions (all interactive targets >= 56.dp). */
 object WmsDimens {
     val PrimaryButtonHeight = 64.dp
     val SecondaryButtonHeight = 56.dp
-    val FilterButtonHeight = 52.dp
+    val FilterButtonHeight = 56.dp
     val KeypadButtonHeight = 60.dp
     val BorderWidth = 2.dp
     val ScreenPadding = 16.dp

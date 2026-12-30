@@ -105,6 +105,14 @@ class InMemoryLocalStore(private val device: String = "device-test") : LocalStor
         cursorValue = cursor
     }
 
+    private var warehouseValue: String? = null
+
+    override fun warehouse(): String? = warehouseValue
+
+    override fun setWarehouse(id: String) {
+        warehouseValue = id
+    }
+
     private var ownerValue: String? = null
 
     override fun owner(): String? = ownerValue
@@ -117,6 +125,7 @@ class InMemoryLocalStore(private val device: String = "device-test") : LocalStor
         taskRows.clear()
         taskDataValue = null
         cursorValue = null
+        warehouseValue = null
     }
 
     override fun deviceId(): String = device
