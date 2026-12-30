@@ -6,6 +6,7 @@ import toast from 'react-hot-toast'
 import {
   useWarehouse, useZones, useCellMap, useCreateZone, useBulkCreateCells, useCells,
 } from '@/features/warehouses/api/use-warehouses'
+import { escapeHtml } from '@/shared/lib/escape-html'
 import { Badge } from '@/shared/ui/badge'
 import { Button } from '@/shared/ui/button'
 import { Card } from '@/shared/ui/card'
@@ -72,10 +73,10 @@ function QrModal({ zone, onClose }: { zone: Zone; onClose: () => void }) {
     const win = window.open('', '_blank')
     if (!win) return
     win.document.write(`
-      <html><head><title>QR — ${zone.code}</title>
+      <html><head><title>QR — ${escapeHtml(zone.code)}</title>
       <style>body{display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;font-family:monospace}
       img{width:200px;height:200px}h2{margin:8px 0 4px}p{color:#666;font-size:12px;margin:0}</style></head>
-      <body><img src="${dataUrl}"/><h2>${zone.name}</h2><p>${zone.code}</p></body></html>
+      <body><img src="${dataUrl}"/><h2>${escapeHtml(zone.name)}</h2><p>${escapeHtml(zone.code)}</p></body></html>
     `)
     win.document.close()
     win.print()
@@ -146,7 +147,7 @@ function CellPrintModal({ cells, zoneName, onClose }: PrintModalProps) {
       return `
         <div class="label">
           ${svg}
-          <p class="code">${c.code}</p>
+          <p class="code">${escapeHtml(c.code)}</p>
         </div>`
     }).join('')
 
@@ -155,7 +156,7 @@ function CellPrintModal({ cells, zoneName, onClose }: PrintModalProps) {
       <html>
       <head>
         <meta charset="utf-8">
-        <title>EAN-13 — ${zoneName}</title>
+        <title>EAN-13 — ${escapeHtml(zoneName)}</title>
         <style>
           * { box-sizing: border-box; margin: 0; padding: 0; }
           body { font-family: monospace; padding: 12px; }
@@ -183,7 +184,7 @@ function CellPrintModal({ cells, zoneName, onClose }: PrintModalProps) {
         </style>
       </head>
       <body>
-        <h2>Штрихкоды ячеек EAN-13 — ${zoneName} (${toPrint.length} шт.)</h2>
+        <h2>Штрихкоды ячеек EAN-13 — ${escapeHtml(zoneName)} (${toPrint.length} шт.)</h2>
         <div class="grid">${labels}</div>
         <script>window.onload = () => window.print()<\/script>
       </body>
