@@ -80,6 +80,7 @@ export default function OrderDetailPage() {
   const isInbound = order.type === 'INBOUND'
   const orderedUnits = order.items?.reduce((sum, item) => sum + item.requestedQuantity, 0) ?? 0
   const pickedUnits = order.items?.reduce((sum, item) => sum + (item.pickedQuantity ?? 0), 0) ?? 0
+  const shippedUnits = order.items?.reduce((sum, item) => sum + (item.shippedQuantity ?? 0), 0) ?? 0
 
   const ship = (allowPartial: boolean) => {
     shipCommand.current ??= crypto.randomUUID()
@@ -127,7 +128,7 @@ export default function OrderDetailPage() {
               Лист сборки
             </Link>
           )}
-          {canManage && order.status === OrderStatus.IN_PICKING && pickedUnits > 0 && (
+          {canManage && order.status === OrderStatus.IN_PICKING && pickedUnits > shippedUnits && (
             <Button size="sm" variant="secondary" onClick={() => setConfirming('shipPartial')} loading={isPending}>
               Отгрузить собранное
             </Button>
@@ -213,6 +214,7 @@ export default function OrderDetailPage() {
                     <th className="px-4 py-2 text-left text-xs text-neutral-500 font-semibold">Товар</th>
                     <th className="px-4 py-2 text-right text-xs text-neutral-500 font-semibold">Кол-во</th>
                     {!isInbound && <th className="px-4 py-2 text-right text-xs text-neutral-500 font-semibold">Собрано</th>}
+                    {!isInbound && <th className="px-4 py-2 text-right text-xs text-neutral-500 font-semibold">Отгружено</th>}
                     {canEditItems && <th className="w-10" />}
                   </tr>
                 </thead>
@@ -225,6 +227,7 @@ export default function OrderDetailPage() {
                       </td>
                       <td className="px-4 py-2 text-right font-medium">{item.requestedQuantity}</td>
                       {!isInbound && <td className="px-4 py-2 text-right text-neutral-500">{item.pickedQuantity ?? '—'}</td>}
+                      {!isInbound && <td className="px-4 py-2 text-right text-neutral-500">{item.shippedQuantity ?? 0}</td>}
                       {canEditItems && (
                         <td className="px-2 py-2">
                           <Button
@@ -259,6 +262,7 @@ export default function OrderDetailPage() {
         danger
       >
         Вернуть отменённый документ в работу нельзя.
+        {shippedUnits > 0 && ` Уже отгружено ${shippedUnits} из ${orderedUnits}: этот товар на склад не вернётся.`}
       </ConfirmDialog>
       <ConfirmDialog
         open={confirming === 'ship' || confirming === 'shipPartial'}
@@ -267,7 +271,8 @@ export default function OrderDetailPage() {
         title={`Отгрузить ${order.orderNumber ?? 'заказ'}?`}
         confirmLabel="Отгрузить"
       >
-        Со склада спишется собранное: {pickedUnits} из {orderedUnits}.
+        {`Со склада спишется собранное: ${pickedUnits - shippedUnits} из ${orderedUnits}.`}
+        {shippedUnits > 0 && ` Уже отгружено раньше: ${shippedUnits}.`}
       </ConfirmDialog>
 
       <Modal open={addItemOpen} onClose={() => setAddItemOpen(false)} title="Добавить позицию">

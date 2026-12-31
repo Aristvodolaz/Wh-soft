@@ -22,6 +22,8 @@ export class OrderItemResponseDto {
   @ApiProperty() requestedQuantity: number;
   @ApiProperty() allocatedQuantity: number;
   @ApiProperty() pickedQuantity: number;
+  @ApiPropertyOptional({ description: 'Units already shipped. Only in the answer for one order.' })
+  shippedQuantity?: number;
   @ApiPropertyOptional() unitPrice: number | null;
   @ApiPropertyOptional() notes: string | null;
   @ApiProperty() createdAt: Date;

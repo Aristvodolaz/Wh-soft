@@ -108,6 +108,7 @@ describe('OrdersService', () => {
         {
           provide: DataSource,
           useValue: {
+            query: async () => [{ itemId: ITEM_ID, units: 3 }],
             transaction: (
               work: (manager: {
                 getRepository: (entity: { name: string }) => { save: jest.Mock };
@@ -220,6 +221,7 @@ describe('OrdersService', () => {
         name: 'Widget A',
         barcode: 'EAN-1',
       });
+      expect(result.items?.[0].shippedQuantity).toBe(3);
     });
 
     it('throws 404 when order not found', async () => {
