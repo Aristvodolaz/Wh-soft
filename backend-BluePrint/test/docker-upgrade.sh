@@ -3,7 +3,12 @@
 # Refuses to touch an installed system: run it only on a machine without backend-BluePrint/.env (CI).
 set -euo pipefail
 # The reason is visible in the summary of the run, without opening the log.
-trap 'echo "::error::line $LINENO: $BASH_COMMAND" >&2' ERR
+why() { # <line> <command>
+  echo "::error::line $1: $2" >&2
+  { docker compose ps -a --format '{{.Service}} {{.Status}}'; docker compose logs --no-color --tail 12 migrate api; } 2>&1 |
+    cut -c1-300 | tail -40 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}' | sed 's/^/::error::/; s/$/\n/' >&2 || true
+}
+trap 'why "$LINENO" "$BASH_COMMAND"' ERR
 cd "$(dirname "$0")/.."
 [ ! -e .env ] || { echo '.env exists: this looks like a real installation' >&2; exit 1; }
 
