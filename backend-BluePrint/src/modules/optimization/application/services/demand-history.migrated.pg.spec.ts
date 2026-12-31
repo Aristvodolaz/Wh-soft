@@ -78,9 +78,9 @@ describePg('demand history (PostgreSQL, migrated schema)', () => {
   }
   const daysAgo = async (n: number): Promise<string> =>
     (await ds.query(`SELECT to_char(CURRENT_DATE - $1::int, 'YYYY-MM-DD') AS day`, [n]))[0].day;
-  const file = async (qty: (n: number) => number) => {
+  const file = async (qty: (n: number) => number, days = 90) => {
     const lines = ['sku;date;quantity'];
-    for (let n = 89; n >= 0; n -= 1) lines.push(`S-1;${await daysAgo(n)};${qty(n)}`);
+    for (let n = days - 1; n >= 0; n -= 1) lines.push(`S-1;${await daysAgo(n)};${qty(n)}`);
     return lines;
   };
   const send = (w: { tenantId: string; warehouseId: string }, lines: string[], dryRun = false) =>
@@ -135,6 +135,19 @@ describePg('demand history (PostgreSQL, migrated schema)', () => {
     const own = [{ productId: w.productId, day: await daysAgo(3), qty: 25 }];
     const series = trainingDemand(own, loaded, await daysAgo(0), 90).series(w.productId);
     expect(series.slice(-4)).toEqual([10, 25, 10, 10]);
+  });
+
+  it('checks the accuracy right after a load of 180 days; the forecast still reads the last 90', async () => {
+    const [short, long] = [await world(), await world()];
+    const qty = (n: number) => (n <= 90 ? 10 + (n % 7) : 500);
+    await send(short, await file(qty, 91));
+    expect(await send(long, await file(qty, 180))).toMatchObject({ rows: 180, errorCount: 0 });
+    const windows = async (w: typeof long) =>
+      (await replenishment.accuracy(w.tenantId, w.warehouseId)).windows.length;
+    expect([await windows(short), await windows(long)]).toEqual([0, 4]);
+    const [a, b] = [short, long].map((w) => replenishment.forecast(w.tenantId, w.warehouseId));
+    const { avgDailyDemand, model } = (await a).items[0];
+    expect((await b).items[0]).toMatchObject({ avgDailyDemand, model });
   });
 
   it('keeps tenants apart', async () => {
