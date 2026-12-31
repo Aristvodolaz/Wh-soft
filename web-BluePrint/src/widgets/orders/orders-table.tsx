@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { Table } from '@/shared/ui/table'
 import { Badge } from '@/shared/ui/badge'
-import { Button } from '@/shared/ui/button'
+import { buttonVariants } from '@/shared/ui/button'
 import { SearchInput } from '@/shared/ui/search-input'
 import { TableSkeleton } from '@/shared/ui/skeleton'
 import { EmptyState } from '@/shared/ui/empty-state'
@@ -56,7 +56,7 @@ export function OrdersTable({ orders = [], loading }: OrdersTableProps) {
       header: 'Заказ',
       render: (row: Order) => (
         <div>
-          <p className="font-mono-sku font-medium text-neutral-900">
+          <p className="font-mono-sku font-medium text-neutral-900 dark:text-neutral-100">
             {row.orderNumber || `#${row.id.slice(0, 8)}`}
           </p>
           {row.customerName && (
@@ -104,10 +104,13 @@ export function OrdersTable({ orders = [], loading }: OrdersTableProps) {
       header: '',
       className: 'w-16',
       render: (row: Order) => (
-        <Link href={`/orders/${row.id}`}>
-          <Button variant="ghost" size="icon-sm">
-            <Eye className="h-4 w-4" />
-          </Button>
+        <Link
+          href={`/orders/${row.id}`}
+          title="Открыть"
+          aria-label={`Открыть заказ ${row.orderNumber ?? row.id.slice(0, 8)}`}
+          className={buttonVariants({ variant: 'ghost', size: 'icon-sm' })}
+        >
+          <Eye className="h-4 w-4" />
         </Link>
       ),
     },
@@ -115,7 +118,7 @@ export function OrdersTable({ orders = [], loading }: OrdersTableProps) {
 
   return (
     <Card>
-      <div className="px-4 py-3 border-b border-neutral-100">
+      <div className="px-4 py-3 border-b border-neutral-100 dark:border-neutral-700">
         <SearchInput
           value={search}
           onChange={(v) => { setSearch(v); setPage(1) }}
@@ -134,7 +137,7 @@ export function OrdersTable({ orders = [], loading }: OrdersTableProps) {
             data={paginated}
             keyExtractor={(o) => o.id}
           />
-          <div className="border-t border-neutral-100">
+          <div className="border-t border-neutral-100 dark:border-neutral-700">
             <Pagination
               page={page}
               total={filtered.length}

@@ -7,6 +7,7 @@ import { useProducts } from '@/features/inventory/api/use-inventory'
 import { Badge } from '@/shared/ui/badge'
 import { Button } from '@/shared/ui/button'
 import { Card, CardHeader, CardContent } from '@/shared/ui/card'
+import { ConfirmDialog } from '@/shared/ui/confirm-dialog'
 import { Modal } from '@/shared/ui/modal'
 import { Input } from '@/shared/ui/input'
 import { Select } from '@/shared/ui/select'
@@ -21,6 +22,9 @@ import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { addItemSchema } from './form-schema'
+import { ReceiptHistory } from './receipt-history'
+import { useHasRole } from '@/shared/hooks/use-permissions'
+import { Role } from '@/entities/auth/types'
 
 const STATUS_BADGE: Record<OrderStatus, 'active' | 'pending' | 'in-progress' | 'completed' | 'cancelled' | 'draft'> = {
   [OrderStatus.DRAFT]: 'draft',
@@ -41,12 +45,17 @@ export default function OrderDetailPage() {
   const { id } = useParams<{ id: string }>()
   const orderQuery = useOrder(id)
   const { data: order, isLoading } = orderQuery
-  const productsQuery = useProducts()
+  // The same role lists as on the server: a button that ends in «недостаточно прав» is not shown.
+  const canManage = useHasRole(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER)
+  const isWorker = useHasRole(Role.WORKER)
+  const canPick = canManage || isWorker
+  const productsQuery = useProducts(canManage)
   const products = productsQuery.data
   const transitions = useOrderTransition()
   const addItem = useAddOrderItem()
   const removeItem = useRemoveOrderItem()
   const [addItemOpen, setAddItemOpen] = useState(false)
+  const [confirming, setConfirming] = useState<'ship' | 'shipPartial' | 'cancel' | null>(null)
   // Kept until the shipment succeeds: a repeat after a lost answer must not ship the goods twice.
   const shipCommand = useRef<string | null>(null)
 
@@ -66,8 +75,9 @@ export default function OrderDetailPage() {
   if (!order) return <div className="p-6"><EmptyState title="Заказ не найден" /></div>
 
   const isPending = Object.values(transitions).some((m) => m.isPending)
-  const isDraft = order.status === OrderStatus.DRAFT
+  const canEditItems = canManage && order.status === OrderStatus.DRAFT
   const isInbound = order.type === 'INBOUND'
+  const orderedUnits = order.items?.reduce((sum, item) => sum + item.requestedQuantity, 0) ?? 0
   const pickedUnits = order.items?.reduce((sum, item) => sum + (item.pickedQuantity ?? 0), 0) ?? 0
 
   const ship = (allowPartial: boolean) => {
@@ -80,12 +90,12 @@ export default function OrderDetailPage() {
 
   return (
     <div className="p-6 space-y-6">
-      <Link href="/orders" className="flex items-center gap-1 text-sm text-neutral-500 hover:text-neutral-700">
+      <Link href={isWorker ? '/tasks/my' : '/orders'} className="flex items-center gap-1 text-sm text-neutral-500 hover:text-neutral-700 dark:text-neutral-400 dark:hover:text-neutral-200">
         <ArrowLeft className="h-4 w-4" />
-        Назад к заказам
+        {isWorker ? 'Мои задачи' : 'Назад к заказам'}
       </Link>
 
-      <div className="flex items-start justify-between">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex items-center gap-3">
             <h1 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100">
@@ -97,18 +107,18 @@ export default function OrderDetailPage() {
           </div>
           <p className="text-sm text-neutral-500 mt-1">Создан: {formatDateTime(order.createdAt)}</p>
         </div>
-        <div className="flex gap-2">
-          {order.status === OrderStatus.DRAFT && (
+        <div className="flex flex-wrap gap-2">
+          {canManage && order.status === OrderStatus.DRAFT && (
             <Button size="sm" onClick={() => transitions.confirm.mutate(order.id)} loading={isPending}>
               Подтвердить
             </Button>
           )}
-          {order.status === OrderStatus.CONFIRMED && !isInbound && (
+          {canPick && order.status === OrderStatus.CONFIRMED && !isInbound && (
             <Button size="sm" onClick={() => transitions.startPicking.mutate(order.id)} loading={isPending}>
               Начать сборку
             </Button>
           )}
-          {order.status === OrderStatus.IN_PICKING && (
+          {canPick && order.status === OrderStatus.IN_PICKING && (
             <Link
               href={`/orders/${order.id}/picking`}
               className="inline-flex h-8 items-center rounded-md bg-primary-500 px-3 text-sm font-medium text-white hover:bg-primary-600"
@@ -116,40 +126,40 @@ export default function OrderDetailPage() {
               Лист сборки
             </Link>
           )}
-          {order.status === OrderStatus.IN_PICKING && pickedUnits > 0 && (
-            <Button size="sm" variant="secondary" onClick={() => ship(true)} loading={isPending}>
+          {canManage && order.status === OrderStatus.IN_PICKING && pickedUnits > 0 && (
+            <Button size="sm" variant="secondary" onClick={() => setConfirming('shipPartial')} loading={isPending}>
               Отгрузить собранное
             </Button>
           )}
-          {order.status === OrderStatus.PICKED && (
+          {canPick && order.status === OrderStatus.PICKED && (
             <Button size="sm" onClick={() => transitions.startPacking.mutate(order.id)} loading={isPending}>
               Начать упаковку
             </Button>
           )}
-          {order.status === OrderStatus.IN_PACKING && (
+          {canPick && order.status === OrderStatus.IN_PACKING && (
             <Button size="sm" variant="success" onClick={() => transitions.markPacked.mutate(order.id)} loading={isPending}>
               Упаковка завершена
             </Button>
           )}
-          {(order.status === OrderStatus.PICKED || order.status === OrderStatus.PACKED) && (
-            <Button size="sm" onClick={() => ship(false)} loading={isPending}>
+          {canManage && (order.status === OrderStatus.PICKED || order.status === OrderStatus.PACKED) && (
+            <Button size="sm" onClick={() => setConfirming('ship')} loading={isPending}>
               Отгрузить
             </Button>
           )}
-          {order.status === OrderStatus.SHIPPED && (
+          {canManage && order.status === OrderStatus.SHIPPED && (
             <Button size="sm" variant="success" onClick={() => transitions.deliver.mutate(order.id)} loading={isPending}>
               Доставлен
             </Button>
           )}
-          {![OrderStatus.DELIVERED, OrderStatus.CANCELLED, OrderStatus.RETURNED, OrderStatus.SHIPPED].includes(order.status) && (
-            <Button size="sm" variant="danger" onClick={() => transitions.cancel.mutate(order.id)} loading={isPending}>
+          {canManage && ![OrderStatus.DELIVERED, OrderStatus.CANCELLED, OrderStatus.RETURNED, OrderStatus.SHIPPED].includes(order.status) && (
+            <Button size="sm" variant="danger" onClick={() => setConfirming('cancel')} loading={isPending}>
               Отменить
             </Button>
           )}
         </div>
       </div>
 
-      <div className="grid grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <Card>
           <CardHeader><h3 className="font-semibold">Информация</h3></CardHeader>
           <CardContent className="space-y-3">
@@ -163,7 +173,7 @@ export default function OrderDetailPage() {
             </div>
             {order.customerName && (
               <div>
-                <p className="text-xs text-neutral-400">Клиент</p>
+                <p className="text-xs text-neutral-400">{isInbound ? 'Поставщик' : 'Клиент'}</p>
                 <p className="text-sm font-medium">{order.customerName}</p>
               </div>
             )}
@@ -182,10 +192,10 @@ export default function OrderDetailPage() {
           </CardContent>
         </Card>
 
-        <Card className="col-span-2">
+        <Card className="lg:col-span-2">
           <CardHeader className="flex flex-row items-center justify-between">
-            <h3 className="font-semibold">Позиции заказа ({order.items?.length ?? 0})</h3>
-            {isDraft && (
+            <h3 className="font-semibold">Позиции ({order.items?.length ?? 0})</h3>
+            {canEditItems && (
               <Button size="sm" variant="secondary" onClick={() => setAddItemOpen(true)}>
                 <Plus className="h-3.5 w-3.5" />
                 Добавить
@@ -198,27 +208,28 @@ export default function OrderDetailPage() {
             ) : (
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="border-b border-neutral-100">
+                  <tr className="border-b border-neutral-100 dark:border-neutral-700">
                     <th className="px-4 py-2 text-left text-xs text-neutral-500 font-semibold">Товар</th>
                     <th className="px-4 py-2 text-right text-xs text-neutral-500 font-semibold">Кол-во</th>
-                    <th className="px-4 py-2 text-right text-xs text-neutral-500 font-semibold">Собрано</th>
-                    {isDraft && <th className="w-10" />}
+                    {!isInbound && <th className="px-4 py-2 text-right text-xs text-neutral-500 font-semibold">Собрано</th>}
+                    {canEditItems && <th className="w-10" />}
                   </tr>
                 </thead>
                 <tbody>
                   {order.items.map((item) => (
-                    <tr key={item.id} className="border-b border-neutral-50">
+                    <tr key={item.id} className="border-b border-neutral-50 dark:border-neutral-700">
                       <td className="px-4 py-2">
                         <p className="font-medium">{item.product?.name ?? item.productId}</p>
                         {item.product?.sku && <p className="text-xs font-mono-sku text-neutral-400">{item.product.sku}</p>}
                       </td>
                       <td className="px-4 py-2 text-right font-medium">{item.requestedQuantity}</td>
-                      <td className="px-4 py-2 text-right text-neutral-500">{item.pickedQuantity ?? '—'}</td>
-                      {isDraft && (
+                      {!isInbound && <td className="px-4 py-2 text-right text-neutral-500">{item.pickedQuantity ?? '—'}</td>}
+                      {canEditItems && (
                         <td className="px-2 py-2">
                           <Button
                             variant="ghost"
                             size="icon-sm"
+                            aria-label={`Удалить позицию: ${item.product?.name ?? item.productId}`}
                             onClick={() => removeItem.mutate({ orderId: id, itemId: item.id })}
                             loading={removeItem.isPending}
                           >
@@ -234,6 +245,28 @@ export default function OrderDetailPage() {
           </CardContent>
         </Card>
       </div>
+
+      <ReceiptHistory orderId={order.id} enabled={isInbound && !isWorker && order.status !== OrderStatus.DRAFT} />
+
+      <ConfirmDialog
+        open={confirming === 'cancel'}
+        onClose={() => setConfirming(null)}
+        onConfirm={() => transitions.cancel.mutate(order.id)}
+        title={`Отменить ${order.orderNumber ?? 'заказ'}?`}
+        confirmLabel={isInbound ? 'Отменить поставку' : 'Отменить заказ'}
+        danger
+      >
+        Вернуть отменённый документ в работу нельзя.
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={confirming === 'ship' || confirming === 'shipPartial'}
+        onClose={() => setConfirming(null)}
+        onConfirm={() => ship(confirming === 'shipPartial')}
+        title={`Отгрузить ${order.orderNumber ?? 'заказ'}?`}
+        confirmLabel="Отгрузить"
+      >
+        Со склада спишется собранное: {pickedUnits} из {orderedUnits}.
+      </ConfirmDialog>
 
       <Modal open={addItemOpen} onClose={() => setAddItemOpen(false)} title="Добавить позицию">
         <form onSubmit={handleSubmit(onAddItem)} className="p-6 space-y-4">
