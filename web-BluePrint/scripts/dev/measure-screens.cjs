@@ -32,7 +32,7 @@ function watch() {
 
 ;(async () => {
   const browser = await chromium.launch()
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, bypassCSP: true }) // the policy blocks waitForFunction
   const page = await context.newPage()
   await page.goto(`${WEB_URL}/login`)
   await page.getByPlaceholder('company-slug').fill(MEASURE_TENANT)

@@ -154,10 +154,13 @@ async function cellRoom(
   };
 }
 
+const TENTHS = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 });
+const WHOLE = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 });
+
 /** "Нужно пополнить" in the words of the manager; also the description of the task. */
 function explain(item: ReplenishmentItem): string {
   const { avgDailyDemand: perDay } = item;
-  const demand = perDay.toLocaleString('ru-RU', { maximumFractionDigits: perDay < 10 ? 1 : 0 });
+  const demand = (perDay < 10 ? TENTHS : WHOLE).format(perDay);
   if (item.pickQty <= 0) return `Ячейка отбора пуста, расход около ${demand} в день.`;
   return (
     `В ячейке отбора ${item.pickQty}, расход около ${demand} в день. ` +

@@ -66,8 +66,10 @@ export function classifyXyz(cv: number, t: AbcXyzThresholds = DEFAULT_THRESHOLDS
   return 'Z';
 }
 
-const pct = (share: number): string =>
-  `${(share * 100).toLocaleString('ru-RU', { maximumFractionDigits: share < 0.1 ? 1 : 0 })} %`;
+// toLocaleString builds a formatter on every call: 1.9 s of the 2.2 s plan for 5000 products.
+const TENTHS = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 });
+const WHOLE = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 });
+const pct = (share: number): string => `${(share < 0.1 ? TENTHS : WHOLE).format(share * 100)} %`;
 
 function explain(
   c: { picks: number; abc: AbcClass; xyz: XyzClass; cv: number; pickShare: number },
