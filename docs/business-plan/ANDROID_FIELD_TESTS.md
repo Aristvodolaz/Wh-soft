@@ -26,11 +26,27 @@
 
 ### Быстрая подготовка
 
-Пункты 3–6 можно сделать одной командой. Её запускает администратор на компьютере, где есть Node.js и исходный код. Нужна пробная организация, в коде которой есть слово `test` или `demo`: с другой организацией команда не работает.
+Пункты 3–6 можно сделать одной командой. Её запускает администратор на компьютере, где есть Node.js и исходный код. Нужна пробная организация. В её коде должно быть отдельное слово `test` или `demo`, например `field-test`. Код нужно указать дважды: второй раз в `FIELD_CONFIRM`, чтобы подтвердить, что организация пробная.
+
+Пароль вводится по запросу и не попадает в историю команд. Для PowerShell:
+
+```powershell
+cd android-BluePrint\field-test
+$env:FIELD_API_URL = 'https://адрес/api/v1'
+$env:FIELD_TENANT = 'field-test'
+$env:FIELD_CONFIRM = 'field-test'
+$env:FIELD_ADMIN_EMAIL = 'почта администратора'
+$env:FIELD_ADMIN_PASSWORD = [Net.NetworkCredential]::new('', (Read-Host 'Пароль' -AsSecureString)).Password
+node prepare.mjs
+```
+
+Для Linux:
 
 ```sh
 cd android-BluePrint/field-test
-FIELD_API_URL=https://адрес/api/v1 FIELD_TENANT=field-test FIELD_ADMIN_EMAIL=… FIELD_ADMIN_PASSWORD=… node prepare.mjs
+export FIELD_API_URL=https://адрес/api/v1 FIELD_TENANT=field-test FIELD_CONFIRM=field-test FIELD_ADMIN_EMAIL='почта администратора'
+read -rsp 'Пароль: ' FIELD_ADMIN_PASSWORD && export FIELD_ADMIN_PASSWORD
+node prepare.mjs
 ```
 
 Каждый запуск создаёт новый склад, двух работников с PIN, поставку, перемещение, пополнение, пересчёт, отбор, упаковку и погрузку. В папке `field-test/out/<код склада>/` появятся два файла:
@@ -38,7 +54,7 @@ FIELD_API_URL=https://адрес/api/v1 FIELD_TENANT=field-test FIELD_ADMIN_EMAI
 - `card.txt`: вход работников и список заданий;
 - `labels.html`: этикетки для печати в масштабе 100 %. Этикетку Д команда не делает: в проекте нет программы для DataMatrix. Напечатайте её в программе этикеток с данными этикетки Г.
 
-После проверки `node prepare.mjs report <код склада>` с теми же переменными покажет задания, движения и остатки на сервере. Впишите их в форму «Сверка с сервером». Папку `out` не передавайте посторонним: в ней PIN-коды.
+После проверки `node prepare.mjs report <код склада>` в том же окне покажет задания, движения и остатки на сервере. Впишите их в форму «Сверка с сервером». Затем закройте окно: пароль хранится только в нём. Папку `out` не передавайте посторонним: в ней PIN-коды.
 
 ## Данные терминала
 
@@ -384,15 +400,41 @@ FIELD_API_URL=https://адрес/api/v1 FIELD_TENANT=field-test FIELD_ADMIN_EMAI
 | Обрыв на каждой записи, отказ сервера, потерянный ответ, смена работника | Прошли на SQLite: ничего не потеряно и не отправлено дважды |
 | Принудительное завершение процесса | Очередь и порядок действий целы, незаконченная запись отменена. Найдена и исправлена потеря последнего отмеченного места погрузки. После исправления 3 из 3 |
 | Погрузка в приложении: вход по PIN, без сети, закрытие после третьего места | После открытия отмечено 3 из 12. Завершено без сети, после включения сети отправлено за 8 секунд, на сервере одно начало и одно завершение |
+| Нечитаемая схема погрузки | Задание начинается, предупреждение остаётся, кнопка завершения недоступна. «Обновить» без сети пишет, что связи нет. После исправления схемы на сервере «Обновить» возвращает рисунок, погрузка завершается |
 
-**Телефон Xiaomi 2201117PG, Android 13:** приложение не поставлено, телефон отклонил установку (`INSTALL_FAILED_USER_RESTRICTED`). Чтобы продолжить, владелец включает на телефоне «Установка через USB» в меню разработчика и подтверждает запрос. Затем, из каталога `android-BluePrint`:
+**Телефон Xiaomi 2201117PG, Android 13:** приложение не поставлено, телефон отклонил установку (`INSTALL_FAILED_USER_RESTRICTED`). Чтобы продолжить, владелец включает на телефоне «Установка через USB» в меню разработчика и подтверждает запрос. Без его согласия ставить нельзя. Затем, из каталога `android-BluePrint`:
 
 ```sh
 adb -s <номер телефона> install app/build/outputs/apk/debug/app-debug.apk
 adb -s <номер телефона> install -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-adb -s <номер телефона> shell am instrument -w com.wmsplatform.test/androidx.test.runner.AndroidJUnitRunner
-adb -s <номер телефона> uninstall com.wmsplatform.test
-adb -s <номер телефона> uninstall com.wmsplatform
+```
+
+Дальше три запуска. Номер устройства подставьте свой, для эмулятора это `emulator-5580`.
+
+**1. Обычный запуск.** 15 тестов, из них 3 пропускаются: смена и две половины проверки на внезапное закрытие. Им нужны параметры. В конце стоит `OK (15 tests)`, хотя выполнено 12: пропуски видны только с ключом `-r` как `STATUS_CODE: -4`.
+
+```sh
+adb -s <номер> shell am instrument -w -r com.wmsplatform.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+**2. Внезапное закрытие.** Сначала `write`, сразу за ним `verify`. Первая команда должна закончиться словами `Process crashed`: тест сам завершает приложение. Вторая должна дать `OK (2 tests)`. В каждой один тест пропускается.
+
+```sh
+adb -s <номер> shell am instrument -w -e class com.wmsplatform.offline.ProcessKillInstrumentedTest -e killPhase write com.wmsplatform.test/androidx.test.runner.AndroidJUnitRunner
+adb -s <номер> shell am instrument -w -e class com.wmsplatform.offline.ProcessKillInstrumentedTest -e killPhase verify com.wmsplatform.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+**3. Смена.** Нужен тестовый сервер и пробная организация. Из эмулятора компьютер виден как `10.0.2.2`. С телефона по USB выполните `adb -s <номер> reverse tcp:3051 tcp:3051` и укажите `127.0.0.1`. Переменные те же, что в «Быстрой подготовке», команда для PowerShell. Ожидается `OK (1 test)` без `STATUS_CODE: -4`.
+
+```powershell
+adb -s <номер> shell am instrument -w -r -e class com.wmsplatform.offline.ShiftInstrumentedTest -e shiftApiUrl http://10.0.2.2:3051/api/v1 -e shiftTenant $env:FIELD_TENANT -e shiftAdminEmail $env:FIELD_ADMIN_EMAIL -e shiftAdminPassword $env:FIELD_ADMIN_PASSWORD com.wmsplatform.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+После проверки удалите оба пакета:
+
+```sh
+adb -s <номер> uninstall com.wmsplatform.test
+adb -s <номер> uninstall com.wmsplatform
 ```
 
 Это обычный телефон без складского сканера, поэтому приёмку терминала он не заменяет.

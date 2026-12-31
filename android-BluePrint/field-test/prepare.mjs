@@ -1,6 +1,6 @@
 // Готовит задания и этикетки для docs/business-plan/ANDROID_FIELD_TESTS.md на ПРОБНОЙ организации.
 // Всё создаётся через обычный API. Каждый запуск делает новый склад, прежние данные не трогает.
-//   FIELD_API_URL=http://127.0.0.1:3030/api/v1 FIELD_TENANT=field-test FIELD_ADMIN_EMAIL=… FIELD_ADMIN_PASSWORD=… node prepare.mjs
+//   Переменные FIELD_API_URL, FIELD_TENANT, FIELD_CONFIRM (код организации ещё раз), FIELD_ADMIN_EMAIL, FIELD_ADMIN_PASSWORD, затем node prepare.mjs
 //   те же переменные, node prepare.mjs report <код склада> — что получилось на сервере, для сверки после проверки
 // Результат: out/<код склада>/labels.html (печать этикеток) и card.txt (вход работников, список заданий).
 import { randomInt, randomUUID } from 'node:crypto';
@@ -10,7 +10,8 @@ import { createRequire } from 'node:module';
 const { FIELD_API_URL: url, FIELD_TENANT: tenant, FIELD_ADMIN_EMAIL: email, FIELD_ADMIN_PASSWORD: password } = process.env;
 if (!url || !tenant || !email || !password) throw new Error('Задайте FIELD_API_URL, FIELD_TENANT, FIELD_ADMIN_EMAIL и FIELD_ADMIN_PASSWORD');
 // The script creates workers with known PINs and fictitious stock: never in a working organisation.
-if (!/test|demo/.test(tenant)) throw new Error('В коде пробной организации должно быть «test» или «demo»');
+if (!/(^|-)(test|demo)(-|$)/.test(tenant)) throw new Error('В коде пробной организации должно быть отдельное слово «test» или «demo», например field-test');
+if (process.env.FIELD_CONFIRM !== tenant) throw new Error('Подтвердите, что организация пробная: FIELD_CONFIRM должен совпадать с FIELD_TENANT');
 
 let token = '';
 async function call(method, path, body, refusal) {

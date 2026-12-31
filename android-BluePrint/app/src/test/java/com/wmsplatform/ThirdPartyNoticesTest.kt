@@ -5,9 +5,12 @@ import org.junit.Test
 import java.io.File
 
 class ThirdPartyNoticesTest {
-    /** A library added or updated in the build must be named in the notices that ship inside the APK. */
+    /**
+     * Only the libraries named in build.gradle.kts. What they bring along is not checked here: after a change take the
+     * full list from the command at the top of the notices.
+     */
     @Test
-    fun everyShippedDependencyIsInTheNotices() {
+    fun directReleaseDependenciesAreInTheNotices() {
         val notices = File("src/main/assets/third_party_notices.txt").readText()
         val shipped = Regex("""^\s+implementation\("([^":]+:[^":]+)(:[^"]+)?"\)""", RegexOption.MULTILINE)
             .findAll(File("build.gradle.kts").readText()).toList()
