@@ -15,7 +15,8 @@ export function useOverlay(open: boolean, onClose: () => void, panelRef: RefObje
 
     const panel = panelRef.current
     const focusables = () => Array.from(panel?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])
-    ;(focusables()[0] ?? panel)?.focus()
+    // A dialog may name its first field with data-autofocus.
+    ;(panel?.querySelector<HTMLElement>('[data-autofocus]') ?? focusables()[0] ?? panel)?.focus()
 
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
