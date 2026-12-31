@@ -163,6 +163,18 @@ describe('InventoryService', () => {
       await expect(service.createProduct(TENANT, dto)).rejects.toThrow(AppException);
     });
 
+    it('tells a taken barcode apart from a server failure', async () => {
+      const taken = { code: '23505', constraint: 'uq_products_barcode_per_tenant' };
+      productRepository.existsBySku.mockResolvedValue(false);
+      productRepository.findById.mockResolvedValue(makeProduct());
+      productRepository.save.mockRejectedValue(taken);
+      const message = 'A barcode already belongs to another product';
+      await expect(service.createProduct(TENANT, dto)).rejects.toThrow(message);
+      await expect(service.updateProduct(TENANT, PRODUCT_ID, { barcode: '1' })).rejects.toThrow(
+        message,
+      );
+    });
+
     it('uppercases the SKU', async () => {
       productRepository.existsBySku.mockResolvedValueOnce(false);
       productRepository.save.mockResolvedValueOnce(makeProduct({ sku: 'SKU-ABC' }));
