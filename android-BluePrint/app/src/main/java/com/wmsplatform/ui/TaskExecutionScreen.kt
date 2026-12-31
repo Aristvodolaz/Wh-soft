@@ -174,6 +174,8 @@ fun TaskExecutionScreen(
     val planned = task.quantity?.toInt()
     // What stays for a separate task when less than planned is done. A count has no plan to fall short of.
     val rest = if (task.type in PARTIAL_TASK_TYPES && planned != null && quantity != null) planned - quantity else 0
+    // A supply may bring more than ordered: the server records the surplus of the line.
+    val surplusAllowed = task.type == "RECEIVE" && task.orderId != null
     val checkedSet = checkedIds.toSet()
     val remainingSteps = if (loadingPlan != null) {
         (loadingPlan.boxes.size - loadedBoxes).coerceAtLeast(0)
@@ -185,7 +187,7 @@ fun TaskExecutionScreen(
             task.type !in QUANTITY_TASK_TYPES -> null
             quantity == null -> quantityLabel(task.type) + ": укажите число"
             task.type != "COUNT" && quantity < 1 -> "Количество должно быть не меньше 1"
-            task.type != "COUNT" && rest < 0 -> "Не больше планового количества: $planned"
+            task.type != "COUNT" && rest < 0 && !surplusAllowed -> "Не больше планового количества: $planned"
             else -> null
         }
         if (localError == null) {
@@ -397,6 +399,9 @@ fun TaskExecutionScreen(
                                 localError = null
                             },
                         )
+                        if (rest < 0 && surplusAllowed) {
+                            Notice("Больше планового: $quantity из $planned. Излишек ${-rest} попадёт в историю приёмки. Проверьте число.")
+                        }
                         if (rest > 0) {
                             Notice(
                                 if (leavesRemainder(task)) {

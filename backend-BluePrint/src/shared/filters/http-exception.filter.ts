@@ -54,6 +54,13 @@ export class HttpExceptionFilter implements ExceptionFilter {
       status = HttpStatus.UNPROCESSABLE_ENTITY;
       code = 'CELL_CAPACITY';
       message = (exception as Error).message;
+    } else if (
+      ['40P01', '40001'].includes(String((exception as { code?: unknown } | null)?.code))
+    ) {
+      // Deadlock or serialization failure: the transaction was rolled back, a repeat will pass.
+      status = HttpStatus.CONFLICT;
+      code = 'CONCURRENT_CHANGE';
+      message = 'Данные изменились одновременно с вашим действием. Повторите ещё раз.';
     } else if (exception instanceof Error) {
       this.logger.error(`Unhandled error: ${exception.message}`, exception.stack);
     }
