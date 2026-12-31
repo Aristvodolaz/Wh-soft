@@ -78,9 +78,18 @@ export interface AssignTaskDto {
 
 export interface CompleteTaskDto {
   notes?: string
-  /** PUT_AWAY: the scanned destination and how much went there. */
+  /** The scanned cell where the goods were put (PUT_AWAY, RECEIVE). */
   cellId?: string
   quantity?: number
+  /** The scanned stock row (PUT_AWAY, COUNT). */
+  inventoryItemId?: string
+  /** COUNT: its quantity at the moment of the scan. */
+  expectedQuantity?: number
+  /** RECEIVE: the scanned product and what is written on it. */
+  productId?: string
+  lotNumber?: string
+  serialNumber?: string
+  expiryDate?: string
 }
 
 /** Human-readable labels */

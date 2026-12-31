@@ -11,7 +11,7 @@ import { Role } from '@/entities/auth/types'
 import { useHasRole } from '@/shared/hooks/use-permissions'
 import { TasksTable } from '@/widgets/tasks/tasks-table'
 import { AssignTaskForm } from '@/widgets/tasks/assign-task-form'
-import { PutAwayForm } from '@/widgets/tasks/put-away-form'
+import { CompleteTaskForm, needsScan } from '@/widgets/tasks/complete-task-form'
 import { Button } from '@/shared/ui/button'
 import { ConfirmDialog } from '@/shared/ui/confirm-dialog'
 import { Modal } from '@/shared/ui/modal'
@@ -48,7 +48,7 @@ export default function TasksPage() {
   const [cancelTarget, setCancelTarget] = useState<Task | null>(null)
   const [assignTarget, setAssignTarget] = useState<Task | null>(null)
 
-  const [putAway, setPutAway] = useState<Task | null>(null)
+  const [finishing, setFinishing] = useState<Task | null>(null)
 
   // URL-driven filters
   const statusFilter = searchParams.get('status') as TaskStatus | null
@@ -195,7 +195,7 @@ export default function TasksPage() {
           loading={isLoading}
           readOnly={!canManage}
           onStart={(t: Task) => transitions.start.mutate(t.id)}
-          onComplete={(t: Task) => (t.type === TaskType.PUT_AWAY ? setPutAway(t) : transitions.complete.mutate({ id: t.id }))}
+          onComplete={(t: Task) => (needsScan(t) ? setFinishing(t) : transitions.complete.mutate({ id: t.id }))}
           onCancel={setCancelTarget}
           onAssign={(t: Task) => setAssignTarget(t)}
           onClaim={(t: Task) => claimTask.mutate(t.id)}
@@ -212,7 +212,8 @@ export default function TasksPage() {
             ))}
           </Select>
           <Select label="Тип задачи" {...createForm.register('type')}>
-            {Object.values(TaskType).map((t) => (
+            {/* A shipment belongs to an order and this form has none: such a task could never be finished. */}
+            {Object.values(TaskType).filter((t) => t !== TaskType.SHIP).map((t) => (
               <option key={t} value={t}>{TASK_TYPE_LABELS[t]}</option>
             ))}
           </Select>
@@ -249,7 +250,7 @@ export default function TasksPage() {
         «{cancelTarget?.title}»: вернуть отменённую задачу в работу нельзя.
       </ConfirmDialog>
 
-      {putAway && <PutAwayForm task={putAway} onClose={() => setPutAway(null)} />}
+      {finishing && <CompleteTaskForm task={finishing} onClose={() => setFinishing(null)} />}
 
       {/* Assign Task Modal */}
       <Modal
