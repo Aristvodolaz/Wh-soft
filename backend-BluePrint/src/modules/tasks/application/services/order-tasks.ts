@@ -1,3 +1,4 @@
+import { AppException } from '../../../../shared/exceptions/app.exception';
 import { Sql } from '../../../inventory/application/services/stock-move';
 
 /**
@@ -186,6 +187,29 @@ export async function lockOrderTasks(sql: Sql, tenantId: string, orderId: string
     tenantId,
   ]);
   await openTasks(sql, `order_id = $2`, [tenantId, orderId]);
+}
+
+/**
+ * An order on an open loading task neither leaves nor is cancelled: the worker is still putting it into the vehicle.
+ * Caller holds the order row lock, and creating a loading task takes the same one.
+ */
+export async function assertNotBeingLoaded(
+  sql: Sql,
+  tenantId: string,
+  orderId: string,
+): Promise<void> {
+  const [task] = (await sql.query(
+    `SELECT t.title FROM tasks t JOIN orders o ON o.id = $2 AND o.tenant_id = $1
+     WHERE t.tenant_id = $1 AND t.warehouse_id = o.warehouse_id AND t.completed_at IS NULL
+       AND t.type = 'LOAD' AND t.status IN ${OPEN} AND jsonb_exists(t.metadata->'orderIds', o.id::text)
+     LIMIT 1`,
+    [tenantId, orderId],
+  )) as Array<{ title: string }>;
+  if (task) {
+    throw AppException.conflict(
+      `Заказ ещё грузят. Сначала завершите или отмените задание «${task.title}»`,
+    );
+  }
 }
 
 /** After stock moved: put-away tasks keep only what is still on the dock, pick tasks follow the lot to its cell. */

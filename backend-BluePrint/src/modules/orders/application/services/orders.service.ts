@@ -34,6 +34,7 @@ import {
 import { applyPick, applyShip } from './fulfill-stock';
 import { applyCancel, applyConfirm, applyCreateOrder } from './order-commands';
 import {
+  assertNotBeingLoaded,
   createOrderTasks,
   createPutAwayTask,
   lockItemTasks,
@@ -340,6 +341,7 @@ export class OrdersService {
     if (targetStatus === OrderStatus.CANCELLED) {
       await this.dataSource.transaction(async (manager) => {
         await lockOrderTasks(sqlOf(manager), tenantId, orderId);
+        await assertNotBeingLoaded(sqlOf(manager), tenantId, orderId);
         await applyCancel(sqlOf(manager), { tenantId, orderId });
         await syncOrderTasks(sqlOf(manager), { tenantId, orderId, performedBy: userId ?? null });
       });
@@ -492,7 +494,9 @@ export class OrdersService {
     const shipment = await this.dataSource.transaction(async (manager) => {
       await lockOrderTasks(sqlOf(manager), tenantId, orderId);
       const result = await applyShip(sqlOf(manager), { ...input, tenantId, orderId });
+      // A repeat of a finished shipment deducts nothing and gets its answer.
       if (result.deducted > 0) {
+        await assertNotBeingLoaded(sqlOf(manager), tenantId, orderId);
         await syncOrderTasks(sqlOf(manager), { tenantId, orderId, performedBy: input.performedBy });
       }
       return result;
