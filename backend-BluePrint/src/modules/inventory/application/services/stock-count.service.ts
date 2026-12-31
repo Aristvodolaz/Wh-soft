@@ -3,6 +3,7 @@ import { DataSource } from 'typeorm';
 import { assertStockPermission } from '../../../../shared/authz/stock-permissions';
 import { rowsOf } from '../../../../shared/database/rows-of';
 import { AppException } from '../../../../shared/exceptions/app.exception';
+import { ruMessage } from '../../../../shared/exceptions/ru-message';
 import { CommandScopeService } from '../../../../shared/tenant/command-scope.service';
 import {
   CreateStockCountDto,
@@ -181,7 +182,11 @@ export class StockCountService {
         } catch (error) {
           if (!(error instanceof AppException)) throw error;
           const where = `${line.sku}${line.code ? ` в ячейке ${line.code}` : ''}`;
-          throw new AppException(error.code, `${where}: ${error.message}`, error.getStatus());
+          throw new AppException(
+            error.code,
+            `${where}: ${ruMessage(error.message)}`,
+            error.getStatus(),
+          );
         }
       }
       await sql.query(
