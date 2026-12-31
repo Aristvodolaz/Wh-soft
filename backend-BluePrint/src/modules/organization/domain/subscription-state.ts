@@ -113,6 +113,8 @@ export function isSubscriptionStatus(value: unknown): value is SubscriptionStatu
 export interface SubscriptionSnapshot {
   subscriptionStatus: string;
   trialEndsAt: Date | null;
+  /** End of the on-premise licence; null when it has no end or the organisation has none. */
+  licenseEndsAt: Date | null;
   /** `tenants.is_active = false` is the administrative block, so it reads as SUSPENDED. */
   isActive: boolean;
   /** Part of the shared contract; activation is already reflected in status and trialEndsAt. */
@@ -124,7 +126,7 @@ export interface SubscriptionSnapshot {
  * permissions and capabilities. Computed at the moment of the request, never from token claims.
  * - inactive tenant -> SUSPENDED;
  * - unknown stored value -> SUSPENDED (fail closed: no access rather than guessed access);
- * - TRIAL at or after trialEndsAt -> EXPIRED (end instant is exclusive).
+ * - TRIAL at or after trialEndsAt, ACTIVE at or after licenseEndsAt -> EXPIRED (end instant is exclusive).
  */
 export function effectiveSubscriptionStatus(
   org: SubscriptionSnapshot,
@@ -133,13 +135,13 @@ export function effectiveSubscriptionStatus(
   if (!org.isActive) return SubscriptionStatus.SUSPENDED;
   if (!isSubscriptionStatus(org.subscriptionStatus)) return SubscriptionStatus.SUSPENDED;
   const status = org.subscriptionStatus;
-  if (
-    status === SubscriptionStatus.TRIAL &&
-    org.trialEndsAt &&
-    now.getTime() >= new Date(org.trialEndsAt).getTime()
-  ) {
-    return SubscriptionStatus.EXPIRED;
-  }
+  const endsAt =
+    status === SubscriptionStatus.TRIAL
+      ? org.trialEndsAt
+      : status === SubscriptionStatus.ACTIVE
+        ? org.licenseEndsAt
+        : null;
+  if (endsAt && now.getTime() >= new Date(endsAt).getTime()) return SubscriptionStatus.EXPIRED;
   return status;
 }
 

@@ -16,6 +16,9 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { createSchema } from './form-schema'
 import { Plus, Filter, Truck, X } from 'lucide-react'
+import { useHasRole } from '@/shared/hooks/use-permissions'
+import { Role } from '@/entities/auth/types'
+import { listTotal } from '@/shared/lib/all-pages'
 import { OrderType, OrderStatus, ORDER_STATUS_LABELS } from '@/entities/order/types'
 
 
@@ -30,6 +33,7 @@ export default function OrdersPage() {
   const ordersQuery = useOrders({ warehouseId: selectedWarehouseId ?? undefined })
   const { data: orders, isLoading } = ordersQuery
   const failed = [warehousesQuery, ordersQuery].find((q) => q.isLoadingError)
+  const canCreate = useHasRole(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER)
   const createOrder = useCreateOrder()
   const [createOpen, setCreateOpen] = useState(false)
 
@@ -61,7 +65,7 @@ export default function OrdersPage() {
     register,
     handleSubmit,
     reset,
-    formState: {},
+    formState: { errors },
   } = useForm<z.input<typeof createSchema>, unknown, CreateForm>({
     resolver: zodResolver(createSchema),
     defaultValues: {
@@ -82,18 +86,19 @@ export default function OrdersPage() {
 
   return (
     <div className="p-6 space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100">Заказы</h1>
           <p className="text-sm text-neutral-500 mt-0.5">
-            {!failed && `${filtered.length} из ${orders?.length ?? 0} заказов`}
+            {!failed && `Показано: ${filtered.length} из ${listTotal(orders?.length ?? 0)}`}
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           {warehouses && warehouses.length > 0 && (
             <Select
               value={selectedWarehouseId ?? ''}
               onChange={(e) => setWarehouse(e.target.value)}
+              aria-label="Склад"
               className="w-48"
             >
               {warehouses.map((w) => (
@@ -101,14 +106,18 @@ export default function OrdersPage() {
               ))}
             </Select>
           )}
-          <Button variant="secondary" onClick={() => router.push('/orders/loading')}>
-            <Truck aria-hidden className="h-4 w-4" />
-            Погрузка машины
-          </Button>
-          <Button onClick={() => setCreateOpen(true)}>
-            <Plus className="h-4 w-4" />
-            Создать заказ
-          </Button>
+          {canCreate && (
+            <>
+              <Button variant="secondary" onClick={() => router.push('/orders/loading')}>
+                <Truck aria-hidden className="h-4 w-4" />
+                Погрузка машины
+              </Button>
+              <Button onClick={() => setCreateOpen(true)}>
+                <Plus className="h-4 w-4" />
+                Создать заказ
+              </Button>
+            </>
+          )}
         </div>
       </div>
 
@@ -116,6 +125,7 @@ export default function OrdersPage() {
       <div className="flex items-center gap-3 flex-wrap">
         <Filter className="h-4 w-4 text-neutral-400 shrink-0" />
         <Select
+          aria-label="Статус"
           value={statusFilter ?? ''}
           onChange={(e) => setParam('status', e.target.value || null)}
           className="w-44"
@@ -126,6 +136,7 @@ export default function OrdersPage() {
           ))}
         </Select>
         <Select
+          aria-label="Тип"
           value={typeFilter ?? ''}
           onChange={(e) => setParam('type', e.target.value || null)}
           className="w-40"
@@ -146,7 +157,7 @@ export default function OrdersPage() {
 
       <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Новый заказ">
         <form onSubmit={handleSubmit(onSubmit)} className="p-6 space-y-4">
-          <Select label="Склад" required {...register('warehouseId')}>
+          <Select label="Склад" required error={errors.warehouseId?.message} {...register('warehouseId')}>
             <option value="">Выберите склад</option>
             {warehouses?.map((w) => (
               <option key={w.id} value={w.id}>{w.name}</option>
@@ -158,12 +169,13 @@ export default function OrdersPage() {
           </Select>
           <Input label="Номер заказа" placeholder="SO-2025-001" {...register('orderNumber')} />
           <Input label="Клиент" placeholder="ООО Ромашка" {...register('customerName')} />
-          <Input label="Email клиента" type="email" {...register('customerEmail')} />
+          <Input label="Email клиента" type="email" error={errors.customerEmail?.message} {...register('customerEmail')} />
           <Input
             label="Приоритет (1-10)"
             type="number"
             min="1"
             max="10"
+            error={errors.priority?.message}
             {...register('priority')}
           />
           <div className="flex justify-end gap-3 pt-2">

@@ -15,6 +15,7 @@ import { InventoryItemRepository } from '../../../inventory/infrastructure/repos
 import { InventoryMovementRepository } from '../../../inventory/infrastructure/repositories/inventory-movement.repository';
 import { ProductRepository } from '../../../inventory/infrastructure/repositories/product.repository';
 import { InventoryService } from '../../../inventory/application/services/inventory.service';
+import { cellSize, productSize, sizeRefusal } from '../../../inventory/domain/cell-fit';
 import { StockCountService } from '../../../inventory/application/services/stock-count.service';
 import { SyncOperationType } from '../../../sync/application/dto/sync.dto';
 import { SyncService } from '../../../sync/application/services/sync.service';
@@ -974,6 +975,141 @@ describePg('warehouse flow (PostgreSQL, migrated schema)', () => {
     } as never);
     await expect(set(add, [item, 1])).rejects.toMatchObject({ code: 'IV002' });
     await set(add, [item, -1]); // still overloaded, but goods may leave
+  });
+
+  describe('size of the goods and of the cell', () => {
+    const resize = (id: string, sides: Array<number | null>) =>
+      ds.query(`UPDATE cells SET length_cm = $2, width_cm = $3, height_cm = $4 WHERE id = $1`, [
+        id,
+        ...sides,
+      ]);
+    const measure = (w: World, attributes: Record<string, unknown>) =>
+      api.inventory.updateProduct(w.tenantId, w.productId, { attributes });
+    const put = (w: World, quantity: number, lot: string, cellId = w.cells['A-1']) =>
+      ds.query(
+        `INSERT INTO inventory_items (tenant_id, warehouse_id, product_id, cell_id, quantity, lot_number)
+         VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+        [w.tenantId, w.warehouseId, w.productId, cellId, quantity, lot],
+      );
+    const LONG = { dimensions: { length: 200, width: 30, height: 30 } };
+    const REFUSAL = 'Товар 200×30×30 см не помещается в ячейку A-1: 50×50×50 см';
+
+    it('refuses a long unit in every path, and leaves what already lies there alone', async () => {
+      const w = await world();
+      const here = await receive(w, 5, {});
+      const there = await receive(w, 5, { lotNumber: 'B' }, w.cells['A-2']);
+      await measure(w, LONG);
+      expect(
+        await api.warehouses.updateCellLimits(w.tenantId, w.warehouseId, w.zones.STO, {
+          codeContains: 'A-1',
+          lengthCm: 50,
+          widthCm: 50,
+          heightCm: 50,
+        }),
+      ).toEqual({ updated: 1 });
+
+      await expect(receive(w, 1, { lotNumber: 'C' })).rejects.toMatchObject({
+        status: 422,
+        message: REFUSAL,
+      });
+      const move = (inventoryItemId: string, fromCellId: string, toCellId: string) =>
+        push(w.manager, SyncOperationType.INVENTORY_MOVE, {
+          inventoryItemId,
+          warehouseId: w.warehouseId,
+          type: MovementType.TRANSFER,
+          quantity: 1,
+          fromCellId,
+          toCellId,
+        });
+      // The terminal gets a final answer, not a retry.
+      expect(await move(there, w.cells['A-2'], w.cells['A-1'])).toMatchObject({
+        outcome: 'REJECTED',
+        error: { message: REFUSAL },
+      });
+      await expect(put(w, 1, 'X')).rejects.toMatchObject({ code: 'IV002', message: REFUSAL });
+
+      // Goods that broke the rule before it existed: fewer, out of the cell, or counted.
+      await ds.query(`UPDATE inventory_items SET quantity = quantity - 1 WHERE id = $1`, [here]);
+      await ds.query(`UPDATE inventory_items SET quantity = quantity + 1 WHERE id = $1`, [there]);
+      expect(await move(here, w.cells['A-1'], w.cells['A-2'])).toMatchObject({
+        outcome: 'APPLIED',
+      });
+      await api.inventory.adjust(w.tenantId, w.manager.sub, {
+        inventoryItemId: here,
+        warehouseId: w.warehouseId,
+        expectedQuantity: 3,
+        actualQuantity: 9,
+        reason: 'count',
+      } as never);
+
+      await resize(w.cells['A-1'], [50, null, 50]); // a missing side is not an error
+      await put(w, 1, 'X');
+    });
+
+    it('two workers put goods into one cell at once: sizes, weight and volume hold together', async () => {
+      const w = await world();
+      await measure(w, { dimensions: { length: 30, width: 30, height: 40 } });
+      await ds.query(`UPDATE products SET weight = 2 WHERE id = $1`, [w.productId]);
+      await resize(w.cells['A-1'], [40, 30, 30]);
+      await ds.query(`UPDATE cells SET max_weight = 10 WHERE id = $1`, [w.cells['A-1']]);
+      const sources = await Promise.all(
+        ['1', '2', '3', '4'].map((lotNumber) => receive(w, 2, { lotNumber }, w.cells['A-2'])),
+      );
+      const results = await Promise.all(
+        sources.map((inventoryItemId) =>
+          push(w.manager, SyncOperationType.INVENTORY_MOVE, {
+            inventoryItemId,
+            warehouseId: w.warehouseId,
+            type: MovementType.TRANSFER,
+            quantity: 2,
+            fromCellId: w.cells['A-2'],
+            toCellId: w.cells['A-1'],
+          }),
+        ),
+      );
+      expect(results.map((r) => r.outcome).sort()).toEqual([
+        'APPLIED',
+        'APPLIED',
+        'REJECTED',
+        'REJECTED',
+      ]);
+      // The same race past the services: one unit more fits, not two.
+      const direct = await Promise.allSettled(['5', '6'].map((lot) => put(w, 1, lot)));
+      expect(direct.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+    });
+
+    it('the database and the service give the same answer for any sizes', async () => {
+      const w = await world();
+      const side = () => [10, 20, 20.5, 30][Math.floor(Math.random() * 4)];
+      const seen = new Set<boolean>();
+      for (let i = 0; i < 150; i += 1) {
+        const [length, width, height] = [side(), side(), side()];
+        const attributes = {
+          dimensions: { length, width, height: i % 10 === 0 ? String(height) : height },
+          thisSideUp: i % 2 === 0,
+        };
+        const room = [side(), side(), i % 25 === 0 ? null : side()];
+        await measure(w, attributes);
+        await resize(w.cells['A-1'], room);
+        const [length_cm, width_cm, height_cm] = room.map((v) => (v === null ? null : String(v)));
+        const expected = sizeRefusal(
+          productSize(attributes),
+          cellSize({ length_cm, width_cm, height_cm }),
+          'A-1',
+        );
+        const actual = await put(w, 1, `L${i}`).then(
+          () => null,
+          (e: Error) => e.message,
+        );
+        expect(actual).toBe(expected);
+        seen.add(actual === null);
+      }
+      expect(seen.size).toBe(2);
+      for (const dimensions of [null, 'x', [], { length: 'a', width: true, height: null }]) {
+        await measure(w, { dimensions });
+        await put(w, 1, `J${JSON.stringify(dimensions)}`);
+      }
+    });
   });
 
   it('a supply is received only in its own warehouse', async () => {

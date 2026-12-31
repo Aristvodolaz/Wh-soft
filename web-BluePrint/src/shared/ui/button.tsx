@@ -3,7 +3,8 @@ import { cn } from '@/shared/lib/cn'
 import { Loader2 } from 'lucide-react'
 import { forwardRef, type ButtonHTMLAttributes } from 'react'
 
-const buttonVariants = cva(
+/** Also for a link that looks like a button: a button inside a link is two controls in one. */
+export const buttonVariants = cva(
   'inline-flex items-center justify-center gap-2 font-medium transition-all duration-100 disabled:cursor-not-allowed disabled:opacity-[var(--ds-opacity-disabled)] motion-reduce:transition-none motion-reduce:active:scale-100 focus:outline-none focus:ring-2 focus:ring-offset-2 dark:focus:ring-offset-neutral-900',
   {
     variants: {

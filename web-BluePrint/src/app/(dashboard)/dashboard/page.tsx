@@ -34,7 +34,7 @@ export default function DashboardPage() {
   return (
     <div className="p-6 space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100">{greeting}!</h1>
           <p className="text-sm text-neutral-500 mt-0.5">{formatDate(now, 'EEEE, d MMMM yyyy')}</p>
@@ -44,6 +44,7 @@ export default function DashboardPage() {
             <Select
               value={selectedWarehouseId ?? ''}
               onChange={(e) => setWarehouse(e.target.value)}
+              aria-label="Склад"
               className="w-52"
             >
               {warehouses.map((w) => (
@@ -64,11 +65,11 @@ export default function DashboardPage() {
           <KpiSection data={dashboard} loading={isLoading} />
 
           {/* Charts row */}
-          <div className="grid grid-cols-3 gap-6">
-            <div className="col-span-2">
+          <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
+            <div className="xl:col-span-2">
               <OrdersChart data={dashboard?.orders} loading={isLoading} />
             </div>
-            <div className="col-span-1">
+            <div>
               <ActiveTasksPanel />
             </div>
           </div>

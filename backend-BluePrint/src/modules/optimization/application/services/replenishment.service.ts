@@ -16,6 +16,12 @@ import {
   timeToDepletion,
 } from '../../domain/forecasting/holt-winters';
 import { Sql } from '../../../inventory/application/services/stock-move';
+import {
+  cellSize,
+  CellSizeRow,
+  productSize,
+  sizeRefusal,
+} from '../../../inventory/domain/cell-fit';
 import { DemandHistoryService } from './demand-history.service';
 import { lockWarehousePlans, openSlottingSteps } from './slotting-chain';
 import { ReplenishmentQueryDto } from '../dto/optimization.dto';
@@ -102,6 +108,7 @@ const source = (product: string, pickCell: string) => `
 /**
  * Units of the product that still fit into the cell (null = no limit) and units already on the way to it.
  * The only place where replenishment asks about the capacity of a cell. Goods of open tasks count as lying there.
+ * No room at all when one unit is bigger than the cell.
  */
 async function cellRoom(
   sql: Sql,
@@ -117,7 +124,8 @@ async function cellRoom(
        SELECT t.product_id, t.quantity, true FROM tasks t
        WHERE ${MOVING} AND t.type IN ('TRANSFER','REPLENISH','PUT_AWAY') AND t.to_cell_id = $2 AND t.quantity > 0
      )
-     SELECT c.code, COALESCE(SUM(l.quantity) FILTER (WHERE l.coming AND l.product_id = $3), 0) AS coming,
+     SELECT c.code, c.length_cm, c.width_cm, c.height_cm, p.attributes,
+            COALESCE(SUM(l.quantity) FILTER (WHERE l.coming AND l.product_id = $3), 0) AS coming,
             FLOOR(LEAST(
               (c.max_weight - COALESCE(SUM(l.quantity * COALESCE(o.weight, 0)), 0)) / NULLIF(p.weight, 0),
               (c.max_volume - COALESCE(SUM(l.quantity * COALESCE(o.volume, 0)), 0)) / NULLIF(p.volume, 0))) AS room
@@ -128,12 +136,20 @@ async function cellRoom(
      WHERE c.id = $2 AND c.tenant_id = $1
      GROUP BY c.id, p.id`,
     [tenantId, cellId, productId],
-  )) as Array<{ code: string; coming: string; room: string | null }>;
+  )) as Array<
+    CellSizeRow & {
+      code: string;
+      coming: string;
+      room: string | null;
+      attributes: Record<string, unknown>;
+    }
+  >;
   if (!row) return null;
+  const tooBig = sizeRefusal(productSize(row.attributes), cellSize(row), row.code) !== null;
   return {
     code: row.code,
     coming: Number(row.coming),
-    room: row.room === null ? Infinity : Number(row.room),
+    room: tooBig ? 0 : row.room === null ? Infinity : Number(row.room),
   };
 }
 

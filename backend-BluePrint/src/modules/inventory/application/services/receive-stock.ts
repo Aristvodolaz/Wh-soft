@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import { AppException } from '../../../../shared/exceptions/app.exception';
+import { cellRefusal } from './cell-capacity';
 import { lockMoveRows, Sql } from './stock-move';
 import { planReceipt } from './receive-plan';
 
@@ -283,7 +284,7 @@ export async function assertSerialIsNew(
   }
 }
 
-/** Locks the cell and refuses it when it is missing, inactive or would exceed its weight or volume. */
+/** Locks the cell and refuses it when it is missing, inactive or too small for the goods. */
 export async function assertCellAccepts(
   sql: Sql,
   input: {
@@ -305,14 +306,9 @@ export async function assertCellAccepts(
     );
   }
   // NO KEY: a foreign key check holds KEY SHARE on the cell, and two of them could not both upgrade to FOR UPDATE.
-  const cells = list<{
-    id: string;
-    is_active: boolean;
-    max_weight: string | null;
-    max_volume: string | null;
-  }>(
+  const cells = list<{ is_active: boolean }>(
     await sql.query(
-      `SELECT id, is_active, max_weight, max_volume FROM cells
+      `SELECT is_active FROM cells
        WHERE id = $1 AND tenant_id = $2 AND warehouse_id = $3 FOR NO KEY UPDATE`,
       [input.cellId, input.tenantId, input.warehouseId],
     ),
@@ -320,32 +316,8 @@ export async function assertCellAccepts(
   const cell = cells[0];
   if (!cell) throw AppException.notFound('Cell', input.cellId);
   if (!cell.is_active) throw AppException.unprocessable('Cell is inactive');
-  const products = list<{ weight: string | null; volume: string | null }>(
-    await sql.query(`SELECT weight, volume FROM products WHERE id = $1 AND tenant_id = $2`, [
-      input.productId,
-      input.tenantId,
-    ]),
-  );
-  const totals = list<{ weight: string; volume: string }>(
-    await sql.query(
-      `SELECT COALESCE(SUM(i.quantity * COALESCE(p.weight, 0)), 0) AS weight,
-              COALESCE(SUM(i.quantity * COALESCE(p.volume, 0)), 0) AS volume
-       FROM inventory_items i
-       JOIN products p ON p.id = i.product_id AND p.tenant_id = i.tenant_id
-       WHERE i.cell_id = $1 AND i.tenant_id = $2 AND i.id IS DISTINCT FROM $3::uuid AND i.quantity > 0`,
-      [input.cellId, input.tenantId, input.exceptItemId ?? null],
-    ),
-  );
-  const nextWeight =
-    Number(totals[0]?.weight ?? 0) + input.quantity * Number(products[0]?.weight ?? 0);
-  const nextVolume =
-    Number(totals[0]?.volume ?? 0) + input.quantity * Number(products[0]?.volume ?? 0);
-  if (cell.max_weight != null && nextWeight > Number(cell.max_weight)) {
-    throw AppException.unprocessable('Destination cell weight capacity exceeded');
-  }
-  if (cell.max_volume != null && nextVolume > Number(cell.max_volume)) {
-    throw AppException.unprocessable('Destination cell volume capacity exceeded');
-  }
+  const refusal = await cellRefusal(sql, input);
+  if (refusal) throw AppException.unprocessable(refusal);
 }
 
 async function markOccupied(sql: Sql, tenantId: string, cellId: string): Promise<void> {

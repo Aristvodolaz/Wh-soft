@@ -71,6 +71,11 @@ export const HISTORY_LABELS: Record<string, string> = {
   SUBSCRIPTION_RESUMED: 'Подписка возобновлена',
   TRIAL_EXTENDED: 'Пробный период продлён',
   PLAN_ASSIGNED: 'Тариф назначен',
+  LICENSE_ACTIVATED: 'Лицензия установлена',
+  LICENSE_RENEWED: 'Лицензия продлена',
+  LICENSE_EXPIRED: 'Срок лицензии истёк',
+  LICENSE_INVALID: 'Лицензия повреждена',
+  LICENSE_RESTORED: 'Условия лицензии восстановлены',
   TIME_ZONE_CHANGED: 'Часовой пояс изменён',
 }
 
@@ -82,6 +87,7 @@ export const ACTION_OPTIONS: ReadonlyArray<{ value: string; label: string; permi
   { value: 'extend:MONTH_1', label: 'Продлить триал на 1 календарный месяц', permission: 'TRIALS_MANAGE' },
   { value: 'extend:MONTH_3', label: 'Продлить триал на 3 календарных месяца', permission: 'TRIALS_MANAGE' },
   { value: 'extend:CUSTOM', label: 'Продлить триал до выбранной даты', permission: 'TRIALS_MANAGE' },
+  { value: 'license', label: 'Установить или продлить лицензию', permission: 'SUBSCRIPTIONS_MANAGE' },
   { value: 'plan:STARTER', label: 'Назначить тариф «Базовый»', permission: 'SUBSCRIPTIONS_MANAGE' },
   { value: 'plan:BUSINESS', label: 'Назначить тариф «Расширенный»', permission: 'SUBSCRIPTIONS_MANAGE' },
   { value: 'plan:ENTERPRISE', label: 'Назначить тариф «Корпоративный»', permission: 'SUBSCRIPTIONS_MANAGE' },
@@ -101,8 +107,9 @@ export function timeZones(...extra: string[]): string[] {
 }
 
 /** Turns the selected option (with the date for CUSTOM, the modules for STARTER or the zone) into an API action. Null when input is incomplete. */
-export function toSubscriptionAction(value: string, untilDate: string, modules: PlanModule[] = [], timeZone = ''): SubscriptionAction | null {
+export function toSubscriptionAction(value: string, untilDate: string, modules: PlanModule[] = [], timeZone = '', license = ''): SubscriptionAction | null {
   if (value === 'timeZone') return timeZone ? { kind: 'timeZone', timeZone } : null
+  if (value === 'license') return license.trim() ? { kind: 'license', license: license.trim() } : null
   if (value === 'resume') return { kind: 'resume' }
   const [kind, arg] = value.split(':')
   if (kind === 'status' && (arg === 'ACTIVE' || arg === 'READ_ONLY' || arg === 'SUSPENDED')) return { kind: 'status', status: arg }

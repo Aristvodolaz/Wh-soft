@@ -50,10 +50,10 @@ export function ProductTable({ products = [], loading, onEdit, onSelect }: Produ
   const columns = [
     {
       key: 'name' as const,
-      header: 'Товар / SKU',
+      header: 'Товар / артикул',
       render: (row: Product) => (
         <div>
-          <p className="font-medium text-neutral-900">{row.name}</p>
+          <p className="font-medium text-neutral-900 dark:text-neutral-100">{row.name}</p>
           <p className="text-xs font-mono-sku text-neutral-400">{row.sku}</p>
           {row.barcode && (
             <p className="text-xs font-mono-sku text-neutral-300">{row.barcode}</p>
@@ -96,9 +96,16 @@ export function ProductTable({ products = [], loading, onEdit, onSelect }: Produ
       className: 'w-24',
       render: (row: Product) => (
         <div className="flex items-center gap-1">
-          <Button variant="ghost" size="icon-sm" onClick={(e) => { e.stopPropagation(); onEdit?.(row) }}>
-            <Pencil className="h-4 w-4" />
-          </Button>
+          {onEdit && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`Изменить товар ${row.name}`}
+              onClick={(e) => { e.stopPropagation(); onEdit(row) }}
+            >
+              <Pencil className="h-4 w-4" />
+            </Button>
+          )}
         </div>
       ),
     },
@@ -106,11 +113,11 @@ export function ProductTable({ products = [], loading, onEdit, onSelect }: Produ
 
   return (
     <Card>
-      <div className="px-4 py-3 border-b border-neutral-100">
+      <div className="px-4 py-3 border-b border-neutral-100 dark:border-neutral-700">
         <SearchInput
           value={search}
           onChange={(v) => { setSearch(v); setPage(1) }}
-          placeholder="Поиск по SKU, названию, штрихкоду..."
+          placeholder="Поиск по артикулу, названию, штрихкоду..."
           className="max-w-sm"
         />
       </div>
@@ -126,7 +133,7 @@ export function ProductTable({ products = [], loading, onEdit, onSelect }: Produ
             keyExtractor={(p) => p.id}
             onRowClick={onSelect}
           />
-          <div className="border-t border-neutral-100">
+          <div className="border-t border-neutral-100 dark:border-neutral-700">
             <Pagination
               page={page}
               total={filtered.length}

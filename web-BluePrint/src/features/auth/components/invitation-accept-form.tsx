@@ -57,8 +57,8 @@ export function InvitationAcceptForm() {
   if (done) {
     return (
       <div role="status" className="space-y-4">
-        <h2 className="text-lg font-semibold text-neutral-900">Учётная запись создана</h2>
-        <p className="text-sm text-neutral-600">
+        <h2 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">Учётная запись создана</h2>
+        <p className="text-sm text-neutral-600 dark:text-neutral-400">
           Войдите, указав код организации, который сообщил вам администратор, и ваш email с новым паролем.
         </p>
         <Link href="/login" className="inline-block text-sm font-medium text-primary-600 hover:underline">
@@ -71,8 +71,8 @@ export function InvitationAcceptForm() {
   return (
     <form onSubmit={submit} className="space-y-4" noValidate>
       <div>
-        <h2 className="text-lg font-semibold text-neutral-900">Принять приглашение</h2>
-        <p className="text-sm text-neutral-600">Введите токен из приглашения и придумайте пароль.</p>
+        <h2 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">Принять приглашение</h2>
+        <p className="text-sm text-neutral-600 dark:text-neutral-400">Введите токен из приглашения и придумайте пароль.</p>
       </div>
       <Input
         label="Токен приглашения"

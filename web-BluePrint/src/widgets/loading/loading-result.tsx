@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { AlertTriangle, Send } from 'lucide-react'
+import { AlertTriangle, OctagonX, Send } from 'lucide-react'
 import type { LoadingResult as Result } from '@/features/optimization/api/use-loading'
 import { Button } from '@/shared/ui/button'
 import { Card, CardContent, CardHeader } from '@/shared/ui/card'
@@ -14,11 +14,13 @@ interface LoadingResultProps {
   staff: Array<{ userId: string; name: string }>
   busy: boolean
   onSend: (options: { assignedTo?: string; acceptWarnings: boolean }) => void
+  /** Calculates again with another vehicle or without one order. */
+  onTry: (change: { vehicleId?: string; withoutOrderId?: string }) => void
 }
 
 const pct = (value: number) => `${Math.round(value)}%`
 
-export function LoadingResult({ result: { scheme, unplaced }, staff, busy, onSend }: LoadingResultProps) {
+export function LoadingResult({ result: { scheme, unplaced, blockers, alternatives }, staff, busy, onSend, onTry }: LoadingResultProps) {
   const [userId, setUserId] = useState('')
   const [accepted, setAccepted] = useState(false)
   const { vehicle } = scheme
@@ -32,18 +34,52 @@ export function LoadingResult({ result: { scheme, unplaced }, staff, busy, onSen
         <KpiCard title="Занято грузоподъёмности" value={pct(scheme.payloadPct)} />
         <KpiCard title="Центр тяжести от передней стенки" value={`${Math.round((scheme.cog.x / vehicle.length) * 100)}%`} />
       </div>
-      {(unplaced.length > 0 || scheme.warnings.length > 0) && (
+      {blockers.length > 0 && (
+        <div
+          role="alert"
+          className="flex gap-3 rounded-lg border border-[color:var(--ds-color-border-default)] p-4 text-sm text-[color:var(--ds-color-status-danger-text)]"
+        >
+          <OctagonX aria-hidden className="h-5 w-5 shrink-0" />
+          <div className="space-y-3">
+            <p className="font-semibold">Так грузить нельзя</p>
+            <ul className="space-y-1">
+              {blockers.map((b) => <li key={b}>{b}</li>)}
+              {left.length > 0 && <li>{`Не вошёл груз заказов: ${left.join(', ')}`}</li>}
+            </ul>
+            {alternatives.vehicles.length + alternatives.orders.length > 0 ? (
+              <div className="space-y-2 text-[color:var(--ds-color-text-primary)]">
+                <p>Подойдёт любой из вариантов:</p>
+                <div className="flex flex-wrap gap-2">
+                  {alternatives.vehicles.map((v) => (
+                    <Button key={v.id} variant="secondary" disabled={busy} onClick={() => onTry({ vehicleId: v.id })}>
+                      {`Взять машину ${[v.name, v.plate].filter(Boolean).join(', ')}`}
+                    </Button>
+                  ))}
+                  {alternatives.orders.map((o) => (
+                    <Button key={o.id} variant="secondary" disabled={busy} onClick={() => onTry({ withoutOrderId: o.id })}>
+                      {`Убрать заказ ${o.orderNumber}`}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <p className="text-[color:var(--ds-color-text-primary)]">Уберите часть заказов или выберите другую машину.</p>
+            )}
+          </div>
+        </div>
+      )}
+      {scheme.warnings.length > 0 && (
         <div
           role="alert"
           className="flex gap-3 rounded-lg border border-[color:var(--ds-color-border-default)] p-4 text-sm text-[color:var(--ds-color-status-warning-text)]"
         >
           <AlertTriangle aria-hidden className="h-5 w-5 shrink-0" />
-          <ul className="space-y-1">
-            {unplaced.length > 0 && (
-              <li>{`Не помещается мест: ${unplaced.length} (заказы ${left.join(', ')}). Уберите заказ или выберите другую машину.`}</li>
-            )}
-            {scheme.warnings.map((w) => <li key={w}>{w}</li>)}
-          </ul>
+          <div className="space-y-1">
+            <p className="font-semibold">Рекомендации</p>
+            <ul className="space-y-1">
+              {scheme.warnings.map((w) => <li key={w}>{w}</li>)}
+            </ul>
+          </div>
         </div>
       )}
       {scheme.steps.length > 0 && (
@@ -52,7 +88,7 @@ export function LoadingResult({ result: { scheme, unplaced }, staff, busy, onSen
           <CardContent><LoadScheme scheme={scheme} /></CardContent>
         </Card>
       )}
-      {unplaced.length === 0 && (
+      {blockers.length === 0 && (
         <div className="flex flex-wrap items-end gap-4">
           <Select label="Кто грузит" value={userId} onChange={(e) => setUserId(e.target.value)}>
             <option value="">Любой свободный</option>

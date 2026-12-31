@@ -1,17 +1,9 @@
 'use client'
 
 import { Card, CardHeader, CardContent } from '@/shared/ui/card'
+import { EmptyState } from '@/shared/ui/empty-state'
 import { Skeleton } from '@/shared/ui/skeleton'
-import {
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  Legend,
-  ResponsiveContainer,
-} from 'recharts'
+import { Bar, BarChart, LabelList, ResponsiveContainer, XAxis, YAxis } from 'recharts'
 import type { OrdersSummary } from '@/entities/analytics/types'
 
 interface OrdersChartProps {
@@ -19,75 +11,56 @@ interface OrdersChartProps {
   loading?: boolean
 }
 
-// Generate mock sparkline from summary totals (real impl: needs time-series endpoint)
-function buildChartData(data?: OrdersSummary) {
-  if (!data) return []
-  const total = data.total || 1
-  return [
-    { name: '-6д', заказы: Math.round(total * 0.7), отгрузки: Math.round(data.shipped * 0.5) },
-    { name: '-5д', заказы: Math.round(total * 0.8), отгрузки: Math.round(data.shipped * 0.6) },
-    { name: '-4д', заказы: Math.round(total * 0.9), отгрузки: Math.round(data.shipped * 0.75) },
-    { name: '-3д', заказы: Math.round(total * 1.0), отгрузки: Math.round(data.shipped * 0.85) },
-    { name: '-2д', заказы: Math.round(total * 1.1), отгрузки: Math.round(data.shipped * 0.9) },
-    { name: '-1д', заказы: Math.round(total * 1.05), отгрузки: Math.round(data.shipped * 0.95) },
-    { name: 'Сегодня', заказы: total, отгрузки: data.shipped },
-  ]
+const STATUSES: Array<[keyof OrdersSummary, string]> = [
+  ['draft', 'Черновик'],
+  ['confirmed', 'Подтверждён'],
+  ['inPicking', 'В сборке'],
+  ['picked', 'Собран'],
+  ['inPacking', 'В упаковке'],
+  ['packed', 'Упакован'],
+  ['shipped', 'Отгружен'],
+  ['delivered', 'Доставлен'],
+  ['cancelled', 'Отменён'],
+  ['returned', 'Возврат'],
+]
+
+/** Statuses that have orders, in the order an order goes through them. */
+export function ordersByStatus(data?: OrdersSummary) {
+  return STATUSES.map(([key, name]) => ({ name, count: data?.[key] ?? 0 })).filter((row) => row.count > 0)
 }
 
 export function OrdersChart({ data, loading }: OrdersChartProps) {
-  const chartData = buildChartData(data)
+  const rows = ordersByStatus(data)
 
   return (
-    <Card>
+    <Card className="h-full">
       <CardHeader>
-        <h3 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">Динамика заказов (7 дней)</h3>
+        <h3 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">Заказы по статусам (30 дней)</h3>
       </CardHeader>
       <CardContent>
         {loading ? (
           <Skeleton className="h-56 w-full rounded" />
+        ) : !rows.length ? (
+          <EmptyState title="Заказов за 30 дней нет" className="py-10" />
         ) : (
-          <ResponsiveContainer width="100%" height={224}>
-            <LineChart data={chartData}>
-              <CartesianGrid strokeDasharray="3 3" stroke="var(--ds-color-border-default)" />
-              <XAxis
-                dataKey="name"
-                tick={{ fontSize: 12, fill: 'var(--ds-color-text-muted)' }}
-                axisLine={false}
-                tickLine={false}
-              />
-              <YAxis
-                tick={{ fontSize: 12, fill: 'var(--ds-color-text-muted)' }}
-                axisLine={false}
-                tickLine={false}
-              />
-              <Tooltip
-                contentStyle={{
-                  borderRadius: '8px',
-                  border: '1px solid var(--ds-color-border-default)',
-                  fontSize: '13px',
-                }}
-              />
-              <Legend
-                wrapperStyle={{ fontSize: '13px', paddingTop: '8px' }}
-              />
-              <Line
-                type="monotone"
-                dataKey="заказы"
-                stroke="#3B82F6"
-                strokeWidth={2}
-                dot={false}
-                activeDot={{ r: 4 }}
-              />
-              <Line
-                type="monotone"
-                dataKey="отгрузки"
-                stroke="#22C55E"
-                strokeWidth={2}
-                dot={false}
-                activeDot={{ r: 4 }}
-              />
-            </LineChart>
-          </ResponsiveContainer>
+          <div role="img" aria-label={rows.map((row) => `${row.name}: ${row.count}`).join(', ')}>
+            <ResponsiveContainer width="100%" height={rows.length * 32 + 16}>
+              <BarChart data={rows} layout="vertical" margin={{ right: 40 }}>
+                <XAxis type="number" hide />
+                <YAxis
+                  type="category"
+                  dataKey="name"
+                  width={104}
+                  tick={{ fontSize: 12, fill: 'var(--ds-color-text-secondary)' }}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <Bar dataKey="count" fill="#3B82F6" barSize={16} radius={[0, 4, 4, 0]} isAnimationActive={false}>
+                  <LabelList dataKey="count" position="right" fontSize={12} fill="var(--ds-color-text-primary)" />
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
         )}
       </CardContent>
     </Card>

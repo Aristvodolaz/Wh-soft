@@ -3,7 +3,7 @@
  * Number inputs reach the resolver as strings, so coercion is tested with strings.
  */
 import { Role } from '@/entities/auth/types'
-import { MovementType, ProductUnit } from '@/entities/inventory/types'
+import { ProductUnit } from '@/entities/inventory/types'
 import { OrderType } from '@/entities/order/types'
 import { TaskType, TaskPriority } from '@/entities/task/types'
 import { employeeSchema } from '../employees/form-schema'
@@ -13,7 +13,7 @@ import { addItemSchema as orderItemSchema } from '../orders/[id]/form-schema'
 import { createSchema as orderSchema } from '../orders/form-schema'
 import { addItemSchema as receivingItemSchema } from '../receiving/form-schema'
 import { createSchema as taskSchema } from '../tasks/form-schema'
-import { bulkCellsSchema } from '../warehouses/[id]/form-schema'
+import { bulkCellsSchema, cellSpecs } from '../warehouses/[id]/form-schema'
 import { warehouseSchema } from '../warehouses/form-schema'
 
 const UUID = '550e8400-e29b-41d4-a716-446655440000'
@@ -47,18 +47,18 @@ describe('employeeSchema', () => {
 })
 
 describe('moveSchema', () => {
-  it('coerces quantity and defaults type to TRANSFER', () => {
-    const r = moveSchema.safeParse({ inventoryItemId: 'i1', quantity: '3' })
-    expect(r.success && r.data).toMatchObject({ quantity: 3, type: MovementType.TRANSFER })
+  it('coerces quantity and trims the scanned cell code', () => {
+    const r = moveSchema.safeParse({ toCell: ' B-02 ', quantity: '3' })
+    expect(r.success && r.data).toMatchObject({ quantity: 3, toCell: 'B-02' })
   })
 
-  it.each([['0'], ['-1'], ['abc']])('rejects quantity %s', (quantity) => {
-    expect(moveSchema.safeParse({ inventoryItemId: 'i1', quantity }).success).toBe(false)
+  it.each([['0'], ['-1'], ['abc'], ['1.5']])('rejects quantity %s', (quantity) => {
+    expect(moveSchema.safeParse({ toCell: 'B-02', quantity }).success).toBe(false)
   })
 
-  it('requires an inventory item', () => {
-    const r = moveSchema.safeParse({ inventoryItemId: '', quantity: '1' })
-    expect(r.error?.issues[0].message).toBe('Укажите позицию')
+  it('requires a destination cell', () => {
+    const r = moveSchema.safeParse({ toCell: ' ', quantity: '1' })
+    expect(r.error?.issues[0].message).toBe('Укажите ячейку')
   })
 })
 
@@ -158,6 +158,12 @@ describe('bulkCellsSchema', () => {
     [{ rows: '1', racks: '1', shelves: '1', template: '' }],
   ])('rejects %j', (input) => {
     expect(bulkCellsSchema.safeParse(input).success).toBe(false)
+  })
+
+  it('gives every new cell its address, so that distance and height are known', () => {
+    const cells = cellSpecs({ template: 'A-{row}-{rack}-{shelf}', rows: 2, racks: 1, shelves: 2 })
+    expect(cells.map((c) => c.code)).toEqual(['A-01-01-01', 'A-01-01-02', 'A-02-01-01', 'A-02-01-02'])
+    expect(cells[3]).toEqual({ code: 'A-02-01-02', aisle: '02', bay: '01', level: '02' })
   })
 })
 

@@ -9,6 +9,7 @@ import {
 import { Request, Response } from 'express';
 import { DomainException } from '../exceptions/domain.exception';
 import { ruMessage } from '../exceptions/ru-message';
+import { ruValidation } from '../exceptions/ru-validation';
 
 @Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
@@ -21,7 +22,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
 
     let status = HttpStatus.INTERNAL_SERVER_ERROR;
     let code = 'INTERNAL_SERVER_ERROR';
-    let message = 'Internal server error';
+    let message: string | string[] = 'Internal server error';
     let details: unknown = undefined;
 
     if (exception instanceof HttpException) {
@@ -31,7 +32,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
       if (typeof exceptionResponse === 'object' && exceptionResponse !== null) {
         const res = exceptionResponse as Record<string, unknown>;
         code = (res['code'] as string) || 'HTTP_EXCEPTION';
-        message = (res['message'] as string) || exception.message;
+        message = (res['message'] as string | string[]) || exception.message;
         details = res['details'];
       } else {
         message = exception.message;
@@ -69,8 +70,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
       success: false,
       statusCode: status,
       code,
-      // Validation gives a list of texts for developers, it goes out as it is.
-      message: typeof message === 'string' ? ruMessage(message) : message,
+      message: Array.isArray(message) ? message.map(ruValidation) : ruMessage(message),
       ...(details ? { details } : {}),
       timestamp: new Date().toISOString(),
       path: request.url,

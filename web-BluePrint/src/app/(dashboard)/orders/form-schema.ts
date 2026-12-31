@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { OrderType } from '@/entities/order/types'
 
 export const createSchema = z.object({
-  warehouseId: z.string().min(1),
+  warehouseId: z.string().min(1, 'Выберите склад'),
   type: z.nativeEnum(OrderType).default(OrderType.OUTBOUND),
   orderNumber: z.string().optional(),
   customerName: z.string().optional(),

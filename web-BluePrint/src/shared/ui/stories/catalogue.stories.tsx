@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react'
 import { useState } from 'react'
 import { Boxes, ClipboardList, Package, Plus, Settings, Trash2, Warehouse } from 'lucide-react'
-import { Badge, Button, Card, CardContent, CardHeader, DataTable, EmptyState, ErrorState, IconButton, Input, InventoryOperationForm, Navigation, ProductCard, ProductListItem, QuantityInput, QueryError, SearchInput, Select, Skeleton, Spinner, StatusIndicator, StockLevel, type ProductSummary } from '@/shared/ui'
+import { Badge, Button, Card, CardContent, CardHeader, ConfirmDialog, DataTable, EmptyState, ErrorState, IconButton, Input, InventoryOperationForm, Navigation, ProductCard, ProductListItem, QuantityInput, QueryError, SearchInput, Select, Skeleton, Spinner, StatusIndicator, StockLevel, type ProductSummary } from '@/shared/ui'
 
 const meta = { title: 'Components/Catalogue' } satisfies Meta
 export default meta
@@ -80,6 +80,19 @@ export const Feedback: Story = {
     </>
   ),
 }
+
+function ConfirmDemo() {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <Button variant="danger" onClick={() => setOpen(true)}>Cancel order</Button>
+      <ConfirmDialog open={open} onClose={() => setOpen(false)} onConfirm={() => undefined} title="Cancel OUT-1?" confirmLabel="Cancel order" danger>
+        A cancelled order cannot go back to work.
+      </ConfirmDialog>
+    </>
+  )
+}
+export const Confirmation: Story = { render: () => <ConfirmDemo /> }
 
 export const NavigationBar: Story = {
   name: 'Navigation',

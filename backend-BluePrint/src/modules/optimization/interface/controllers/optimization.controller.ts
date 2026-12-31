@@ -36,6 +36,7 @@ import {
   ReplenishmentSettingsDto,
   SaveVehicleDto,
   SlottingQueryDto,
+  SlottingSettingsDto,
   ValidatePlacementDto,
   WorkloadQueryDto,
 } from '../../application/dto/optimization.dto';
@@ -195,6 +196,40 @@ export class OptimizationController {
     @Query() q: SlottingQueryDto,
   ) {
     return this.slotting.plan(user.tenantId, warehouseId, q);
+  }
+
+  @Get('warehouses/:warehouseId/slotting/settings')
+  @RequirePlanModule(PlanModule.SLOTTING)
+  @Roles(...READ)
+  @ApiOperation({ summary: 'Пороги классов ABC/XYZ и ярусы золотой зоны склада' })
+  slottingSettings(
+    @CurrentUser() user: JwtPayload,
+    @Param('warehouseId', ParseUUIDPipe) warehouseId: string,
+  ) {
+    return this.slotting.settings(user.tenantId, warehouseId);
+  }
+
+  @Put('warehouses/:warehouseId/slotting/settings')
+  @RequirePlanModule(PlanModule.SLOTTING)
+  @Roles(...WRITE)
+  @ApiOperation({ summary: 'Изменить пороги классов и ярусы золотой зоны склада' })
+  saveSlottingSettings(
+    @CurrentUser() user: JwtPayload,
+    @Param('warehouseId', ParseUUIDPipe) warehouseId: string,
+    @Body() dto: SlottingSettingsDto,
+  ) {
+    return this.slotting.saveSettings(user.tenantId, warehouseId, dto);
+  }
+
+  @Get('warehouses/:warehouseId/slotting/effect')
+  @RequirePlanModule(PlanModule.SLOTTING)
+  @Roles(...READ)
+  @ApiOperation({ summary: 'Прогноз и факт выполненных перемещений за 90 дней' })
+  slottingEffect(
+    @CurrentUser() user: JwtPayload,
+    @Param('warehouseId', ParseUUIDPipe) warehouseId: string,
+  ) {
+    return this.slotting.effect(user.tenantId, warehouseId);
   }
 
   @Post('warehouses/:warehouseId/slotting/validate')

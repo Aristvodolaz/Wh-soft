@@ -20,6 +20,7 @@ import {
   UserCheck,
   FileDown,
   LineChart,
+  Boxes,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { usePermissions, useRole, type Permissions } from '@/shared/hooks/use-permissions'
@@ -100,6 +101,7 @@ export function Sidebar() {
     { href: '/warehouses',         label: 'Склад',           icon: <Warehouse className="h-5 w-5" />,       permKey: 'warehouses' as NavKey },
     { href: '/receiving',          label: 'Приёмка',         icon: <Truck className="h-5 w-5" />,           permKey: 'receiving' as NavKey },
     { href: '/inventory/products', label: 'Товары',          icon: <Package className="h-5 w-5" />,         permKey: 'products' as NavKey },
+    { href: '/inventory',          label: 'Остатки',         icon: <Boxes className="h-5 w-5" />,           permKey: 'products' as NavKey },
     { href: '/orders',             label: 'Заказы',          icon: <ShoppingCart className="h-5 w-5" />,    permKey: 'orders' as NavKey },
     { href: '/tasks',              label: 'Задачи',          icon: <ClipboardList className="h-5 w-5" />,   permKey: 'tasks' as NavKey },
     { href: '/tasks/my',           label: 'Мои задачи',      icon: <UserCheck className="h-5 w-5" />,       permKey: 'myTasks' as NavKey },
@@ -115,6 +117,7 @@ export function Sidebar() {
 
   const isActive = (href: string) => {
     if (href === '/dashboard' || href === '/analytics') return pathname === href
+    if (href === '/inventory') return pathname === href
     if (href === '/employees' && pathname.startsWith('/employees/forecast')) return false
     return pathname.startsWith(href)
   }

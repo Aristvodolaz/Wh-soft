@@ -30,7 +30,7 @@ const STATUS_BADGE: Record<TaskStatus, 'active' | 'pending' | 'in-progress' | 'c
 
 const PRIORITY_COLORS: Record<TaskPriority, string> = {
   [TaskPriority.LOW]: 'text-neutral-400',
-  [TaskPriority.NORMAL]: 'text-neutral-600',
+  [TaskPriority.NORMAL]: 'text-neutral-600 dark:text-neutral-300',
   [TaskPriority.HIGH]: 'text-warning-600 font-medium',
   [TaskPriority.URGENT]: 'text-danger-600 font-bold',
 }
@@ -40,12 +40,13 @@ interface TasksTableProps {
   loading?: boolean
   onStart?: (task: Task) => void
   onComplete?: (task: Task) => void
+  readOnly?: boolean
   onCancel?: (task: Task) => void
   onAssign?: (task: Task) => void
   onClaim?: (task: Task) => void
 }
 
-export function TasksTable({ tasks = [], loading, onStart, onComplete, onCancel, onAssign, onClaim }: TasksTableProps) {
+export function TasksTable({ tasks = [], loading, readOnly, onStart, onComplete, onCancel, onAssign, onClaim }: TasksTableProps) {
   const [search, setSearch] = useState('')
 
   const filtered = tasks.filter((t) => {
@@ -59,7 +60,7 @@ export function TasksTable({ tasks = [], loading, onStart, onComplete, onCancel,
       header: 'Задача',
       render: (row: Task) => (
         <div>
-          <p className="font-medium text-neutral-900">{row.title}</p>
+          <p className="font-medium text-neutral-900 dark:text-neutral-100">{row.title}</p>
           <p className="text-xs text-neutral-400">{TASK_TYPE_LABELS[row.type]}</p>
         </div>
       ),
@@ -98,27 +99,27 @@ export function TasksTable({ tasks = [], loading, onStart, onComplete, onCancel,
       render: (row: Task) => (
         <div className="flex items-center gap-1">
           {row.status === TaskStatus.PENDING && onClaim && (
-            <Button variant="ghost" size="icon-sm" title="Забронировать на себя" onClick={() => onClaim(row)}>
+            <Button variant="ghost" size="icon-sm" title="Забронировать на себя" aria-label={`Забронировать на себя: ${row.title}`} onClick={() => onClaim(row)}>
               <HandMetal className="h-4 w-4 text-warning-600" />
             </Button>
           )}
           {row.status === TaskStatus.PENDING && onAssign && (
-            <Button variant="ghost" size="icon-sm" title="Назначить сотруднику" onClick={() => onAssign(row)}>
+            <Button variant="ghost" size="icon-sm" title="Назначить сотруднику" aria-label={`Назначить сотруднику: ${row.title}`} onClick={() => onAssign(row)}>
               <UserCheck className="h-4 w-4 text-primary-600" />
             </Button>
           )}
           {row.status === TaskStatus.ASSIGNED && (
-            <Button variant="ghost" size="icon-sm" title="Начать" onClick={() => onStart?.(row)}>
+            <Button variant="ghost" size="icon-sm" title="Начать" aria-label={`Начать: ${row.title}`} onClick={() => onStart?.(row)}>
               <Play className="h-4 w-4 text-primary-600" />
             </Button>
           )}
           {row.status === TaskStatus.IN_PROGRESS && (
-            <Button variant="ghost" size="icon-sm" title="Завершить" onClick={() => onComplete?.(row)}>
+            <Button variant="ghost" size="icon-sm" title="Завершить" aria-label={`Завершить: ${row.title}`} onClick={() => onComplete?.(row)}>
               <CheckCircle className="h-4 w-4 text-success-600" />
             </Button>
           )}
           {[TaskStatus.PENDING, TaskStatus.ASSIGNED, TaskStatus.IN_PROGRESS].includes(row.status) && (
-            <Button variant="ghost" size="icon-sm" title="Отменить" onClick={() => onCancel?.(row)}>
+            <Button variant="ghost" size="icon-sm" title="Отменить" aria-label={`Отменить: ${row.title}`} onClick={() => onCancel?.(row)}>
               <XCircle className="h-4 w-4 text-danger-500" />
             </Button>
           )}
@@ -127,9 +128,11 @@ export function TasksTable({ tasks = [], loading, onStart, onComplete, onCancel,
     },
   ]
 
+  if (readOnly) columns.pop()
+
   return (
     <Card>
-      <div className="px-4 py-3 border-b border-neutral-100">
+      <div className="px-4 py-3 border-b border-neutral-100 dark:border-neutral-700">
         <SearchInput
           value={search}
           onChange={setSearch}

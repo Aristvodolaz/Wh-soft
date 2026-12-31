@@ -73,7 +73,7 @@ export default function PickingPage() {
           Заказ {order.orderNumber ?? order.id.slice(0, 8)}
         </Link>
         <span>/</span>
-        <span className="text-neutral-900 font-medium">Сборка</span>
+        <span className="text-neutral-900 dark:text-neutral-100 font-medium">Сборка</span>
       </div>
 
       <div className="flex items-start justify-between">
@@ -91,7 +91,7 @@ export default function PickingPage() {
       {/* Progress */}
       <Card className="p-4">
         <PickProgress picked={pickedCount} total={totalCount} />
-        <div className="h-2 bg-neutral-100 rounded-full overflow-hidden mt-2">
+        <div className="h-2 bg-neutral-100 dark:bg-neutral-700 rounded-full overflow-hidden mt-2">
           <div
             className={cn(
               'h-full rounded-full transition-all duration-300',
@@ -108,7 +108,7 @@ export default function PickingPage() {
         onScan={onScan}
       />
 
-      {scanError && <p className="text-sm text-danger-700">{scanError}</p>}
+      {scanError && <p className="text-sm text-danger-700 dark:text-danger-400">{scanError}</p>}
 
       {/* Items checklist */}
       {items.length === 0 ? (
@@ -123,7 +123,7 @@ export default function PickingPage() {
                 key={item.id}
                 className={cn(
                   'w-full flex items-center gap-4 p-4 rounded-lg border-2 text-left',
-                  isPicked ? 'border-success-500 bg-success-50' : 'border-neutral-200 bg-white'
+                  isPicked ? 'border-success-500 bg-success-50 dark:bg-success-950' : 'border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800'
                 )}
               >
                 <div
@@ -142,7 +142,7 @@ export default function PickingPage() {
                     <span
                       className={cn(
                         'font-medium text-sm',
-                        isPicked ? 'text-success-800 line-through' : 'text-neutral-900'
+                        isPicked ? 'text-success-800 dark:text-success-400 line-through' : 'text-neutral-900 dark:text-neutral-100'
                       )}
                     >
                       {item.product?.name ?? item.productId}
@@ -153,7 +153,7 @@ export default function PickingPage() {
                   </div>
                 </div>
                 <div className="shrink-0 text-right">
-                  <div className="text-lg font-bold text-neutral-900">
+                  <div className="text-lg font-bold text-neutral-900 dark:text-neutral-100">
                     {pickedNow}/{item.requestedQuantity}
                   </div>
                   <div className="text-xs text-neutral-400">{UNIT_LABEL[item.product?.unit ?? 'PIECE']}</div>

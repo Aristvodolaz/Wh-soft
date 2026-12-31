@@ -63,5 +63,12 @@ export function errorMessage(error: unknown): string {
   })?.response?.data
   if (data?.code?.startsWith('SUBSCRIPTION_')) return subscriptionErrorText(data.code, data.details?.subscriptionStatus)
   const message = Array.isArray(data?.message) ? data?.message.join('; ') : data?.message
-  return message || (error instanceof Error ? error.message : 'Не удалось выполнить операцию')
+  if (message) return message
+  // axios describes its failures in English and for developers.
+  if ((error as { isAxiosError?: boolean })?.isAxiosError) {
+    return (error as { response?: unknown }).response
+      ? 'Не удалось выполнить операцию'
+      : 'Нет связи с сервером. Проверьте сеть и повторите'
+  }
+  return error instanceof Error ? error.message : 'Не удалось выполнить операцию'
 }

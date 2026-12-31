@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useWarehouses } from '@/features/warehouses/api/use-warehouses'
-import { useCreateOrder, useAddOrderItem, useOrderTransition } from '@/features/orders/api/use-orders'
+import { useCreateOrder, useUpdateOrder, useAddOrderItem, useOrderTransition } from '@/features/orders/api/use-orders'
 import { useProducts } from '@/features/inventory/api/use-inventory'
 import { BarcodeScanner } from '@/widgets/inventory/barcode-scanner'
 import { Steps } from '@/shared/ui/steps'
@@ -63,6 +63,7 @@ export default function ReceivingPage() {
   const productsQuery = useProducts()
   const products = productsQuery.data
   const createOrder = useCreateOrder()
+  const updateOrder = useUpdateOrder()
   const addItem = useAddOrderItem()
   const transitions = useOrderTransition()
 
@@ -87,6 +88,19 @@ export default function ReceivingPage() {
   }
 
   const onStep2 = (data: Step2Form) => {
+    // «Назад» from the goods leads here again: the supply exists already and only its details change.
+    if (order) {
+      updateOrder.mutate(
+        { id: order.id, ...data },
+        {
+          onSuccess: (saved) => {
+            setOrder((prev) => (prev ? { ...saved, items: prev.items } : prev))
+            setStep(2)
+          },
+        }
+      )
+      return
+    }
     createOrder.mutate(
       {
         warehouseId,
@@ -222,12 +236,17 @@ export default function ReceivingPage() {
               placeholder="Дополнительная информация..."
               {...step2Form.register('notes')}
             />
-            <div className="flex justify-between">
-              <Button variant="secondary" type="button" onClick={() => setStep(0)}>
-                <ArrowLeft className="h-4 w-4 mr-1" /> Назад
-              </Button>
-              <Button type="submit" loading={createOrder.isPending}>
-                Создать поставку <ArrowRight className="h-4 w-4 ml-1" />
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              {/* A created supply keeps its warehouse. */}
+              {order ? (
+                <span className="text-sm text-neutral-500 dark:text-neutral-400">Поставка создана, склад не меняется</span>
+              ) : (
+                <Button variant="secondary" type="button" disabled={createOrder.isPending} onClick={() => setStep(0)}>
+                  <ArrowLeft className="h-4 w-4 mr-1" /> Назад
+                </Button>
+              )}
+              <Button type="submit" loading={createOrder.isPending || updateOrder.isPending}>
+                {order ? 'Сохранить и продолжить' : 'Создать поставку'} <ArrowRight className="h-4 w-4 ml-1" />
               </Button>
             </div>
           </form>
@@ -261,7 +280,7 @@ export default function ReceivingPage() {
 
             <form onSubmit={addItemForm.handleSubmit(onAddItem)} className="flex flex-wrap gap-3 sm:flex-nowrap">
               <div className="w-full sm:flex-1">
-                <Select {...addItemForm.register('productId')}>
+                <Select aria-label="Товар" error={addItemForm.formState.errors.productId?.message} {...addItemForm.register('productId')}>
                   <option value="">— Выберите товар —</option>
                   {products?.map((p) => (
                     <option key={p.id} value={p.id}>{p.name} ({p.sku})</option>
@@ -273,10 +292,12 @@ export default function ReceivingPage() {
                   type="number"
                   min="1"
                   placeholder="Кол-во"
+                  aria-label="Количество"
+                  error={addItemForm.formState.errors.requestedQuantity?.message}
                   {...addItemForm.register('requestedQuantity')}
                 />
               </div>
-              <Button type="submit" variant="secondary" loading={addItem.isPending}>
+              <Button type="submit" variant="secondary" aria-label="Добавить товар" loading={addItem.isPending}>
                 <Plus className="h-4 w-4" />
               </Button>
             </form>
@@ -365,7 +386,7 @@ export default function ReceivingPage() {
               Новая поставка
             </Button>
             <Button onClick={() => router.push(`/orders/${order.id}`)}>
-              Открыть заказ
+              Открыть поставку
             </Button>
           </div>
         </Card>

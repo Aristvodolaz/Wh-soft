@@ -24,6 +24,8 @@ export interface OrganizationRow {
   isActive: boolean
   activatedAt: string | null
   trialEndsAt: string | null
+  /** End of the signed licence. null = no licence, or a licence without an end date. */
+  licenseEndsAt?: string | null
   userCount: number
   /** IANA zone. Days in reports, forecasts and the dashboard follow it. */
   timeZone: string
@@ -63,10 +65,13 @@ export type SubscriptionAction =
   | { kind: 'resume' }
   | { kind: 'plan'; plan: Plan; modules?: PlanModule[] }
   | { kind: 'timeZone'; timeZone: string }
+  | { kind: 'license'; license: string }
   | { kind: 'extend'; preset?: TrialPreset; until?: string }
 
 export interface SubscriptionResult {
   changed: boolean
+  /** Licence only: more users or warehouses than it allows. Work goes on, new ones are refused. */
+  overLimit?: boolean
   subscriptionStatus: string
   effectiveSubscriptionStatus: string
   trialEndsAt: string | null
@@ -138,6 +143,8 @@ export const platformApi = {
               })
             : action.kind === 'timeZone'
               ? await apiClient.post<SubscriptionResult>(`${base}/time-zone`, { timeZone: action.timeZone, ...common })
+              : action.kind === 'license'
+              ? await apiClient.post<SubscriptionResult>(`${base}/license`, { license: action.license, reason })
               : await apiClient.post<SubscriptionResult>(`${base}/trial/extend`, {
                   preset: action.preset,
                   until: action.until,

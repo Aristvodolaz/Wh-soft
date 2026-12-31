@@ -251,7 +251,7 @@ function EmployeeFormModal({
               className="h-4 w-4 rounded border-neutral-300 text-primary-600"
               {...form.register('isActive')}
             />
-            <label htmlFor="isActive" className="text-sm text-neutral-700">Активен</label>
+            <label htmlFor="isActive" className="text-sm text-neutral-700 dark:text-neutral-300">Активен</label>
           </div>
         </div>
         <Input
@@ -338,7 +338,7 @@ function EmployeeKpiPanel({ employeeId }: { employeeId: string }) {
         <div className="space-y-4">
           <p className="text-sm text-neutral-500">
             Период:{' '}
-            <span className="font-medium text-neutral-700">
+            <span className="font-medium text-neutral-700 dark:text-neutral-300">
               {formatDate(kpi.from)} — {formatDate(kpi.to)}
             </span>
           </p>
@@ -882,7 +882,7 @@ export default function EmployeesPage() {
   return (
     <div className="p-6 space-y-6">
       {/* Header */}
-      <div className="flex items-start justify-between">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100 flex items-center gap-2">
             <Users className="h-6 w-6 text-primary-500" />
@@ -1082,6 +1082,7 @@ export default function EmployeesPage() {
                   <Button
                     size="xs"
                     variant="ghost"
+                    aria-label={`Открыть карточку: ${e.firstName} ${e.lastName}`}
                     onClick={(ev) => { ev.stopPropagation(); setDetailEmployee(e) }}
                   >
                     <BarChart2 className="h-3.5 w-3.5" />
@@ -1089,6 +1090,7 @@ export default function EmployeesPage() {
                   <Button
                     size="xs"
                     variant="ghost"
+                    aria-label={`Изменить: ${e.firstName} ${e.lastName}`}
                     onClick={(ev) => { ev.stopPropagation(); setEditEmployee(e) }}
                   >
                     <Pencil className="h-3.5 w-3.5" />
@@ -1111,6 +1113,7 @@ export default function EmployeesPage() {
                   <Button
                     size="xs"
                     variant="ghost"
+                    aria-label={`Удалить: ${e.firstName} ${e.lastName}`}
                     onClick={(ev) => { ev.stopPropagation(); setDeleteConfirm(e) }}
                   >
                     <Trash2 className="h-3.5 w-3.5 text-danger-500" />

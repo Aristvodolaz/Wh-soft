@@ -255,6 +255,25 @@ describePg('postgres sync ledger', () => {
     expect(remembered.outcome).toBe('REJECTED');
     expect(await movementCount(refused)).toBe(0);
 
+    const guard = await withClient(async (client) => {
+      await client.query('BEGIN');
+      const result = await claimAndApply(
+        sqlOf(client),
+        input('00000000-0000-4000-8000-000000000250', { quantity: 1 }),
+        async () => {
+          await client.query(
+            `DO $$ BEGIN RAISE EXCEPTION 'Товар не помещается' USING ERRCODE = 'IV002'; END $$`,
+          );
+        },
+      );
+      await client.query('COMMIT');
+      return result;
+    });
+    expect(guard).toMatchObject({
+      outcome: 'REJECTED',
+      error: { message: 'Товар не помещается' },
+    });
+
     const foreign = await withClient(async (client) => {
       await client.query('BEGIN');
       const result = await claimAndApply(

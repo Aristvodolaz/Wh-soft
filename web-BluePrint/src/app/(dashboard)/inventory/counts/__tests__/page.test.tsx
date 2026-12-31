@@ -2,6 +2,7 @@ import type { AxiosAdapter } from 'axios'
 import { AxiosError, type AxiosResponse } from 'axios'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { render } from '@/__tests__/test-utils'
+import { Role } from '@/entities/auth/types'
 import { useAuthStore } from '@/features/auth/store/auth-store'
 import { apiClient } from '@/shared/api/client'
 import StockCountsPage from '../page'
@@ -12,7 +13,7 @@ afterEach(() => {
 })
 
 it('records what was counted, keeps other lines after a refusal, and closes only a complete sheet', async () => {
-  useAuthStore.setState({ selectedWarehouseId: 'wh-1' })
+  useAuthStore.setState({ selectedWarehouseId: 'wh-1', user: { id: 'u-1', role: Role.MANAGER } as never })
   const line = (id: string, sku: string) => ({
     id, inventoryItemId: `i-${id}`, sku, productName: sku, cellCode: 'A-1', lotNumber: null, serialNumber: null,
     expiryDate: null, expectedQuantity: 5, currentQuantity: 5, countedQuantity: null as number | null, countedAt: null,

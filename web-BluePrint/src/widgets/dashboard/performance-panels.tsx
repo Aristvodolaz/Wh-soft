@@ -165,7 +165,7 @@ export function AbcClasses({ plan, failed }: { plan?: SlottingPlan; failed: bool
           </dl>
         ) : (
           <p className="text-sm text-[color:var(--ds-color-text-secondary)]">
-            {plan ? 'Нет отборов за 12 недель, классы не посчитаны' : failed ? 'Не удалось посчитать классы' : 'Считаем классы…'}
+            {plan ? 'Нет отборов за 90 дней, классы не посчитаны' : failed ? 'Не удалось посчитать классы' : 'Считаем классы…'}
           </p>
         )}
       </CardContent>

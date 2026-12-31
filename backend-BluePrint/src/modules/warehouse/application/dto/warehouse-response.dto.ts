@@ -48,6 +48,9 @@ export class CellResponseDto {
   @ApiPropertyOptional() position: string | null;
   @ApiPropertyOptional() maxWeight: number | null;
   @ApiPropertyOptional() maxVolume: number | null;
+  @ApiPropertyOptional() lengthCm: number | null;
+  @ApiPropertyOptional() widthCm: number | null;
+  @ApiPropertyOptional() heightCm: number | null;
   @ApiProperty() isActive: boolean;
   @ApiProperty() isOccupied: boolean;
   @ApiProperty() createdAt: Date;

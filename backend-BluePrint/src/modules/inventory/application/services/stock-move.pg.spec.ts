@@ -80,10 +80,10 @@ describePg('postgres stock moves', () => {
       `CREATE TYPE movement_status_enum AS ENUM ('PENDING','IN_PROGRESS','COMPLETED','CANCELLED')`,
     );
     await admin.query(
-      `CREATE TABLE products (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, is_active boolean NOT NULL DEFAULT true, weight numeric, volume numeric)`,
+      `CREATE TABLE products (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, is_active boolean NOT NULL DEFAULT true, weight numeric, volume numeric, attributes jsonb)`,
     );
     await admin.query(
-      `CREATE TABLE cells (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, warehouse_id uuid NOT NULL, is_active boolean NOT NULL DEFAULT true, is_occupied boolean NOT NULL DEFAULT false, max_weight numeric, max_volume numeric)`,
+      `CREATE TABLE cells (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, warehouse_id uuid NOT NULL, is_active boolean NOT NULL DEFAULT true, is_occupied boolean NOT NULL DEFAULT false, max_weight numeric, max_volume numeric, code varchar, length_cm numeric, width_cm numeric, height_cm numeric)`,
     );
     await admin.query(`CREATE TABLE inventory_items (
       id uuid PRIMARY KEY, tenant_id uuid NOT NULL, warehouse_id uuid NOT NULL, product_id uuid NOT NULL,

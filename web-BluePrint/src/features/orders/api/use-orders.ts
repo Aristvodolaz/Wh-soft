@@ -8,6 +8,7 @@ import type {
   RegisterPickErrorDto,
 } from '@/entities/order/types'
 import { errorMessage } from '@/features/micro/lib/format'
+import { allPages } from '@/shared/lib/all-pages'
 import toast from 'react-hot-toast'
 
 export const orderKeys = {
@@ -15,16 +16,18 @@ export const orderKeys = {
   list: (params?: object) => ['orders', 'list', params] as const,
   detail: (id: string) => ['orders', id] as const,
   pickErrors: (id: string) => ['orders', id, 'pick-errors'] as const,
+  receipts: (id: string) => ['orders', id, 'receipts'] as const,
 }
 
 export function useOrders(params?: {
   warehouseId?: string
   type?: OrderType
   status?: OrderStatus
-}) {
+}, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: orderKeys.list(params),
-    queryFn: () => ordersApi.list(params),
+    queryFn: () => allPages((page) => ordersApi.list({ ...params, ...page })),
     select: (page) => page.items,
   })
 }
@@ -37,6 +40,14 @@ export function useOrder(id: string) {
   })
 }
 
+export function useOrderReceipts(id: string, enabled: boolean) {
+  return useQuery({
+    queryKey: orderKeys.receipts(id),
+    queryFn: () => ordersApi.receipts(id),
+    enabled,
+  })
+}
+
 export function useCreateOrder() {
   const qc = useQueryClient()
   return useMutation({
@@ -45,7 +56,7 @@ export function useCreateOrder() {
       qc.invalidateQueries({ queryKey: orderKeys.all })
       toast.success('Заказ создан')
     },
-    onError: () => toast.error('Ошибка создания заказа'),
+    onError: (error) => toast.error(errorMessage(error)),
   })
 }
 
@@ -57,6 +68,7 @@ export function useUpdateOrder() {
       qc.invalidateQueries({ queryKey: orderKeys.all })
       qc.invalidateQueries({ queryKey: orderKeys.detail(vars.id) })
     },
+    onError: (error) => toast.error(errorMessage(error)),
   })
 }
 
@@ -80,19 +92,19 @@ export function useOrderTransition() {
   const startPicking = useMutation({
     mutationFn: ordersApi.startPicking,
     onSuccess: (_, id) => { invalidate(id); toast.success('Начата сборка') },
-    onError: () => toast.error('Ошибка'),
+    onError: (error) => toast.error(errorMessage(error)),
   })
 
   const startPacking = useMutation({
     mutationFn: ordersApi.startPacking,
     onSuccess: (_, id) => { invalidate(id); toast.success('Начата упаковка') },
-    onError: () => toast.error('Ошибка'),
+    onError: (error) => toast.error(errorMessage(error)),
   })
 
   const markPacked = useMutation({
     mutationFn: ordersApi.markPacked,
     onSuccess: (_, id) => { invalidate(id); toast.success('Упаковка завершена') },
-    onError: () => toast.error('Ошибка'),
+    onError: (error) => toast.error(errorMessage(error)),
   })
 
   const ship = useMutation({
@@ -108,13 +120,13 @@ export function useOrderTransition() {
   const deliver = useMutation({
     mutationFn: ordersApi.deliver,
     onSuccess: (_, id) => { invalidate(id); toast.success('Заказ доставлен') },
-    onError: () => toast.error('Ошибка'),
+    onError: (error) => toast.error(errorMessage(error)),
   })
 
   const cancel = useMutation({
     mutationFn: ordersApi.cancel,
     onSuccess: (_, id) => { invalidate(id); toast.success('Заказ отменён') },
-    onError: () => toast.error('Ошибка'),
+    onError: (error) => toast.error(errorMessage(error)),
   })
 
   return { confirm, startPicking, startPacking, markPacked, ship, deliver, cancel }
@@ -148,7 +160,7 @@ export function useAddOrderItem() {
       qc.invalidateQueries({ queryKey: orderKeys.detail(vars.orderId) })
       toast.success('Позиция добавлена')
     },
-    onError: () => toast.error('Ошибка добавления позиции'),
+    onError: (error) => toast.error(errorMessage(error)),
   })
 }
 
@@ -161,6 +173,6 @@ export function useRemoveOrderItem() {
       qc.invalidateQueries({ queryKey: orderKeys.detail(vars.orderId) })
       toast.success('Позиция удалена')
     },
-    onError: () => toast.error('Ошибка удаления позиции'),
+    onError: (error) => toast.error(errorMessage(error)),
   })
 }

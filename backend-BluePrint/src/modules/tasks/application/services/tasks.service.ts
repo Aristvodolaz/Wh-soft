@@ -454,6 +454,17 @@ export class TasksService {
       return this.toResponse(saved);
     }
 
+    // The terminal counts the boxes; a part of the load is not a finished one.
+    if (
+      task.type === TaskType.LOAD &&
+      dto.quantity != null &&
+      dto.quantity < Number(task.quantity)
+    ) {
+      throw AppException.unprocessable(
+        `Погружено мест: ${dto.quantity} из ${task.quantity}. Догрузите остальные или сообщите о проблеме`,
+      );
+    }
+
     const now = new Date();
     const updated = await (manager ?? this.dataSource).query(
       `UPDATE tasks SET status = 'COMPLETED', completed_at = $3, notes = COALESCE($4, notes)

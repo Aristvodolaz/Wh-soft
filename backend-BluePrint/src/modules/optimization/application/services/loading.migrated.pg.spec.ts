@@ -219,6 +219,155 @@ describePg('loading (PostgreSQL, migrated schema)', () => {
     expect(await dry()).toBe(2);
   });
 
+  /** The order gets one more line: `count` units of a new product. */
+  async function addLine(
+    w: Awaited<ReturnType<typeof world>>,
+    orderId: string,
+    count: number,
+    weight: number,
+    [length, width, height]: number[],
+    attributes = {},
+  ) {
+    const id = randomUUID();
+    await ds.query(
+      `INSERT INTO products (id, tenant_id, sku, name, weight, attributes) VALUES ($1,$2,$3,'Груз',$4,$5)`,
+      [id, w.tenantId, id, weight, { dimensions: { length, width, height }, ...attributes }],
+    );
+    await ds.query(
+      `INSERT INTO order_items (tenant_id, order_id, product_id, requested_quantity) VALUES ($1,$2,$3,$4)`,
+      [w.tenantId, orderId, id, count],
+    );
+  }
+  const loadTasks = async (tenantId: string): Promise<number> =>
+    Number(
+      (
+        await ds.query(`SELECT count(*) FROM tasks WHERE tenant_id = $1 AND type = 'LOAD'`, [
+          tenantId,
+        ])
+      )[0].count,
+    );
+
+  it('refuses an overload whatever is accepted, and names a vehicle and an order that solve it', async () => {
+    const w = await world();
+    const van = await vehicles.save(w.tenantId, VAN);
+    const small = await vehicles.save(w.tenantId, {
+      ...VAN,
+      name: 'Малая',
+      plate: '',
+      maxPayloadKg: 500,
+    });
+    const truck = await vehicles.save(w.tenantId, {
+      ...VAN,
+      name: 'Фура',
+      plate: '',
+      length: 800,
+      maxPayloadKg: 9000,
+    });
+    await addLine(w, w.last, 4, 400, [100, 100, 100]);
+    const request = {
+      vehicleId: van.id,
+      orders: [
+        { orderId: w.first, stop: 1 },
+        { orderId: w.last, stop: 2 },
+      ],
+    };
+    const dry = await loading.createTask(w.tenantId, w.warehouseId, { ...request, dryRun: true });
+    expect(dry.blockers[0]).toBe('Перегруз: груз весит 1720 кг, машина берёт 1500 кг');
+    expect(dry.alternatives).toEqual({
+      vehicles: [{ id: truck.id, name: 'Фура', plate: null }],
+      orders: [{ id: w.last, orderNumber: 'SO-2' }],
+    });
+    expect(dry.alternatives.vehicles.map((v) => v.id)).not.toContain(small.id);
+    await expect(
+      loading.createTask(w.tenantId, w.warehouseId, { ...request, acceptWarnings: true }),
+    ).rejects.toMatchObject({
+      status: 422,
+      message: expect.stringContaining('Можно так: выберите другую машину: Фура'),
+      details: { blockers: dry.blockers, alternatives: dry.alternatives },
+    });
+    expect(await loadTasks(w.tenantId)).toBe(0);
+    // The way out that was named really works.
+    await expect(
+      loading.createTask(w.tenantId, w.warehouseId, {
+        ...request,
+        vehicleId: truck.id,
+        acceptWarnings: true,
+      }),
+    ).resolves.toMatchObject({ blockers: [], taskId: expect.any(String) });
+  });
+
+  it('refuses a load whose centre of gravity is out of the safe limits', async () => {
+    const w = await world();
+    const van = await vehicles.save(w.tenantId, { ...VAN, length: 400, height: 205 });
+    await ds.query(`DELETE FROM order_items WHERE tenant_id = $1`, [w.tenantId]);
+    // The heavy goods leave last, so the light ones must stand between them and the doors.
+    await addLine(w, w.last, 1, 1400, [95, 210, 100], { thisSideUp: true });
+    await addLine(w, w.first, 6, 5, [100, 105, 200], { thisSideUp: true, fragile: true });
+    const request = {
+      vehicleId: van.id,
+      orders: [
+        { orderId: w.first, stop: 1 },
+        { orderId: w.last, stop: 2 },
+      ],
+      acceptWarnings: true,
+    };
+    await expect(loading.createTask(w.tenantId, w.warehouseId, request)).rejects.toThrow(
+      /Центр тяжести смещён на \d+ см к передней стенке.*уберите из рейса один из заказов: SO-1/,
+    );
+    expect(await loadTasks(w.tenantId)).toBe(0);
+  });
+
+  it('makes one task of ten simultaneous confirmations and of a later repeat', async () => {
+    const w = await world();
+    const van = await vehicles.save(w.tenantId, VAN);
+    const confirm = () =>
+      loading.createTask(w.tenantId, w.warehouseId, {
+        vehicleId: van.id,
+        orders: [
+          { orderId: w.first, stop: 1 },
+          { orderId: w.last, stop: 2 },
+        ],
+        acceptWarnings: true,
+      });
+    const all = await Promise.allSettled(Array.from({ length: 10 }, confirm));
+    expect(all.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    for (const r of all) if (r.status === 'rejected') expect(r.reason.status).toBe(409);
+    await expect(confirm()).rejects.toMatchObject({ status: 409 });
+    expect(await loadTasks(w.tenantId)).toBe(1);
+
+    // Finished, but the goods have not left: loading them again is asked about, not done silently.
+    await ds.query(
+      `UPDATE tasks SET status = 'COMPLETED', completed_at = now() WHERE tenant_id = $1`,
+      [w.tenantId],
+    );
+    await expect(
+      loading.createTask(w.tenantId, w.warehouseId, {
+        vehicleId: van.id,
+        orders: [{ orderId: w.first, stop: 1 }],
+      }),
+    ).rejects.toThrow('Уже есть завершённая погрузка: SO-1');
+  });
+
+  it('waits for a shipment in progress and does not make a task for goods that have left', async () => {
+    const w = await world();
+    const van = await vehicles.save(w.tenantId, VAN);
+    const shipping = ds.createQueryRunner();
+    await shipping.connect();
+    await shipping.startTransaction();
+    await shipping.query(`UPDATE orders SET status = 'SHIPPED' WHERE id = $1`, [w.first]);
+    const creating = loading.createTask(w.tenantId, w.warehouseId, {
+      vehicleId: van.id,
+      orders: [{ orderId: w.first, stop: 1 }],
+      acceptWarnings: true,
+    });
+    const settled = expect(creating).rejects.toThrow('Нельзя погрузить: SO-1');
+    await new Promise((done) => setTimeout(done, 500));
+    await shipping.commitTransaction();
+    await shipping.release();
+    await settled;
+    expect(await loadTasks(w.tenantId)).toBe(0);
+  });
+
   it('refuses foreign, closed and unmeasured cargo, and cargo that does not fit', async () => {
     const w = await world();
     const other = await world();

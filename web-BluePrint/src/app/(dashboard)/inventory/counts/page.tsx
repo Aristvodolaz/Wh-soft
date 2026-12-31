@@ -14,9 +14,12 @@ import {
 import { errorMessage } from '@/features/micro/lib/format'
 import { useWarehouses, useZones } from '@/features/warehouses/api/use-warehouses'
 import { useAuthStore } from '@/features/auth/store/auth-store'
+import { Role } from '@/entities/auth/types'
+import { useHasRole } from '@/shared/hooks/use-permissions'
 import { Badge } from '@/shared/ui/badge'
 import { Button } from '@/shared/ui/button'
 import { Card } from '@/shared/ui/card'
+import { ConfirmDialog } from '@/shared/ui/confirm-dialog'
 import { EmptyState } from '@/shared/ui/empty-state'
 import { Input } from '@/shared/ui/input'
 import { Modal } from '@/shared/ui/modal'
@@ -35,6 +38,7 @@ const STATUS: Record<StockCountStatus, { label: string; variant: 'in-progress' |
 
 export default function StockCountsPage() {
   const { selectedWarehouseId, setWarehouse } = useAuthStore()
+  const canCount = useHasRole(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER)
   const warehouseId = selectedWarehouseId ?? ''
   const warehousesQuery = useWarehouses()
   const zonesQuery = useZones(warehouseId)
@@ -70,7 +74,7 @@ export default function StockCountsPage() {
       header: '',
       render: (s: StockCount) => (
         <Button size="sm" variant="secondary" onClick={() => setOpenId(s.id)}>
-          {s.status === 'OPEN' ? 'Считать' : 'Смотреть'}
+          {s.status === 'OPEN' && canCount ? 'Считать' : 'Смотреть'}
         </Button>
       ),
     },
@@ -101,9 +105,11 @@ export default function StockCountsPage() {
           <option value="">Весь склад</option>
           {zonesQuery.data?.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}
         </Select>
-        <Button disabled={!warehouseId} loading={command.isPending} onClick={create}>
-          Открыть ведомость
-        </Button>
+        {canCount && (
+          <Button disabled={!warehouseId} loading={command.isPending} onClick={create}>
+            Открыть ведомость
+          </Button>
+        )}
       </Card>
 
       {openId && <Sheet key={openId} warehouseId={warehouseId} id={openId} onClose={() => setOpenId(null)} />}
@@ -124,17 +130,19 @@ export default function StockCountsPage() {
 }
 
 function Sheet({ warehouseId, id, onClose }: { warehouseId: string; id: string; onClose: () => void }) {
+  const canCount = useHasRole(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER)
   const query = useStockCount(warehouseId, id)
   const command = useStockCountCommand(warehouseId)
   // The system quantity is kept with what was typed: the server refuses the entry if the stock has moved since.
   const [typed, setTyped] = useState<Record<string, { value: string; seen: number }>>({})
   const [error, setError] = useState<string | null>(null)
   const [confirming, setConfirming] = useState(false)
+  const [cancelling, setCancelling] = useState(false)
   const sheet = query.data
   if (query.isLoadingError) return <QueryError query={query} />
   if (!sheet) return <TableSkeleton rows={6} cols={5} />
 
-  const open = sheet.status === 'OPEN'
+  const open = sheet.status === 'OPEN' && canCount
   // A number typed or recorded against another stock is not shown as the answer: the line must be counted again.
   const valueOf = (line: StockCountLine) => {
     const entry = typed[line.id]
@@ -242,7 +250,7 @@ function Sheet({ warehouseId, id, onClose }: { warehouseId: string; id: string; 
               >
                 Закрыть ведомость
               </Button>
-              <Button size="sm" variant="danger" loading={command.isPending} onClick={() => run({ action: 'cancel', id }, 'Ведомость отменена')}>
+              <Button size="sm" variant="danger" loading={command.isPending} onClick={() => setCancelling(true)}>
                 Отменить ведомость
               </Button>
             </>
@@ -252,6 +260,17 @@ function Sheet({ warehouseId, id, onClose }: { warehouseId: string; id: string; 
       </div>
       {error && <p role="alert" className="px-4 py-3 text-sm text-danger-700 dark:text-danger-400">{error}</p>}
       <Table caption="Строки ведомости" columns={columns} data={sheet.items} keyExtractor={(l) => l.id} />
+
+      <ConfirmDialog
+        open={cancelling}
+        onClose={() => setCancelling(false)}
+        onConfirm={() => run({ action: 'cancel', id }, 'Ведомость отменена')}
+        title="Отменить ведомость?"
+        confirmLabel="Отменить ведомость"
+        danger
+      >
+        Записанный пересчёт не попадёт в остатки, продолжить эту ведомость будет нельзя.
+      </ConfirmDialog>
 
       <Modal open={confirming} onClose={() => setConfirming(false)} title="Закрыть ведомость" size="sm">
         <div className="space-y-4 p-6 text-sm text-neutral-700 dark:text-neutral-200">
