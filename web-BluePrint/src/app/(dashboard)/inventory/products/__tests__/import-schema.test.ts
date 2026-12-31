@@ -15,3 +15,18 @@ it('takes a row without a size and refuses a part of it', () => {
   expect(importSchema.safeParse({ ...row, length: '30', width: '0', height: '10' }).success).toBe(false)
   expect(importSchema.safeParse({ ...row, length: '30', width: '20,5', height: '10' }).success).toBe(false)
 })
+
+it('reads «do not lay on its side» in Russian and in English, and refuses anything else', () => {
+  const size = { length: '30', width: '20', height: '10' }
+  for (const thisSideUp of ['да', ' Да ', 'TRUE', '1'])
+    expect(importSchema.parse({ ...row, ...size, thisSideUp })).toMatchObject({
+      attributes: { dimensions: { length: 30, width: 20, height: 10 }, thisSideUp: true },
+    })
+  expect(importSchema.parse({ ...row, thisSideUp: 'да' })).toMatchObject({ attributes: { thisSideUp: true } })
+  for (const thisSideUp of ['', ' ', 'нет', '0', undefined])
+    expect(importSchema.parse({ ...row, thisSideUp })).not.toHaveProperty('attributes')
+  expect(importSchema.safeParse({ ...row, thisSideUp: 'боком' }).error?.issues[0]).toMatchObject({
+    path: ['thisSideUp'],
+    message: 'Введите «да» или «нет»',
+  })
+})

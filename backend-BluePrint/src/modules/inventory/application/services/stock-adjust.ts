@@ -67,6 +67,11 @@ export async function applyStockAdjustment(
     throw AppException.unprocessable('Серийный товар считается штуками: количество не больше 1');
   }
   if (after === before) return { before, after };
+  // A concurrent change of the zone type waits for these goods: see ZoneRepository.changeTypeIfEmpty.
+  await sql.query(`SELECT id FROM cells WHERE id = $1 AND tenant_id = $2 FOR NO KEY UPDATE`, [
+    row.cell_id,
+    input.tenantId,
+  ]);
   // The counted goods already lie there, so the cell capacity trigger must not refuse the fact.
   await sql.query(`SELECT set_config('app.stock_count', 'on', true)`);
   await sql.query(`UPDATE inventory_items SET quantity = $1 WHERE id = $2 AND tenant_id = $3`, [
@@ -75,15 +80,6 @@ export async function applyStockAdjustment(
     input.tenantId,
   ]);
   await sql.query(`SELECT set_config('app.stock_count', '', true)`);
-  if (row.cell_id) {
-    await sql.query(
-      `UPDATE cells c SET is_occupied = EXISTS (
-         SELECT 1 FROM inventory_items i
-         WHERE i.cell_id = c.id AND i.tenant_id = c.tenant_id AND i.quantity > 0
-       ) WHERE c.id = $1 AND c.tenant_id = $2 AND c.warehouse_id = $3`,
-      [row.cell_id, input.tenantId, input.warehouseId],
-    );
-  }
   await sql.query(
     `INSERT INTO inventory_movements (
        id, tenant_id, warehouse_id, product_id, inventory_item_id, from_cell_id, to_cell_id,

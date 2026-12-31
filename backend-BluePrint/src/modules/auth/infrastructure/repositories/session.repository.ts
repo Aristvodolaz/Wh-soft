@@ -26,6 +26,7 @@ export interface NewSession {
   userId: string;
   refreshHash: string;
   expiresAt: Date;
+  pin: boolean;
 }
 
 @Injectable()
@@ -45,6 +46,7 @@ export class SessionRepository {
       expiresAt: input.expiresAt,
       rotatedAt: null,
       revokedAt: null,
+      pin: input.pin,
     });
   }
 
@@ -75,18 +77,25 @@ export class SessionRepository {
    * Swap the refresh hash only if the presented hash is still current.
    * The UPDATE is the compare-and-swap. Postgres returns [rows, rowCount] for UPDATE.
    */
-  async rotate(id: string, oldHash: string, newHash: string, expiresAt: Date): Promise<boolean> {
+  async rotate(
+    id: string,
+    oldHash: string,
+    newHash: string,
+    expiresAt: Date,
+    pin: boolean,
+  ): Promise<boolean> {
     const raw: unknown = await this.repo.query(
       `UPDATE "user_sessions"
        SET "previous_refresh_hash" = "refresh_hash",
            "refresh_hash" = $1,
            "expires_at" = $2,
-           "rotated_at" = now()
+           "rotated_at" = now(),
+           "pin" = $5
        WHERE "id" = $3
          AND "refresh_hash" = $4
          AND "revoked_at" IS NULL
          AND "expires_at" > now()`,
-      [newHash, expiresAt, id, oldHash],
+      [newHash, expiresAt, id, oldHash, pin],
     );
     const affected = Array.isArray(raw) ? Number(raw[1] ?? 0) : 0;
     return affected > 0;

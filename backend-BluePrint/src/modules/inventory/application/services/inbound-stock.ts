@@ -43,7 +43,8 @@ export async function recordInbound(sql: Sql, input: InboundStockInput): Promise
       ...identity,
     ],
   )) as Array<{ id: string }>;
-  await sql.query(`UPDATE cells SET is_occupied = true WHERE id = $1 AND tenant_id = $2`, [
+  // A concurrent change of the zone type waits for these goods: see ZoneRepository.changeTypeIfEmpty.
+  await sql.query(`SELECT id FROM cells WHERE id = $1 AND tenant_id = $2 FOR NO KEY UPDATE`, [
     input.cellId,
     input.tenantId,
   ]);

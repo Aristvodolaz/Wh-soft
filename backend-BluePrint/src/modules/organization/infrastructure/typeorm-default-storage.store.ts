@@ -42,8 +42,8 @@ export class TypeOrmDefaultStorageStore implements DefaultStorageStore {
       );
 
       await m.query(
-        `INSERT INTO "cells" ("id", "tenant_id", "warehouse_id", "zone_id", "code", "is_active", "is_occupied")
-         VALUES ($1, $2, $3, $4, $5, true, false)
+        `INSERT INTO "cells" ("id", "tenant_id", "warehouse_id", "zone_id", "code", "is_active")
+         VALUES ($1, $2, $3, $4, $5, true)
          ON CONFLICT ("zone_id", "code") DO NOTHING`,
         [ids.cell.id, tenantId, w.id, z.id, ids.cell.code],
       );

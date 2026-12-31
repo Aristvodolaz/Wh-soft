@@ -183,7 +183,7 @@ function EmployeeFormModal({
             type="password"
             inputMode="numeric"
             autoComplete="new-password"
-            helperText={initial ? 'От 4 до 6 цифр. Пустое поле оставит прежний PIN.' : 'От 4 до 6 цифр. Нужен для входа в приложение на терминале.'}
+            helperText={initial ? 'От 4 до 6 цифр. Пустое поле оставит прежний PIN. Новый PIN завершит входы сотрудника на терминалах.' : 'От 4 до 6 цифр. Нужен для входа в приложение на терминале.'}
             error={form.formState.errors.pin?.message}
             {...form.register('pin')}
           />

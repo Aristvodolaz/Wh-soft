@@ -45,6 +45,7 @@ describePg('SessionRepository.findOpenAccess (PostgreSQL)', () => {
       userId,
       refreshHash: 'h',
       expiresAt: new Date(Date.now() + 60_000),
+      pin: false,
     });
   });
   afterAll(async () => {
