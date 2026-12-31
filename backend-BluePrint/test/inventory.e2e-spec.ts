@@ -1,7 +1,6 @@
-import { INestApplication, ValidationPipe } from '@nestjs/common';
-import { Test, TestingModule } from '@nestjs/testing';
+import { INestApplication } from '@nestjs/common';
 import * as request from 'supertest';
-import { AppModule } from '../src/app.module';
+import { createE2eApp } from './create-e2e-app';
 
 /**
  * Inventory E2E Tests
@@ -17,16 +16,7 @@ describe('Inventory (e2e)', () => {
   let app: INestApplication;
 
   beforeAll(async () => {
-    const moduleFixture: TestingModule = await Test.createTestingModule({
-      imports: [AppModule],
-    }).compile();
-
-    app = moduleFixture.createNestApplication();
-    app.setGlobalPrefix('api');
-    app.useGlobalPipes(
-      new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
-    );
-    await app.init();
+    app = await createE2eApp();
   });
 
   afterAll(async () => {
@@ -37,12 +27,12 @@ describe('Inventory (e2e)', () => {
 
   describe('GET /api/inventory/products', () => {
     it('returns 401 without a JWT', () => {
-      return request(app.getHttpServer()).get('/api/inventory/products').expect(401);
+      return request(app.getHttpServer()).get('/api/v1/inventory/products').expect(401);
     });
 
     it('returns 401 with a malformed token', () => {
       return request(app.getHttpServer())
-        .get('/api/inventory/products')
+        .get('/api/v1/inventory/products')
         .set('Authorization', 'Bearer bad.jwt.token')
         .expect(401);
     });
@@ -53,14 +43,14 @@ describe('Inventory (e2e)', () => {
   describe('POST /api/inventory/products', () => {
     it('returns 401 without a JWT', () => {
       return request(app.getHttpServer())
-        .post('/api/inventory/products')
+        .post('/api/v1/inventory/products')
         .send({ name: 'Widget A', sku: 'SKU-001' })
         .expect(401);
     });
 
     it('returns 400 when name is missing', () => {
       return request(app.getHttpServer())
-        .post('/api/inventory/products')
+        .post('/api/v1/inventory/products')
         .set('Authorization', 'Bearer invalid')
         .send({ sku: 'SKU-001' })
         .expect((res) => {
@@ -71,7 +61,7 @@ describe('Inventory (e2e)', () => {
 
     it('returns 400 when sku is missing', () => {
       return request(app.getHttpServer())
-        .post('/api/inventory/products')
+        .post('/api/v1/inventory/products')
         .set('Authorization', 'Bearer invalid')
         .send({ name: 'Widget A' })
         .expect((res) => {
@@ -81,7 +71,7 @@ describe('Inventory (e2e)', () => {
 
     it('returns 400 when unit is not a valid enum value', () => {
       return request(app.getHttpServer())
-        .post('/api/inventory/products')
+        .post('/api/v1/inventory/products')
         .set('Authorization', 'Bearer invalid')
         .send({ name: 'Widget A', sku: 'SKU-001', unit: 'INVALID_UNIT' })
         .expect((res) => {
@@ -95,13 +85,13 @@ describe('Inventory (e2e)', () => {
   describe('GET /api/inventory/products/:productId', () => {
     it('returns 401 without a JWT', () => {
       return request(app.getHttpServer())
-        .get('/api/inventory/products/00000000-0000-0000-0000-000000000001')
+        .get('/api/v1/inventory/products/00000000-0000-0000-0000-000000000001')
         .expect(401);
     });
 
     it('returns 400 when productId is not a UUID', () => {
       return request(app.getHttpServer())
-        .get('/api/inventory/products/not-a-uuid')
+        .get('/api/v1/inventory/products/not-a-uuid')
         .set('Authorization', 'Bearer invalid')
         .expect((res) => {
           expect([400, 401]).toContain(res.status);
@@ -114,14 +104,14 @@ describe('Inventory (e2e)', () => {
   describe('PATCH /api/inventory/products/:productId', () => {
     it('returns 401 without a JWT', () => {
       return request(app.getHttpServer())
-        .patch('/api/inventory/products/00000000-0000-0000-0000-000000000001')
+        .patch('/api/v1/inventory/products/00000000-0000-0000-0000-000000000001')
         .send({ name: 'Updated' })
         .expect(401);
     });
 
     it('returns 400 when productId is not a UUID', () => {
       return request(app.getHttpServer())
-        .patch('/api/inventory/products/not-a-uuid')
+        .patch('/api/v1/inventory/products/not-a-uuid')
         .set('Authorization', 'Bearer invalid')
         .send({ name: 'Updated' })
         .expect((res) => {
@@ -135,13 +125,13 @@ describe('Inventory (e2e)', () => {
   describe('GET /api/inventory', () => {
     it('returns 401 without a JWT', () => {
       return request(app.getHttpServer())
-        .get('/api/inventory?warehouseId=00000000-0000-0000-0000-000000000001')
+        .get('/api/v1/inventory?warehouseId=00000000-0000-0000-0000-000000000001')
         .expect(401);
     });
 
     it('returns 400 when warehouseId query param is not a UUID', () => {
       return request(app.getHttpServer())
-        .get('/api/inventory?warehouseId=not-a-uuid')
+        .get('/api/v1/inventory?warehouseId=not-a-uuid')
         .set('Authorization', 'Bearer invalid')
         .expect((res) => {
           expect([400, 401]).toContain(res.status);
@@ -150,7 +140,7 @@ describe('Inventory (e2e)', () => {
 
     it('returns 400 when warehouseId is missing', () => {
       return request(app.getHttpServer())
-        .get('/api/inventory')
+        .get('/api/v1/inventory')
         .set('Authorization', 'Bearer invalid')
         .expect((res) => {
           expect([400, 401]).toContain(res.status);
@@ -163,13 +153,15 @@ describe('Inventory (e2e)', () => {
   describe('GET /api/inventory/scan', () => {
     it('returns 401 without a JWT', () => {
       return request(app.getHttpServer())
-        .get('/api/inventory/scan?barcode=EAN-123&warehouseId=00000000-0000-0000-0000-000000000001')
+        .get(
+          '/api/v1/inventory/scan?barcode=EAN-123&warehouseId=00000000-0000-0000-0000-000000000001',
+        )
         .expect(401);
     });
 
     it('returns 400 when warehouseId is not a UUID', () => {
       return request(app.getHttpServer())
-        .get('/api/inventory/scan?barcode=EAN-123&warehouseId=not-a-uuid')
+        .get('/api/v1/inventory/scan?barcode=EAN-123&warehouseId=not-a-uuid')
         .set('Authorization', 'Bearer invalid')
         .expect((res) => {
           expect([400, 401]).toContain(res.status);
@@ -178,7 +170,7 @@ describe('Inventory (e2e)', () => {
 
     it('returns 401 when barcode is missing but warehouseId is valid', () => {
       return request(app.getHttpServer())
-        .get('/api/inventory/scan?warehouseId=00000000-0000-0000-0000-000000000001')
+        .get('/api/v1/inventory/scan?warehouseId=00000000-0000-0000-0000-000000000001')
         .set('Authorization', 'Bearer invalid')
         .expect((res) => {
           // No barcode → either 401 (JWT checked first) or passes to service → but JWT invalid → 401
@@ -194,7 +186,7 @@ describe('Inventory (e2e)', () => {
 
     it('returns 401 without a JWT', () => {
       return request(app.getHttpServer())
-        .post('/api/inventory/move')
+        .post('/api/v1/inventory/move')
         .send({
           inventoryItemId: VALID_UUID,
           warehouseId: VALID_UUID,
@@ -206,7 +198,7 @@ describe('Inventory (e2e)', () => {
 
     it('returns 400 when inventoryItemId is missing', () => {
       return request(app.getHttpServer())
-        .post('/api/inventory/move')
+        .post('/api/v1/inventory/move')
         .set('Authorization', 'Bearer invalid')
         .send({ warehouseId: VALID_UUID, quantity: 5, type: 'TRANSFER' })
         .expect((res) => {
@@ -216,7 +208,7 @@ describe('Inventory (e2e)', () => {
 
     it('returns 400 when quantity is zero', () => {
       return request(app.getHttpServer())
-        .post('/api/inventory/move')
+        .post('/api/v1/inventory/move')
         .set('Authorization', 'Bearer invalid')
         .send({
           inventoryItemId: VALID_UUID,
@@ -231,7 +223,7 @@ describe('Inventory (e2e)', () => {
 
     it('returns 400 when quantity is negative', () => {
       return request(app.getHttpServer())
-        .post('/api/inventory/move')
+        .post('/api/v1/inventory/move')
         .set('Authorization', 'Bearer invalid')
         .send({
           inventoryItemId: VALID_UUID,
@@ -246,7 +238,7 @@ describe('Inventory (e2e)', () => {
 
     it('returns 400 when type is not a valid MovementType', () => {
       return request(app.getHttpServer())
-        .post('/api/inventory/move')
+        .post('/api/v1/inventory/move')
         .set('Authorization', 'Bearer invalid')
         .send({
           inventoryItemId: VALID_UUID,
@@ -261,7 +253,7 @@ describe('Inventory (e2e)', () => {
 
     it('returns 400 when inventoryItemId is not a UUID', () => {
       return request(app.getHttpServer())
-        .post('/api/inventory/move')
+        .post('/api/v1/inventory/move')
         .set('Authorization', 'Bearer invalid')
         .send({
           inventoryItemId: 'not-a-uuid',

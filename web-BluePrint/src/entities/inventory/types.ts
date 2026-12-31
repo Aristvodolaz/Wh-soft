@@ -8,11 +8,14 @@ export enum ProductUnit {
 }
 
 export enum MovementType {
+  INBOUND = 'INBOUND',
+  OUTBOUND = 'OUTBOUND',
   TRANSFER = 'TRANSFER',
-  RECEIVE = 'RECEIVE',
-  DISPATCH = 'DISPATCH',
   ADJUSTMENT = 'ADJUSTMENT',
   RETURN = 'RETURN',
+  DAMAGED = 'DAMAGED',
+  RECEIVE = 'RECEIVE',
+  DISPATCH = 'DISPATCH',
   WRITE_OFF = 'WRITE_OFF',
 }
 
@@ -51,7 +54,11 @@ export interface CreateProductDto {
   attributes?: Record<string, unknown>
 }
 
-export interface UpdateProductDto extends Partial<CreateProductDto> {
+/** null clears a field, undefined leaves it as it is. */
+export interface UpdateProductDto extends Partial<Omit<CreateProductDto, 'barcode' | 'maxStockLevel' | 'weight'>> {
+  barcode?: string | null
+  maxStockLevel?: number | null
+  weight?: number | null
   isActive?: boolean
 }
 
@@ -74,6 +81,7 @@ export interface InventoryItem {
   updatedAt: string
   // Populated relations
   product?: Product
+  cell?: { id: string; code: string }
 }
 
 // --- Scan Result ---
@@ -89,6 +97,8 @@ export interface ScanResult {
 // --- Move Inventory ---
 
 export interface MoveInventoryDto {
+  /** Same id on a repeat: the server moves the goods once. */
+  commandId?: string
   inventoryItemId: string
   warehouseId: string
   fromCellId?: string
@@ -108,6 +118,8 @@ export interface MovementResponse {
   quantity: number
   fromCellId?: string
   toCellId?: string
+  fromCellCode?: string | null
+  toCellCode?: string | null
   reference?: string
   notes?: string
   createdAt: string

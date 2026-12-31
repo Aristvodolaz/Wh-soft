@@ -3,56 +3,52 @@
 import { useState, useCallback } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import {
-  useTasks, useTaskTransition, useCreateTask, useAssignTask, useAutoAssign, useClaimTask,
+  useTasks, useTaskTransition, useCreateTask, useAutoAssign, useClaimTask,
 } from '@/features/tasks/api/use-tasks'
 import { useWarehouses } from '@/features/warehouses/api/use-warehouses'
 import { useAuthStore } from '@/features/auth/store/auth-store'
+import { Role } from '@/entities/auth/types'
+import { useHasRole } from '@/shared/hooks/use-permissions'
 import { TasksTable } from '@/widgets/tasks/tasks-table'
+import { AssignTaskForm } from '@/widgets/tasks/assign-task-form'
+import { CompleteTaskForm, needsScan } from '@/widgets/tasks/complete-task-form'
 import { Button } from '@/shared/ui/button'
+import { ConfirmDialog } from '@/shared/ui/confirm-dialog'
 import { Modal } from '@/shared/ui/modal'
 import { Input } from '@/shared/ui/input'
 import { Select } from '@/shared/ui/select'
+import { QueryError } from '@/shared/ui/query-error'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { Plus, Zap, UserCheck, Filter, X } from 'lucide-react'
+import { createSchema } from './form-schema'
+import { Plus, Zap, Filter, X } from 'lucide-react'
 import {
   TaskType, TaskPriority, TaskStatus,
   TASK_TYPE_LABELS, TASK_PRIORITY_LABELS, TASK_STATUS_LABELS,
 } from '@/entities/task/types'
+import { LIST_CAP, listTotal } from '@/shared/lib/all-pages'
 import type { Task } from '@/entities/task/types'
 
-const createSchema = z.object({
-  warehouseId: z.string().min(1),
-  type: z.nativeEnum(TaskType),
-  title: z.string().min(1, 'Обязательное поле'),
-  priority: z.nativeEnum(TaskPriority).default(TaskPriority.NORMAL),
-  description: z.string().optional(),
-  dueAt: z.string().optional(),
-})
 type CreateForm = z.infer<typeof createSchema>
 
-const assignSchema = z.object({
-  userId: z
-    .string()
-    .min(1, 'Введите UUID')
-    .uuid('Нужен корректный UUID пользователя (users.id), например из БД или профиля'),
-})
-type AssignForm = z.infer<typeof assignSchema>
 
 export default function TasksPage() {
   const router = useRouter()
   const searchParams = useSearchParams()
-  const { data: warehouses } = useWarehouses()
+  const warehousesQuery = useWarehouses()
+  const warehouses = warehousesQuery.data
   const { selectedWarehouseId, setWarehouse } = useAuthStore()
-  const { data: tasks, isLoading } = useTasks({ warehouseId: selectedWarehouseId ?? undefined })
+  const canManage = useHasRole(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER)
   const transitions = useTaskTransition()
   const createTask = useCreateTask()
-  const assignTask = useAssignTask()
   const autoAssign = useAutoAssign()
   const claimTask = useClaimTask()
   const [createOpen, setCreateOpen] = useState(false)
+  const [cancelTarget, setCancelTarget] = useState<Task | null>(null)
   const [assignTarget, setAssignTarget] = useState<Task | null>(null)
+
+  const [finishing, setFinishing] = useState<Task | null>(null)
 
   // URL-driven filters
   const statusFilter = searchParams.get('status') as TaskStatus | null
@@ -69,6 +65,21 @@ export default function TasksPage() {
   const clearFilters = () => router.replace('/tasks', { scroll: false })
   const hasFilters = statusFilter || priorityFilter || typeFilter
 
+  const warehouseId = selectedWarehouseId ?? undefined
+  const allQuery = useTasks({ warehouseId })
+  // A cut list holds only the newest tasks, so the server applies the filters to all of them.
+  const filters = {
+    warehouseId,
+    status: statusFilter ?? undefined,
+    priority: priorityFilter ?? undefined,
+    type: typeFilter ?? undefined,
+  }
+  const narrow = !!hasFilters && (allQuery.data?.length ?? 0) >= LIST_CAP
+  const narrowQuery = useTasks(filters, narrow)
+  const tasksQuery = narrow ? narrowQuery : allQuery
+  const { data: tasks, isLoading } = tasksQuery
+  const failed = [warehousesQuery, tasksQuery].find((q) => q.isLoadingError)
+
   const filtered = (tasks ?? []).filter((t) => {
     if (statusFilter && t.status !== statusFilter) return false
     if (priorityFilter && t.priority !== priorityFilter) return false
@@ -76,7 +87,7 @@ export default function TasksPage() {
     return true
   })
 
-  const createForm = useForm<CreateForm>({
+  const createForm = useForm<z.input<typeof createSchema>, unknown, CreateForm>({
     resolver: zodResolver(createSchema),
     defaultValues: {
       warehouseId: selectedWarehouseId ?? '',
@@ -85,36 +96,25 @@ export default function TasksPage() {
     },
   })
 
-  const assignForm = useForm<AssignForm>({
-    resolver: zodResolver(assignSchema),
-  })
-
   const onSubmit = (data: CreateForm) => {
     createTask.mutate(data, { onSuccess: () => { setCreateOpen(false); createForm.reset() } })
   }
 
-  const onAssign = (data: AssignForm) => {
-    if (!assignTarget) return
-    assignTask.mutate(
-      { taskId: assignTarget.id, userId: data.userId },
-      { onSuccess: () => { setAssignTarget(null); assignForm.reset() } },
-    )
-  }
-
   return (
     <div className="p-6 space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-neutral-900">Задачи</h1>
+          <h1 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100">Задачи</h1>
           <p className="text-sm text-neutral-500 mt-0.5">
-            {filtered.length} из {tasks?.length ?? 0} задач
+            {!failed && (narrow ? `Показано: ${listTotal(filtered.length)}` : `Показано: ${filtered.length} из ${listTotal(tasks?.length ?? 0)}`)}
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           {warehouses && warehouses.length > 0 && (
             <Select
               value={selectedWarehouseId ?? ''}
               onChange={(e) => setWarehouse(e.target.value)}
+              aria-label="Склад"
               className="w-48"
             >
               {warehouses.map((w) => (
@@ -122,7 +122,7 @@ export default function TasksPage() {
               ))}
             </Select>
           )}
-          {selectedWarehouseId && (
+          {canManage && selectedWarehouseId && (
             <Button
               variant="secondary"
               size="sm"
@@ -133,10 +133,12 @@ export default function TasksPage() {
               Авто-назначение
             </Button>
           )}
-          <Button onClick={() => setCreateOpen(true)}>
-            <Plus className="h-4 w-4" />
-            Создать задачу
-          </Button>
+          {canManage && (
+            <Button onClick={() => setCreateOpen(true)}>
+              <Plus className="h-4 w-4" />
+              Создать задачу
+            </Button>
+          )}
         </div>
       </div>
 
@@ -144,6 +146,7 @@ export default function TasksPage() {
       <div className="flex items-center gap-3 flex-wrap">
         <Filter className="h-4 w-4 text-neutral-400 shrink-0" />
         <Select
+          aria-label="Статус"
           value={statusFilter ?? ''}
           onChange={(e) => setParam('status', e.target.value || null)}
           className="w-40"
@@ -154,6 +157,7 @@ export default function TasksPage() {
           ))}
         </Select>
         <Select
+          aria-label="Приоритет"
           value={priorityFilter ?? ''}
           onChange={(e) => setParam('priority', e.target.value || null)}
           className="w-40"
@@ -164,6 +168,7 @@ export default function TasksPage() {
           ))}
         </Select>
         <Select
+          aria-label="Тип"
           value={typeFilter ?? ''}
           onChange={(e) => setParam('type', e.target.value || null)}
           className="w-44"
@@ -181,27 +186,34 @@ export default function TasksPage() {
         )}
       </div>
 
-      <TasksTable
-        tasks={filtered}
-        loading={isLoading}
-        onStart={(t: Task) => transitions.start.mutate(t.id)}
-        onComplete={(t: Task) => transitions.complete.mutate({ id: t.id })}
-        onCancel={(t: Task) => transitions.cancel.mutate(t.id)}
-        onAssign={(t: Task) => setAssignTarget(t)}
-        onClaim={(t: Task) => claimTask.mutate(t.id)}
-      />
+      {failed ? (
+        <QueryError query={failed} />
+      ) : (
+        <TasksTable
+          tasks={filtered}
+          filters={filters}
+          loading={isLoading}
+          readOnly={!canManage}
+          onStart={(t: Task) => transitions.start.mutate(t.id)}
+          onComplete={(t: Task) => (needsScan(t) ? setFinishing(t) : transitions.complete.mutate({ id: t.id }))}
+          onCancel={setCancelTarget}
+          onAssign={(t: Task) => setAssignTarget(t)}
+          onClaim={(t: Task) => claimTask.mutate(t.id)}
+        />
+      )}
 
       {/* Create Task Modal */}
       <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Новая задача">
         <form onSubmit={createForm.handleSubmit(onSubmit)} className="p-6 space-y-4">
-          <Select label="Склад" required {...createForm.register('warehouseId')}>
+          <Select label="Склад" required error={createForm.formState.errors.warehouseId?.message} {...createForm.register('warehouseId')}>
             <option value="">Выберите склад</option>
             {warehouses?.map((w) => (
               <option key={w.id} value={w.id}>{w.name}</option>
             ))}
           </Select>
           <Select label="Тип задачи" {...createForm.register('type')}>
-            {Object.values(TaskType).map((t) => (
+            {/* A shipment belongs to an order and this form has none: such a task could never be finished. */}
+            {Object.values(TaskType).filter((t) => t !== TaskType.SHIP).map((t) => (
               <option key={t} value={t}>{TASK_TYPE_LABELS[t]}</option>
             ))}
           </Select>
@@ -227,34 +239,26 @@ export default function TasksPage() {
         </form>
       </Modal>
 
+      <ConfirmDialog
+        open={!!cancelTarget}
+        onClose={() => setCancelTarget(null)}
+        onConfirm={() => cancelTarget && transitions.cancel.mutate(cancelTarget.id)}
+        title="Отменить задачу?"
+        confirmLabel="Отменить задачу"
+        danger
+      >
+        «{cancelTarget?.title}»: вернуть отменённую задачу в работу нельзя.
+      </ConfirmDialog>
+
+      {finishing && <CompleteTaskForm task={finishing} onClose={() => setFinishing(null)} />}
+
       {/* Assign Task Modal */}
       <Modal
         open={!!assignTarget}
-        onClose={() => { setAssignTarget(null); assignForm.reset() }}
+        onClose={() => setAssignTarget(null)}
         title={`Назначить — ${assignTarget?.title ?? ''}`}
       >
-        <form onSubmit={assignForm.handleSubmit(onAssign)} className="p-6 space-y-4">
-          <Input
-            label="UUID пользователя (users.id)"
-            placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-            className="font-mono text-sm"
-            error={assignForm.formState.errors.userId?.message}
-            required
-            {...assignForm.register('userId')}
-          />
-          <p className="text-xs text-neutral-500">
-            Тот же UUID, что у учётной записи для входа в WMS (таблица users).
-          </p>
-          <div className="flex justify-end gap-3 pt-2">
-            <Button variant="secondary" type="button" onClick={() => { setAssignTarget(null); assignForm.reset() }}>
-              Отмена
-            </Button>
-            <Button type="submit" loading={assignTask.isPending}>
-              <UserCheck className="h-4 w-4" />
-              Назначить
-            </Button>
-          </div>
-        </form>
+        {assignTarget && <AssignTaskForm key={assignTarget.id} task={assignTarget} onClose={() => setAssignTarget(null)} />}
       </Modal>
     </div>
   )

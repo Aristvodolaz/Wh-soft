@@ -38,6 +38,12 @@ export class User extends BaseEntity {
   @Column({ name: 'last_login_at', type: 'timestamptz', nullable: true, default: null })
   lastLoginAt: Date | null;
 
+  @Column({ name: 'failed_login_attempts', type: 'int', default: 0 })
+  failedLoginAttempts: number;
+
+  @Column({ name: 'login_locked_until', type: 'timestamptz', nullable: true, default: null })
+  loginLockedUntil: Date | null;
+
   @Column({
     name: 'refresh_token_hash',
     type: 'varchar',
@@ -46,6 +52,12 @@ export class User extends BaseEntity {
     default: null,
   })
   refreshTokenHash: string | null;
+
+  @Column({ name: 'can_write', type: 'boolean', nullable: true, default: null })
+  canWrite: boolean | null;
+
+  @Column({ name: 'read_warehouse_ids', type: 'uuid', array: true, nullable: true, default: null })
+  readWarehouseIds: string[] | null;
 
   // Eager load not needed — only join when explicitly required
   @ManyToOne(() => Tenant, { onDelete: 'CASCADE' })

@@ -1,236 +1,205 @@
 <div align="center">
 
-# BluePrint WMS
+<img src="design-system/brand/logo/inventum-symbol.svg" width="76" alt="">
 
-### Склад, в котором каждое действие имеет адрес.
+# Инвентум · WMS
 
-Управление складами, остатками, заказами и заданиями сотрудников.<br>
-Веб-панель, серверное API и алгоритмы оптимизации в одном репозитории.
+**Управление складом от приёмки товара до загрузки машины**
 
-![NestJS](https://img.shields.io/badge/API-NestJS_10-E0234E?logo=nestjs&logoColor=white)
-![Next.js](https://img.shields.io/badge/Web-Next.js_14-111827?logo=nextdotjs&logoColor=white)
-![TypeScript](https://img.shields.io/badge/Code-TypeScript-3178C6?logo=typescript&logoColor=white)
-![PostgreSQL](https://img.shields.io/badge/Data-PostgreSQL_16-4169E1?logo=postgresql&logoColor=white)
-![Redis](https://img.shields.io/badge/Cache-Redis_7-DC382D?logo=redis&logoColor=white)
-![Stage](https://img.shields.io/badge/Stage-active_development-F59E0B)
+Веб-панель для руководителя смены · Android-приложение для кладовщика · API для учётной системы
 
-[Запуск](#быстрый-запуск) · [Возможности](#что-есть-в-проекте) · [Архитектура](#архитектура) · [План развития](docs/IMPLEMENTATION_TASKS.md) · [Аудит](docs/PROJECT_AUDIT.md)
+[Быстрый запуск](#быстрый-запуск) · [Демо](#первый-заказ) · [Swagger](#swagger-и-интеграции) · [Архитектура](#архитектура) · [Установка у клиента](docs/business-plan/ONPREM_DEPLOYMENT.md) · [Документация](docs/business-plan/README.md)
 
 </div>
 
 ---
 
-**BluePrint** — проект WMS для адресного хранения и управления работой склада. Менеджер видит остатки, заказы и загрузку сотрудников; работник получает задания и использует штрихкоды; аналитический слой рассчитывает KPI и рекомендации по размещению, пополнению и загрузке транспорта.
+В ячейке **A-01-01** лежат **24** ноутбука. Два уже в резерве. Сколько можно обещать следующему покупателю? Кто собирает заказ и где найти нужный товар?
 
-> **Статус: активная разработка.** Основные API и экраны реализованы, но сквозной складской цикл ещё требует доработки. Real-time, корректировки остатков и восстановление offline-операций имеют известные ограничения. Android пока представлен архитектурными документами. Подробности — в [аудите](docs/PROJECT_AUDIT.md) и [последовательном backlog](docs/IMPLEMENTATION_TASKS.md).
+«Инвентум» связывает остатки, резервы, заказы и задания сотрудников. Менеджер видит **22 доступные единицы**, кладовщик получает адрес для отбора, а руководитель смены может проверить результат по журналу движений. Этот пример можно [повторить на демоданных](#первый-заказ).
 
-## Что есть в проекте
+## Работа на складе
 
-| Направление | Реализация | Текущая граница |
-| :--- | :--- | :--- |
-| **Адресное хранение** | Склады, зоны, массовое создание ячеек, поля веса и объёма | Проверки назначения и вместимости необходимо объединить с проведением операций |
-| **Остатки и товары** | SKU, штрихкоды, остатки по ячейкам, транзакционное перемещение | Приёмка, корректировки и партийная идентичность требуют завершения |
-| **Заказы** | Входящие и исходящие заказы, строки, переходы статусов | Статусы ещё не обеспечивают резервирование, фактический отбор и списание |
-| **Задания** | Назначение, самостоятельный захват, начало и завершение, личная очередь | Нужны атомарное назначение и единые проверки исполнителя |
-| **Аналитика** | Сводки заказов, остатков, занятости ячеек и KPI сотрудников | Метрики зависят от корректности первичных операций |
-| **Оптимизация** | ABC/XYZ, план размещения, прогноз пополнения, загрузка транспорта, прогноз трудозатрат | Алгоритмы и API есть; эксплуатационная проверка и UI ещё нужны |
-| **Доступ** | JWT, refresh, PIN работников, пять ролей, tenant-фильтры | Усиление сессий и межорганизационных связей включено в план |
-| **Offline** | Серверные push/pull, журнал операций, IndexedDB/outbox-библиотека | Библиотека не подключена к рабочим экранам; необходима защита от сбоев |
-| **Лендинг** | Next.js-страница и приём заявок | Заявки хранятся в JSON; внешние интеграции не подключены |
+| Этап | Что делает команда | Что учитывает система |
+| --- | --- | --- |
+| Приёмка | Сверяет поставку и регистрирует товар | Артикул, штрихкод, количество и партию |
+| Размещение | Выбирает зону и ячейку, подтверждает адрес | Габариты, вес и вместимость ячейки |
+| Хранение | Перемещает товар, проводит пересчёт, разбирает расхождения | Остаток по адресам, резерв и историю движений |
+| Сборка | Резервирует позиции заказа и выдаёт задания на отбор | Доступные партии, исполнителя и фактически отобранное количество |
+| Отгрузка | Планирует укладку в кузов и подтверждает отгрузку | Очерёдность выгрузки, массу, нагрузку на оси и списание товара |
 
-Роли: `SUPER_ADMIN`, `WAREHOUSE_ADMIN`, `MANAGER`, `WORKER`, `ANALYST`. Видимость пунктов меню не заменяет серверную проверку прав.
+**Руководитель смены** может оценить загрузку сотрудников и потребность в людях. **Аналитик** видит ABC/XYZ-классы товаров, рекомендации по размещению и прогноз пополнения ячеек. [Описание алгоритмов](docs/business-plan/ALGORITHMS.md) и [формулы KPI](docs/implementation/KPI_DEFINITIONS.md) объясняют, на каких данных основаны расчёты.
 
-## Архитектура
+**Кладовщик** работает с заданиями на Android-терминале сбора данных (ТСД). При потере связи приложение сохраняет доступные операции в локальную очередь и отправляет их после восстановления сети. [Программа полевых испытаний](docs/business-plan/ANDROID_FIELD_TESTS.md) описывает проверку сканеров, конфликтов и работы в течение смены.
 
-```mermaid
-flowchart LR
-    User[Менеджер / работник] --> Web[Web · Next.js]
-    Web -->|REST /api/v1| API[API · NestJS]
-    Web -.->|Требуется согласовать протокол| WS[Socket.IO gateway]
-    WS --- API
-    API --> DB[(PostgreSQL)]
-    API --> Redis[(Redis · rate limiting)]
-    API --> Opt[Оптимизация и аналитика]
-    Offline[Offline-библиотека · IndexedDB] -.->|Предстоит подключить к UI| Web
-    Offline -.->|Контракт push / pull| API
-    Landing[Лендинг · Next.js] --> Leads[Локальный JSON заявок]
-```
+<details>
+<summary><strong>Упрощённый режим MICRO</strong> · посмотреть интерфейс на компьютере и телефоне</summary>
 
-Backend — модульный монолит с контроллерами, application-сервисами, сущностями и репозиториями. PostgreSQL хранит бизнес-данные; Redis используется инфраструктурой ограничения запросов. События распространяются через внутрипроцессный EventEmitter: это пока не надёжная распределённая очередь.
+Для небольшого склада есть отдельный интерфейс с товарами, приходом, расходом и историей. На скриншотах один товар с начальным остатком 10 единиц. После прихода 5 и расхода 3 в каталоге остаётся 12.
 
-Frontend: Next.js App Router, React, TanStack Query, Zustand и Tailwind CSS. Код разделён на `app`, `widgets`, `features`, `entities` и `shared`.
+<p align="center">
+  <img src="docs/implementation/adaptive-platform/micro-evidence/home-1440.png" width="76%" alt="Главная MICRO с тремя операциями по товару">
+  <img src="docs/implementation/adaptive-platform/micro-evidence/products-390.png" width="20.6%" alt="Мобильный каталог MICRO с остатком 12 штук">
+</p>
 
-```text
-.
-├── backend-BluePrint/
-│   ├── src/modules/              # auth, warehouse, inventory, orders, tasks,
-│   │                            # employees, analytics, optimization, sync
-│   ├── src/infrastructure/       # database, Redis, events, WebSocket, metrics
-│   ├── src/infrastructure/database/migrations/
-│   ├── test/                     # e2e-сценарии
-│   ├── docker-compose.yml        # API + PostgreSQL + Redis
-│   └── k8s/                      # заготовки deployment/service/config
-├── web-BluePrint/src/            # операторская веб-панель
-├── landing-BluePrint/            # Next.js-лендинг
-├── android-BluePrint/            # проектирование Android; сборки приложения нет
-├── docs/
-│   ├── PROJECT_AUDIT.md          # дефекты и результаты проверок
-│   └── IMPLEMENTATION_TASKS.md   # задачи по порядку, зависимости, приёмка
-└── README.md
-```
-
-У приложений отдельные `package.json` и lock-файлы. Корневой `npm install` не устанавливает зависимости всей платформы.
+</details>
 
 ## Быстрый запуск
 
-Инструкции рассчитаны на **локальную разработку**. Нужны Git, Node.js/npm и PostgreSQL 16 с Redis 7; удобнее поднять базы через Docker Compose. Поддерживаемые версии проверки: Node.js 22.14.0 и npm 10.9.2 (`.nvmrc`, `engines`, CI). Образ Docker API пока использует Node.js 20.
+Локальное демо рассчитано на **PowerShell**, [Node.js 22.14.0](.nvmrc), npm 10.9.2 и Docker с Linux-контейнерами. В Docker запускаются только PostgreSQL и Redis. API и веб-панель работают в двух терминалах. Для установки на сервере используйте [инструкцию Docker Compose](docs/business-plan/ONPREM_DEPLOYMENT.md).
 
-### 1. Получить проект
+### 1. Подготовить локальную базу
 
-```bash
-git clone https://github.com/Aristvodolaz/Wh-soft.git
-cd Wh-soft
+Для новой копии проекта выберите ветку с этой версией README.
+
+```powershell
+git clone --branch fix/admin-modal-padding https://github.com/Aristvodolaz/Wh-soft.git
+Set-Location Wh-soft
 ```
 
-### 2. Подготовить API
+В первом терминале из корня проекта установите зависимости API. Команды ниже рассчитаны на первый запуск со свободными портами 5432, 6379, 3030 и 3040. Они создают локальный файл окружения со случайными паролями. Если `.env` уже есть, сначала сверьте настройки с [шаблоном](backend-BluePrint/.env.example).
 
-```bash
-cd backend-BluePrint
+```powershell
+Set-Location backend-BluePrint
 npm ci
-cp .env.example .env
 ```
 
-В PowerShell вместо `cp` можно использовать `Copy-Item .env.example .env`.
+```powershell
+function New-InventumSecret {
+    node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+}
 
-В `.env` задайте:
-
-```dotenv
-APP_PORT=3030
+$env:POSTGRES_PASSWORD = New-InventumSecret
+@"
 APP_ENV=development
-APP_CORS_ORIGIN=http://localhost:3040,http://localhost:3000
-DB_HOST=localhost
+APP_HOST=127.0.0.1
+APP_PORT=3030
+APP_CORS_ORIGIN=http://localhost:3040
+DB_HOST=127.0.0.1
 DB_PORT=5432
-DB_USER=wms_user
-DB_PASSWORD=wms_password
-DB_NAME=wms_db
-DB_SSL=false
-REDIS_HOST=localhost
+DB_USER=inventum_demo
+DB_PASSWORD=$env:POSTGRES_PASSWORD
+DB_NAME=inventum_demo
+REDIS_HOST=127.0.0.1
 REDIS_PORT=6379
+JWT_SECRET=$(New-InventumSecret)
+JWT_REFRESH_SECRET=$(New-InventumSecret)
+SEED_ADMIN_PASSWORD=$(New-InventumSecret)
+"@ | Out-File -FilePath .env -Encoding ascii -NoClobber -ErrorAction Stop
+
+docker run -d --name inventum-pg -p 127.0.0.1:5432:5432 -e POSTGRES_USER=inventum_demo -e POSTGRES_DB=inventum_demo -e POSTGRES_PASSWORD postgres:16-alpine
+Remove-Item Env:POSTGRES_PASSWORD
+docker run -d --name inventum-redis -p 127.0.0.1:6379:6379 redis:7-alpine
+docker exec inventum-pg pg_isready -U inventum_demo -d inventum_demo -h 127.0.0.1
 ```
 
-Также замените `JWT_SECRET` и `JWT_REFRESH_SECRET` двумя разными случайными значениями длиной не менее 32 символов. Сгенерировать одно значение:
+### 2. Запустить API
 
-```bash
-node -e "console.log(require('node:crypto').randomBytes(48).toString('hex'))"
-```
+Когда последняя команда вернёт `accepting connections`, выполните в том же терминале следующие команды. Если база ещё запускается, повторите `docker exec` через несколько секунд.
 
-Запустите **только базы**, примените миграции и наполните отдельную локальную БД:
-
-```bash
-docker compose up -d postgres redis
+```powershell
 npm run migration:run
 npm run db:seed
 npm run start:dev
 ```
 
-`db:seed` создаёт демонстрационные организации и пользователей с известными паролями. Используйте его только в локальной или специально выделенной demo-БД.
+[Проверка готовности API](http://localhost:3030/api/health/ready) должна вернуть HTTP 200 при доступных PostgreSQL и Redis. В режиме разработки доступен [Swagger](http://localhost:3030/docs).
 
-### 3. Запустить веб-панель
+### 3. Открыть веб-панель
 
-В другом терминале, от корня репозитория:
+Во втором терминале из корня проекта выполните команды ниже. [Шаблон веб-панели](web-BluePrint/.env.example) уже указывает на локальный API.
 
-```bash
-cd web-BluePrint
+```powershell
+Set-Location web-BluePrint
 npm ci
-cp .env.example .env.local
-npm run dev
+if (!(Test-Path .env.local)) { Copy-Item .env.example .env.local }
+npm run dev -- --hostname 127.0.0.1
 ```
 
-Проверьте `.env.local`:
+Откройте [localhost:3040/login](http://localhost:3040/login). Используйте имя хоста `localhost` в браузере, как в `APP_CORS_ORIGIN`.
 
-```dotenv
-NEXT_PUBLIC_API_URL=http://localhost:3030/api/v1
+## Первый заказ
+
+Для входа в учебную организацию укажите `blueprint-log`, почту `dmytro.admin@blueprint.com` и пароль `Password123!`. Это публичная учётная запись [демонстрационной базы](backend-BluePrint/src/infrastructure/database/seeds/seed.ts). Используйте её только локально. Переменная `SEED_ADMIN_PASSWORD` задаёт пароль отдельного администратора в организации `wms-demo`.
+
+| Шаг | Что открыть | Что найти |
+| --- | --- | --- |
+| 1 | [Склады](http://localhost:3040/warehouses) | Склад `CDC-01`, зона хранения `GS-01` |
+| 2 | [Остатки](http://localhost:3040/inventory) | Ноутбук `ELEC-001` в ячейке `A-01-01`. Из 24 единиц две зарезервированы |
+| 3 | [Заказы](http://localhost:3040/orders) | Заказ `ORD-2026-0003` в сборке. В нём один ноутбук и десять кабелей |
+| 4 | [Задания](http://localhost:3040/tasks) | «Сборка ORD-2026-0003» и назначенный исполнитель |
+
+Состав примера задан в [сценарии заполнения склада](backend-BluePrint/src/infrastructure/database/seeds/seed-demo-data.ts).
+
+**Остановка и повторный запуск.** Завершите процессы Node.js сочетанием Ctrl+C и выполните `docker stop inventum-pg inventum-redis`. В следующий раз запустите `docker start inventum-pg inventum-redis`, дождитесь готовности базы и повторите команды запуска API и веб-панели. Для существующей базы повторно генерировать пароли и загружать демоданные не нужно.
+
+## Архитектура
+
+```mermaid
+flowchart LR
+    Browser["Браузер"] -->|HTTPS| Proxy["Caddy"]
+    TSD["Android · ТСД"] -->|HTTPS| Proxy
+    ERP["Учётная система"] -->|HTTPS| Proxy
+    Proxy --> Web["Next.js · веб-панель"]
+    Proxy --> API["NestJS · API"]
+    API --> DB[("PostgreSQL 16")]
+    API --> Redis[("Redis 7")]
+    DB --> Copies["Резервные копии"]
 ```
 
-| Адрес | Назначение |
-| :--- | :--- |
-| [localhost:3040](http://localhost:3040) | Веб-панель |
-| [localhost:3030/docs](http://localhost:3030/docs) | Swagger; доступен вне `APP_ENV=production` |
-| [localhost:3030/api/v1/health](http://localhost:3030/api/v1/health) | Проверка API, PostgreSQL и Redis |
+Схема показывает установку на сервере клиента. В локальном демо браузер обращается к API напрямую. Складские операции и расчёты выполняются на сервере. PostgreSQL хранит данные организаций, Redis обслуживает счётчики запросов.
 
-После seed можно войти в организацию `blueprint-log`:
+| Каталог | Назначение | Стек |
+| --- | --- | --- |
+| [backend-BluePrint](backend-BluePrint/) | [Модули WMS](backend-BluePrint/src/modules/), API, синхронизация, миграции | NestJS 10, TypeORM, TypeScript |
+| [web-BluePrint](web-BluePrint/) | Веб-панель, MICRO, отчёты и управление доступом | Next.js 15, React 18, TanStack Query |
+| [android-BluePrint](android-BluePrint/) | Задания, сканирование и очередь операций | Kotlin, Jetpack Compose, WorkManager |
+| [design-system](design-system/) | Общие цвета, типографика, отступы и фирменные материалы | DTCG JSON, [правила интерфейса](docs/design-system/DESIGN_GOVERNANCE.md) |
+| [landing-BluePrint](landing-BluePrint/) | Отдельный сайт продукта | Next.js 16, React 19 |
 
-| Роль | Email | Demo-пароль |
-| :--- | :--- | :--- |
-| Администратор склада | `dmytro.admin@blueprint.com` | `Password123!` |
-| Менеджер | `ivan.manager@blueprint.com` | `Password123!` |
-| Работник | `stepan.worker@blueprint.com` | `Password123!` |
-| Аналитик | `olena.analyst@blueprint.com` | `Password123!` |
+### Swagger и интеграции
 
-Первый маршрут знакомства: **вход → склады → остатки → заказы → задачи → аналитика**. Подтверждение входящего заказа пока не означает фактическое оприходование товара.
+После запуска API откройте [Swagger UI](http://localhost:3030/docs) для просмотра методов и схем запросов. Для импорта в клиент API используйте [OpenAPI JSON](http://localhost:3030/docs-json). Базовый путь прикладных методов — `/api/v1`. В режиме `production` [регистрация Swagger отключена](backend-BluePrint/src/bootstrap.ts).
 
-### 4. Лендинг — отдельно
+Для обмена с учётной системой предусмотрены ключи доступа и журнал запросов. В [справочнике API](docs/integration/API.md) приведены примеры обмена. Адаптер 1С пока [проверен в тестовом режиме](docs/business-plan/INTEGRATIONS.md). Подключение конкретной конфигурации 1С требует отдельной проверки.
 
-От корня репозитория:
+### Android
 
-```bash
-cd landing-BluePrint
-npm ci
-cp .env.example .env.local
-npm run dev
+Для сборки нужны JDK 17 и Android SDK 36. Минимальная версия устройства — Android 8 (API 26). Из корня репозитория в PowerShell выполните команды ниже.
+
+```powershell
+Set-Location android-BluePrint
+.\gradlew.bat :app:assembleDebug :app:testDebugUnitTest
 ```
 
-Адрес — [localhost:3000](http://localhost:3000). Замените `ADMIN_TOKEN` в `.env.local`: он защищает просмотр заявок через `GET /api/subscribe`. POST сохраняет заявки в `data/emails.json`; комментарии о SMTP в примере окружения не означают, что отправка писем реализована.
+[Отладочная сборка](android-BluePrint/app/build.gradle.kts) по умолчанию обращается к машине разработчика из эмулятора через `http://10.0.2.2:3030/api/v1`. В релизной сборке адрес сервера вводят при входе. Нужен HTTPS с сертификатом, которому доверяет терминал.
 
-## Разработка и проверки
+## Проверки
 
-Команды выполняются из соответствующего приложения:
+У приложений собственные зависимости. Выполняйте `npm ci` и команды проверки из соответствующего каталога.
 
-| Задача | Backend | Web |
-| :--- | :--- | :--- |
-| Разработка | `npm run start:dev` | `npm run dev` |
-| Сборка | `npm run build` | `npm run build` |
-| Unit-тесты | `npm test -- --runInBand` | `npm test -- --runInBand` |
-| Проверка типов | `npx tsc --noEmit --incremental false` | `npm run type-check` |
-| Покрытие | `npm run test:cov` | `npm run test:coverage` |
-| E2E | `npm run test:e2e -- --runInBand` | Браузерный контур ещё не настроен |
-| Миграции | `npm run migration:run` | — |
+| Каталог | Проверка типов и тесты | Сборка |
+| --- | --- | --- |
+| `backend-BluePrint` | `npx tsc --noEmit --incremental false` и `npm test -- --runInBand` | `npm run build` |
+| `web-BluePrint` | `npm run type-check` и `npm test -- --runInBand` | `npm run build` |
+| `landing-BluePrint` | `npx tsc --noEmit` | `npm run build` |
 
-Backend e2e требуют тестовых PostgreSQL/Redis и подготовленных данных. Не запускайте их на рабочей БД. Backend `npm run lint` содержит `--fix` и изменяет файлы; CI запускает `npx eslint` без `--fix`.
+Для серверных unit-тестов в отдельном окне PowerShell задайте `$env:ENV_FILE = '.env.test.example'`, как в [CI](.github/workflows/ci.yml). Интеграционные тесты требуют отдельной базы с суффиксом `_test` и Redis. Подготовка окружения и порядок прогонов описаны в [методике испытаний](docs/business-plan/TEST_METHODOLOGY.md).
 
-После BP-01 штатные unit-тесты зелёные: backend — 125, web — 76. Jest web ограничен каталогом `src` и не подхватывает `.claude/worktrees`. Повторяемый прогон — workflow `.github/workflows/ci.yml`. `git status` больше не зависит от старых gitlink.
+## Готовность к пилоту
 
-Локальные черновики `landing/`, `deck/`, генераторы документов и корневой `package.json` не являются частью продукта и перечислены в корневом `.gitignore`.
+По [матрице требований от 31.12.2026](docs/business-plan/REQUIREMENTS_MATRIX.md) проверены 22 из 31 требований. Три выполнены частично, ещё шесть ждут испытаний на физических терминалах. Перед пилотом команда и заказчик проверяют следующие условия.
 
-## Путь к рабочему пилоту
+| Что подтвердить | Где зафиксировать результат |
+| --- | --- |
+| Сканирование, работа без сети в течение смены, синхронизация и погрузка | [Испытания ТСД](docs/business-plan/ANDROID_FIELD_TESTS.md) |
+| Точность прогноза на истории реального склада | [Проверка прогноза](docs/business-plan/FORECAST_ACCURACY_REPORT.md) |
+| Время ответа и нагрузка на оборудовании заказчика | [Замеры производительности](docs/business-plan/PERFORMANCE_REPORT.md) |
+| Доступы, резервное копирование и учебное восстановление | [Безопасность](docs/business-plan/SECURITY_REPORT.md) · [Восстановление](docs/business-plan/BACKUP_RESTORE_REPORT.md) |
+| Условия 30-дневного пилота и выдача платной лицензии | [Приёмка пилота](docs/business-plan/PILOT_ACCEPTANCE.md) · [Коммерческая готовность](docs/business-plan/COMMERCIAL_READINESS.md) |
 
-1. **Воспроизводимость:** BP-01 выполнен. Дальше — единый bootstrap и отдельный e2e-стенд (BP-02).
-2. **Корректность:** закрыть проверки доступа, транзакции остатков, инвентаризацию, резервирование и сборку.
-3. **Устойчивость:** гарантировать идемпотентность sync, подключить offline UI, согласовать real-time.
-4. **Эксплуатация:** завершить сотрудников, наблюдаемость, развертывание и приёмочный прогон.
-5. **Расширение:** проверить оптимизацию на реальных данных, подключить выбранные интеграции и Android.
+[Реестр задач](docs/business-plan/MASTER_CHECKLIST.md) · [Открытые вопросы](docs/business-plan/REMAINING_BLOCKERS.md) · [Все документы](docs/business-plan/README.md)
 
-Каждый этап разбит на исполнимые задачи в [IMPLEMENTATION_TASKS.md](docs/IMPLEMENTATION_TASKS.md). BP-01 выполнен. Следующая задача — **BP-02**.
+## Лицензии
 
-## Документация
-
-| Документ | Для чего читать |
-| :--- | :--- |
-| [Аудит проекта](docs/PROJECT_AUDIT.md) | Ограничения и основания для доработок |
-| [Последовательные задачи](docs/IMPLEMENTATION_TASKS.md) | Зависимости и критерии приёмки |
-| [Архитектура backend](backend-BluePrint/docs/PROJECT_BACKEND_ARCHITECTURE.md) | Устройство серверных модулей |
-| [Спецификация продукта](backend-BluePrint/docs/product_spec.md) | Исходный продуктовый замысел |
-| [Архитектура web](web-BluePrint/docs/WEB_ARCHITECTURE.md) | Слои и организация интерфейса |
-| [API-интеграция web](web-BluePrint/docs/WEB_API_INTEGRATION.md) | Исходные договорённости по интеграции |
-| [Android-архитектура](android-BluePrint/mobile_architecture.md) | План мобильного приложения |
-| [Offline для Android](android-BluePrint/offline_sync.md) | Проектирование синхронизации |
-
-Исторические roadmap и спецификации описывают также намерения. При расхождениях ориентируйтесь на код, текущий аудит и актуальные критерии приёмки.
-
-## Вклад в проект
-
-Выберите задачу BP из backlog, укажите её номер в PR и приложите результаты соответствующих проверок. Изменения API сопровождайте обновлением DTO/Swagger и клиентского контракта; изменения схемы — новой миграцией. Для операций с остатками, правами или sync добавляйте регрессионный сценарий, подтверждающий бизнес-инвариант.
-
-## Лицензирование
-
-Единая лицензия всего репозитория пока не определена: у backend указано `UNLICENSED`, у web есть отдельный [LICENSE](web-BluePrint/LICENSE). Корневой MIT-лицензии нет. Не трактуйте лицензию одного компонента как разрешение на использование всей платформы.
+Условия [лицензирования установок «Инвентума»](docs/business-plan/LICENSING.md) описаны отдельно. Общая лицензия на исходный код репозитория не указана. У веб-панели есть [свой файл LICENSE](web-BluePrint/LICENSE), для сервера в [package.json](backend-BluePrint/package.json) указано `UNLICENSED`.

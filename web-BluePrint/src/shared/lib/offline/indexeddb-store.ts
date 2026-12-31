@@ -31,6 +31,12 @@ export class IndexedDbStore implements OfflineStore {
     return this.dbPromise
   }
 
+  async close(): Promise<void> {
+    const db = await this.dbPromise
+    db?.close()
+    this.dbPromise = null
+  }
+
   async transaction<T>(stores: StoreName[], fn: (tx: Tx) => Promise<T>): Promise<T> {
     const db = await this.open()
     const native = db.transaction(stores, 'readwrite')
@@ -65,4 +71,14 @@ export class IndexedDbStore implements OfflineStore {
       throw e
     }
   }
+}
+
+/** Drop one scoped database. Another user or warehouse is a different name, so it stays. */
+export function deleteOfflineDatabase(name: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.deleteDatabase(name)
+    request.onsuccess = () => resolve()
+    request.onerror = () => reject(request.error)
+    request.onblocked = () => resolve()
+  })
 }

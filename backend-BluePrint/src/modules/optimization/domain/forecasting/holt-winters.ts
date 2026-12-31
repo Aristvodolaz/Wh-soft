@@ -13,8 +13,8 @@
  */
 
 const EPS = 1e-6;
-const SEASON_MIN = 0.1;
-const SEASON_MAX = 4;
+/** A weekday below this share of the usual demand is a day off: its sales say nothing about the level. */
+const DAY_OFF = 0.05;
 
 export interface FitOptions {
   /** Season length in observations (7 = weekly seasonality on daily data). */
@@ -73,7 +73,10 @@ function initState(y: number[], m: number, seasonal: boolean): Init {
     s.push(ratios.length ? mean(ratios) : 1);
   }
   const sm = mean(s) || 1;
-  return { level: Math.max(seasonMeans[0], EPS), seasonal: s.map((v) => clamp(v / sm, SEASON_MIN, SEASON_MAX)) };
+  return {
+    level: Math.max(seasonMeans[0], EPS),
+    seasonal: s.map((v) => v / sm),
+  };
 }
 
 interface RunResult {
@@ -108,13 +111,56 @@ function run(
       cnt++;
       errors.push(e);
     }
-    const lNew = alpha * (y[t] / Math.max(st, EPS)) + (1 - alpha) * l;
-    if (seasonal) {
-      s[idx] = clamp(gamma! * (y[t] / Math.max(lNew, EPS)) + (1 - gamma!) * st, SEASON_MIN, SEASON_MAX);
-    }
-    l = Math.max(lNew, 0);
+    if (st >= DAY_OFF) l = alpha * (y[t] / st) + (1 - alpha) * l;
+    // An index above m would mean more than the whole week sold on one day.
+    if (seasonal) s[idx] = Math.min(gamma! * (y[t] / Math.max(l, EPS)) + (1 - gamma!) * st, m);
   }
   return { mse: cnt ? sse / cnt : Infinity, level: l, seasonal: s, errors };
+}
+
+/**
+ * Error of one candidate, as in run(), without keeping anything. This is the hot loop: hundreds of candidates
+ * per product. The sum only grows, so a candidate already worse than the best one is dropped at once.
+ */
+function score(
+  y: number[],
+  alpha: number,
+  gamma: number | null,
+  init: Init,
+  warm: number,
+  best: number,
+  s: Float64Array,
+): number {
+  const cnt = y.length - warm;
+  if (cnt <= 0) return Infinity;
+  const limit = best * cnt;
+  const keep = 1 - alpha;
+  let l = init.level;
+  let sse = 0;
+  if (gamma === null) {
+    for (let t = 0; t < y.length; t++) {
+      const e = y[t] - l;
+      if (t >= warm) sse += e * e;
+      l = alpha * y[t] + keep * l;
+    }
+    return sse / cnt;
+  }
+  const m = s.length;
+  for (let i = 0; i < m; i++) s[i] = init.seasonal[i];
+  const keepSeason = 1 - gamma;
+  for (let t = 0, idx = 0; t < y.length; t++) {
+    const st = s[idx];
+    const e = y[t] - l * st;
+    if (t >= warm) {
+      sse += e * e;
+      if (sse > limit) return Infinity;
+    }
+    if (st >= DAY_OFF) l = alpha * (y[t] / st) + keep * l;
+    const next = gamma * (y[t] / (l > EPS ? l : EPS)) + keepSeason * st;
+    s[idx] = next > m ? m : next;
+    if (++idx === m) idx = 0;
+  }
+  return sse / cnt;
 }
 
 function frange(lo: number, hi: number, step: number): number[] {
@@ -131,6 +177,7 @@ function tune(
 ): { alpha: number; gamma: number | null; res: RunResult; init: Init } {
   const init = initState(y, m, seasonal);
   const coarse = frange(0.05, 0.95, 0.05);
+  const scratch = new Float64Array(m);
   let best = { alpha: 0.3, gamma: seasonal ? 0.2 : null, mse: Infinity } as {
     alpha: number;
     gamma: number | null;
@@ -138,8 +185,8 @@ function tune(
   };
 
   const consider = (alpha: number, gamma: number | null): void => {
-    const r = run(y, m, alpha, gamma, init, warm);
-    if (r.mse < best.mse - 1e-12) best = { alpha, gamma, mse: r.mse };
+    const mse = score(y, alpha, gamma, init, warm, best.mse, scratch);
+    if (mse < best.mse - 1e-12) best = { alpha, gamma, mse };
   };
 
   for (const a of coarse) {
@@ -147,7 +194,11 @@ function tune(
     else consider(a, null);
   }
   // Fine refinement around the coarse optimum
-  const aFine = frange(clamp(best.alpha - 0.04, 0.01, 0.99), clamp(best.alpha + 0.04, 0.01, 0.99), 0.01);
+  const aFine = frange(
+    clamp(best.alpha - 0.04, 0.01, 0.99),
+    clamp(best.alpha + 0.04, 0.01, 0.99),
+    0.01,
+  );
   if (seasonal) {
     const g0 = best.gamma as number;
     const gFine = frange(clamp(g0 - 0.04, 0.01, 0.99), clamp(g0 + 0.04, 0.01, 0.99), 0.01);
@@ -156,20 +207,36 @@ function tune(
     for (const a of aFine) consider(a, null);
   }
 
-  return { alpha: best.alpha, gamma: best.gamma, res: run(y, m, best.alpha, best.gamma, init, warm), init };
+  return {
+    alpha: best.alpha,
+    gamma: best.gamma,
+    res: run(y, m, best.alpha, best.gamma, init, warm),
+    init,
+  };
 }
 
 export function fitHoltWinters(series: number[], opts: FitOptions = {}): HoltWintersFit {
   const m = opts.seasonLength ?? 7;
   const window = opts.window ?? 90;
-  const gain = opts.seasonalityGain ?? 0.9;
   const y = series.slice(-window).map((v) => (Number.isFinite(v) && v > 0 ? v : 0));
   const n = y.length;
+  // With fewer than three sales per weekday the indices mostly repeat chance, so the proof must be stronger.
+  const sparse = y.filter((v) => v > 0).length < 3 * m;
+  const gain = opts.seasonalityGain ?? (sparse ? 0.5 : 0.9);
 
   if (n === 0) {
     return {
-      alpha: 0.3, gamma: null, mse: 0, rmse: 0, residualStd: 0, level: 0,
-      seasonal: [1], seasonLength: m, seasonalityUsed: false, n: 0, nextPhase: 0,
+      alpha: 0.3,
+      gamma: null,
+      mse: 0,
+      rmse: 0,
+      residualStd: 0,
+      level: 0,
+      seasonal: [1],
+      seasonLength: m,
+      seasonalityUsed: false,
+      n: 0,
+      nextPhase: 0,
     };
   }
 
@@ -203,7 +270,8 @@ export function fitHoltWinters(series: number[], opts: FitOptions = {}): HoltWin
     mse: res.mse === Infinity ? 0 : res.mse,
     rmse: res.mse === Infinity ? 0 : Math.sqrt(res.mse),
     residualStd: Math.sqrt(variance),
-    level: res.level,
+    // The indices drift away from a mean of 1; the level takes the difference, so the product stays the same.
+    level: res.level * sm,
     seasonal: seasonal.map((v) => v / sm),
     seasonLength: seasonalityUsed ? m : 1,
     seasonalityUsed,
@@ -249,19 +317,42 @@ export function timeToDepletion(
   return null;
 }
 
+/**
+ * Whole days on which the warehouse recorded demand, so that a day without data is not taken for a day
+ * without sales. Before the first record there is no data. After the last one, a silent day is a real zero
+ * only when the system itself ships from this warehouse (`live`). Today is not over yet and is left out.
+ * `idle` is the number of days between `end` and today that the forecast has to skip.
+ */
+export function observedPeriod(
+  days: string[],
+  today: string,
+  live: boolean,
+): { end: string; length: number; idle: number } {
+  const DAY = 86_400_000;
+  const now = Date.parse(today);
+  const past = days.map((d) => Date.parse(d)).filter((t) => t < now);
+  if (past.length === 0) return { end: today, length: 1, idle: 0 };
+  const first = past.reduce((a, b) => Math.min(a, b));
+  const end = live ? now - DAY : past.reduce((a, b) => Math.max(a, b));
+  return {
+    end: new Date(end).toISOString().slice(0, 10),
+    length: (end - first) / DAY + 1,
+    idle: (now - DAY - end) / DAY,
+  };
+}
+
 /** Fill a dense daily series from sparse (date → qty) rows; oldest → newest. */
 export function buildDailySeries(
   rows: Array<{ day: string; qty: number }>,
   endDay: string,
   days: number,
 ): number[] {
-  const byDay = new Map<string, number>();
-  for (const r of rows) byDay.set(r.day, (byDay.get(r.day) ?? 0) + Number(r.qty));
-  const end = Date.UTC(+endDay.slice(0, 4), +endDay.slice(5, 7) - 1, +endDay.slice(8, 10));
-  const out: number[] = [];
-  for (let i = days - 1; i >= 0; i--) {
-    const d = new Date(end - i * 86_400_000).toISOString().slice(0, 10);
-    out.push(byDay.get(d) ?? 0);
+  const DAY = 86_400_000;
+  const end = Date.parse(endDay);
+  const out = new Array<number>(days).fill(0);
+  for (const r of rows) {
+    const i = days - 1 - (end - Date.parse(r.day)) / DAY;
+    if (i >= 0 && i < days) out[i] += Number(r.qty);
   }
   return out;
 }

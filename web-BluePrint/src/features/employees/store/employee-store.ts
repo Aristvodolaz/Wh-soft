@@ -2,6 +2,14 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { Role } from '@/entities/auth/types'
 
+export function roleFromServer(
+  users: Array<{ id: string; role: Role }> | undefined,
+  id: string,
+  localRole: Role,
+): Role {
+  return users?.find((user) => user.id === id)?.role ?? localRole
+}
+
 export interface EmployeeProfile {
   id: string          // UUID — same as backend user.id
   firstName: string
@@ -21,6 +29,7 @@ interface EmployeeStore {
   addEmployee: (e: Omit<EmployeeProfile, 'createdAt'>) => void
   updateEmployee: (id: string, patch: Partial<Omit<EmployeeProfile, 'id' | 'createdAt'>>) => void
   removeEmployee: (id: string) => void
+  clearEmployees: () => void
 }
 
 export const useEmployeeStore = create<EmployeeStore>()(
@@ -44,6 +53,7 @@ export const useEmployeeStore = create<EmployeeStore>()(
         set((s) => ({
           employees: s.employees.filter((e) => e.id !== id),
         })),
+      clearEmployees: () => set({ employees: [] }),
     }),
     { name: 'wms-employees' },
   ),

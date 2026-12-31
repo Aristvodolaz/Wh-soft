@@ -10,6 +10,8 @@ export enum TaskType {
   COUNT = 'COUNT',
   INSPECT = 'INSPECT',
   REPLENISH = 'REPLENISH',
+  LOAD = 'LOAD',
+  SHIP = 'SHIP',
 }
 
 export enum TaskStatus {

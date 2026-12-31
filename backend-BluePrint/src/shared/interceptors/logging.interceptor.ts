@@ -17,6 +17,7 @@ export class LoggingInterceptor implements NestInterceptor {
       '-';
     const startTime = Date.now();
 
+    const path = url.split('?')[0]; // the query may hold a question or a search text
     return next.handle().pipe(
       tap({
         next: () => {
@@ -24,13 +25,13 @@ export class LoggingInterceptor implements NestInterceptor {
           const { statusCode } = response;
           const elapsed = Date.now() - startTime;
           this.logger.log(
-            `${method} ${url} ${statusCode} ${elapsed}ms [${correlationId}] — ${ip} "${userAgent}"`,
+            `${method} ${path} ${statusCode} ${elapsed}ms [${correlationId}] — ${ip} "${userAgent}"`,
           );
         },
         error: (error: Error) => {
           const elapsed = Date.now() - startTime;
           this.logger.warn(
-            `${method} ${url} ERROR ${elapsed}ms [${correlationId}] — ${ip} "${userAgent}" — ${error.message}`,
+            `${method} ${path} ERROR ${elapsed}ms [${correlationId}] — ${ip} "${userAgent}" — ${error.message}`,
           );
         },
       }),

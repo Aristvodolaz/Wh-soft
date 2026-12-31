@@ -34,6 +34,7 @@ export const DEFAULT_NORMS: Record<string, Norm> = {
   COUNT: { base: 3.0, perUnit: 0.2 },
   INSPECT: { base: 4.0, perUnit: 0.3 },
   REPLENISH: { base: 3.0, perUnit: 0.2 },
+  LOAD: { base: 5.0, perUnit: 0.5 },
 };
 const FALLBACK_NORM: Norm = { base: 3, perUnit: 0.3 };
 
@@ -42,7 +43,7 @@ export interface TaskObservation {
   type: string;
   quantity: number | null;
   durationMin: number;
-  /** Shift identifier — the working day, e.g. '2026-03-17'. */
+  /** Shift identifier: the day the shift began, so a night shift is one shift, e.g. '2026-03-17'. */
   shiftKey: string;
 }
 
@@ -182,7 +183,9 @@ export function personalCoefficients(
 ): Map<string, PersonalCoefficient> {
   const { shifts = 30, priorTasks = 10, min = 0.5, max = 2 } = opts;
   const byUser = new Map<string, TaskObservation[]>();
-  for (const o of filterOutliers(observations)) {
+  // Per type: next to many short picks every loading would look like an outlier and be thrown away.
+  const types = [...new Set(observations.map((o) => o.type))];
+  for (const o of types.flatMap((t) => filterOutliers(observations.filter((x) => x.type === t)))) {
     const list = byUser.get(o.userId) ?? [];
     list.push(o);
     byUser.set(o.userId, list);
@@ -222,6 +225,19 @@ export interface OpenTask {
 export interface Employee {
   userId: string;
   name: string;
+  /** Shift time on that day that is still ahead, minutes; a full standard shift when omitted. */
+  minutes?: number;
+  /** Task types this employee may finish; every type when omitted. */
+  allowedTypes?: readonly string[];
+}
+
+/** Usual inflow of one task type on a day, from the history of the same weekdays. */
+export interface ExpectedTasks {
+  tasks: number;
+  /** Average quantity of one task. */
+  quantity: number;
+  /** Tasks of this inflow that exist already; the tasks due that day when omitted. */
+  created?: number;
 }
 
 export interface WorkloadParams {
@@ -250,11 +266,28 @@ export interface EmployeeLoad {
   capacityMinutes: number;
   loadPct: number;
   status: LoadStatus;
+  /** Recommended work for the day: own tasks plus a share of the free and the expected ones. */
+  plan: Array<{ type: string; minutes: number }>;
+}
+
+export interface TypeForecast {
+  /** Existing open tasks. */
+  tasks: number;
+  /** Tasks that usually still arrive on such a day. */
+  expectedTasks: number;
+  normMinutes: number;
+  /** After personal coefficients. */
+  minutes: number;
+  /** Norm minutes the planned people cannot take: no time or no right to do this type. */
+  uncoveredMinutes: number;
 }
 
 export interface DayForecast {
   day: string;
+  /** Existing open tasks due that day; overdue ones and those without a date count today. */
   tasks: number;
+  /** Tasks that usually still arrive on such a day; null when the history is too short to say. */
+  expectedTasks: number | null;
   /** Required time at warehouse norms, minutes. */
   normMinutes: number;
   /** Required time after personal coefficients, minutes. */
@@ -264,9 +297,11 @@ export interface DayForecast {
   /** Employees needed to cover projectedMinutes. */
   fteNeeded: number;
   fteAvailable: number;
+  /** Whole standard shifts missing or left over against the time really planned. */
   fteShortage: number;
+  fteSurplus: number;
   status: LoadStatus;
-  byType: Record<string, { tasks: number; minutes: number }>;
+  byType: Record<string, TypeForecast>;
   employees: EmployeeLoad[];
 }
 
@@ -276,24 +311,79 @@ function statusOf(pct: number, high: number): LoadStatus {
 
 const r1 = (v: number): number => Math.round(v * 10) / 10;
 
+/**
+ * Who does what on a day. Everyone keeps their own tasks; the rest is given out starting with the types the
+ * fewest people may do, first to people with the fewest rights, so that managers stay free for their own types.
+ */
+function recommend(
+  team: Array<{
+    userId: string;
+    coefficient: number;
+    capacity: number;
+    allowedTypes?: readonly string[];
+  }>,
+  own: Map<string, Map<string, number>>,
+  free: Map<string, number>,
+): { plans: Map<string, Map<string, number>>; uncovered: Map<string, number> } {
+  const plans = new Map(team.map((e) => [e.userId, new Map(own.get(e.userId) ?? [])]));
+  const spare = new Map(
+    team.map((e) => [
+      e.userId,
+      e.capacity - [...plans.get(e.userId)!.values()].reduce((s, m) => s + m, 0),
+    ]),
+  );
+  const can = (e: { allowedTypes?: readonly string[] }, type: string): boolean =>
+    !e.allowedTypes || e.allowedTypes.includes(type);
+  const rights = (e: { allowedTypes?: readonly string[] }): number =>
+    e.allowedTypes?.length ?? Infinity;
+  const uncovered = new Map<string, number>();
+  const order = [...free.keys()]
+    .map((type) => ({ type, able: team.filter((e) => can(e, type)) }))
+    .sort((a, b) => a.able.length - b.able.length || free.get(b.type)! - free.get(a.type)!);
+  for (const { type, able } of order) {
+    let left = free.get(type)!;
+    // Whoever does this type already goes on with it: fewer switches between operations.
+    able.sort(
+      (a, b) =>
+        Number(plans.get(b.userId)!.has(type)) - Number(plans.get(a.userId)!.has(type)) ||
+        (rights(a) === rights(b) ? 0 : rights(a) - rights(b)) ||
+        spare.get(b.userId)! - spare.get(a.userId)!,
+    );
+    for (const e of able) {
+      if (left <= 0) break;
+      const minutes = Math.min(left * e.coefficient, spare.get(e.userId)!);
+      if (minutes <= 0) continue;
+      const plan = plans.get(e.userId)!;
+      plan.set(type, (plan.get(type) ?? 0) + minutes);
+      spare.set(e.userId, spare.get(e.userId)! - minutes);
+      left -= minutes / e.coefficient;
+    }
+    uncovered.set(type, Math.max(0, left));
+  }
+  return { plans, uncovered };
+}
+
 export function forecastWorkload(args: {
   tasks: OpenTask[];
-  employees: Employee[];
+  /** Who works on that day. */
+  employeesOn: (day: string) => Employee[];
   norms: Record<string, Norm>;
   coefficients: Map<string, PersonalCoefficient>;
   today: string;
+  /** Days shown even without tasks. */
+  horizon?: string[];
+  /** Usual inflow by type; null when the history is too short. */
+  expectedOn?: (day: string) => Record<string, ExpectedTasks> | null;
   params?: Partial<WorkloadParams>;
 }): DayForecast[] {
   const p = { ...DEFAULT_WORKLOAD_PARAMS, ...args.params };
   const perPersonCapacity = (p.shiftMinutes - p.breakMinutes) * p.utilization;
+  // Breaks take the same share of a short shift as of a standard one.
+  const capacityOf = (e: Employee): number =>
+    (perPersonCapacity * (e.minutes ?? p.shiftMinutes)) / p.shiftMinutes;
   const coefOf = (id: string): number => args.coefficients.get(id)?.coefficient ?? 1;
 
-  // Unassigned work is expected to be spread over the team → use its average coefficient.
-  const avgCoef = args.employees.length
-    ? args.employees.reduce((s, e) => s + coefOf(e.userId), 0) / args.employees.length
-    : 1;
-
-  const days = new Map<string, OpenTask[]>();
+  const days = new Map<string, OpenTask[]>((args.horizon ?? []).map((day) => [day, []]));
   for (const t of args.tasks) {
     const d = t.dueDay ?? args.today;
     const key = d < args.today ? args.today : d; // overdue work lands on today
@@ -305,57 +395,107 @@ export function forecastWorkload(args: {
   const out: DayForecast[] = [];
   for (const day of [...days.keys()].sort()) {
     const tasks = days.get(day)!;
-    let normTotal = 0;
-    let projTotal = 0;
+    const team = args.employeesOn(day);
+    const inTeam = new Set(team.map((e) => e.userId));
+    // Unassigned work is expected to be spread over the team → use its average coefficient.
+    const avgCoef = team.length ? team.reduce((s, e) => s + coefOf(e.userId), 0) / team.length : 1;
     const byType: DayForecast['byType'] = {};
-    const perEmp = new Map<string, { n: number; min: number }>();
+    const typeOf = (type: string): TypeForecast =>
+      (byType[type] ??= {
+        tasks: 0,
+        expectedTasks: 0,
+        normMinutes: 0,
+        minutes: 0,
+        uncoveredMinutes: 0,
+      });
+    const own = new Map<string, Map<string, number>>();
+    const ownTasks = new Map<string, number>();
+    const free = new Map<string, number>();
 
     for (const t of tasks) {
       const norm = normMinutes(args.norms, t.type, t.quantity);
-      const coef = t.assignedTo ? coefOf(t.assignedTo) : avgCoef;
-      const proj = norm * coef;
-      normTotal += norm;
-      projTotal += proj;
-      const bt = (byType[t.type] ??= { tasks: 0, minutes: 0 });
+      const proj = norm * (t.assignedTo ? coefOf(t.assignedTo) : avgCoef);
+      const bt = typeOf(t.type);
       bt.tasks++;
-      bt.minutes = r1(bt.minutes + proj);
+      bt.normMinutes += norm;
+      bt.minutes += proj;
       if (t.assignedTo) {
-        const e = perEmp.get(t.assignedTo) ?? { n: 0, min: 0 };
-        e.n++;
-        e.min += proj;
-        perEmp.set(t.assignedTo, e);
+        const minutes = own.get(t.assignedTo) ?? new Map<string, number>();
+        minutes.set(t.type, (minutes.get(t.type) ?? 0) + proj);
+        own.set(t.assignedTo, minutes);
+        ownTasks.set(t.assignedTo, (ownTasks.get(t.assignedTo) ?? 0) + 1);
       }
+      // The owner does not work that day: somebody else has to take it.
+      if (!t.assignedTo || !inTeam.has(t.assignedTo))
+        free.set(t.type, (free.get(t.type) ?? 0) + norm);
     }
 
-    const capacity = args.employees.length * perPersonCapacity;
+    const expected = args.expectedOn?.(day) ?? null;
+    for (const [type, e] of Object.entries(expected ?? {})) {
+      const more = Math.max(0, e.tasks - (e.created ?? byType[type]?.tasks ?? 0));
+      if (!more) continue;
+      const norm = more * normMinutes(args.norms, type, e.quantity);
+      const bt = typeOf(type);
+      bt.expectedTasks = more;
+      bt.normMinutes += norm;
+      bt.minutes += norm * avgCoef;
+      free.set(type, (free.get(type) ?? 0) + norm);
+    }
+
+    const types = Object.values(byType);
+    const total = (pick: (t: TypeForecast) => number): number =>
+      types.reduce((s, t) => s + pick(t), 0);
+    const normTotal = total((t) => t.normMinutes);
+    const projTotal = total((t) => t.minutes);
+    const expectedTotal = total((t) => t.expectedTasks);
+    const capacity = team.reduce((s, e) => s + capacityOf(e), 0);
     const loadPct = capacity > 0 ? (projTotal / capacity) * 100 : projTotal > 0 ? Infinity : 0;
     const fteNeeded = perPersonCapacity > 0 ? projTotal / perPersonCapacity : 0;
+    const fteGap = perPersonCapacity > 0 ? (projTotal - capacity) / perPersonCapacity : 0;
 
-    const employees: EmployeeLoad[] = args.employees.map((e) => {
-      const agg = perEmp.get(e.userId) ?? { n: 0, min: 0 };
-      const pct = perPersonCapacity > 0 ? (agg.min / perPersonCapacity) * 100 : 0;
+    const { plans, uncovered } = recommend(
+      team.map((e) => ({ ...e, coefficient: coefOf(e.userId), capacity: capacityOf(e) })),
+      own,
+      free,
+    );
+    for (const [type, t] of Object.entries(byType)) {
+      t.expectedTasks = r1(t.expectedTasks);
+      t.normMinutes = r1(t.normMinutes);
+      t.minutes = r1(t.minutes);
+      t.uncoveredMinutes = r1(uncovered.get(type) ?? 0);
+    }
+
+    const employees: EmployeeLoad[] = team.map((e) => {
+      const minutes = [...(own.get(e.userId)?.values() ?? [])].reduce((s, m) => s + m, 0);
+      const available = capacityOf(e);
+      const pct = available > 0 ? (minutes / available) * 100 : minutes > 0 ? 999 : 0;
       return {
         userId: e.userId,
         name: e.name,
         coefficient: Math.round(coefOf(e.userId) * 100) / 100,
-        assignedTasks: agg.n,
-        projectedMinutes: r1(agg.min),
-        capacityMinutes: r1(perPersonCapacity),
+        assignedTasks: ownTasks.get(e.userId) ?? 0,
+        projectedMinutes: r1(minutes),
+        capacityMinutes: r1(available),
         loadPct: r1(pct),
         status: statusOf(pct, p.highLoadPct),
+        plan: [...plans.get(e.userId)!]
+          .map(([type, m]) => ({ type, minutes: r1(m) }))
+          .sort((a, b) => b.minutes - a.minutes),
       };
     });
 
     out.push({
       day,
       tasks: tasks.length,
+      expectedTasks: expected && r1(expectedTotal),
       normMinutes: r1(normTotal),
       projectedMinutes: r1(projTotal),
       capacityMinutes: r1(capacity),
       loadPct: Number.isFinite(loadPct) ? r1(loadPct) : 999,
       fteNeeded: Math.round(fteNeeded * 100) / 100,
-      fteAvailable: args.employees.length,
-      fteShortage: Math.max(0, Math.ceil(fteNeeded - args.employees.length - 1e-9)),
+      fteAvailable: team.length,
+      fteShortage: Math.max(0, Math.ceil(fteGap - 1e-9)),
+      fteSurplus: Math.max(0, Math.floor(-fteGap + 1e-9)),
       status: statusOf(loadPct, p.highLoadPct),
       byType,
       employees,

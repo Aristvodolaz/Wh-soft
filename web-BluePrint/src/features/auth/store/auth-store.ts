@@ -2,19 +2,34 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import type { UserPayload, Role } from '@/entities/auth/types'
 import { storage } from '@/shared/lib/storage'
+import { postAuthEvent } from '@/shared/lib/auth-channel'
+import { runOfflineLogout } from '@/shared/lib/offline/offline-logout'
+import { useEmployeeStore } from '@/features/employees/store/employee-store'
+
+type QueryCache = { clear: () => void }
+let queryCache: QueryCache | null = null
+
+/** Providers register the React Query client so logout can drop user data. */
+export function registerAuthQueryClient(client: QueryCache): void {
+  queryCache = client
+}
 
 interface AuthState {
+  /** In memory only. The refresh token is an HttpOnly cookie this code never sees (R-02). */
   accessToken: string | null
-  refreshToken: string | null
   user: UserPayload | null
   selectedWarehouseId: string | null
+  /** True once the startup silent refresh has finished, whatever its result. Layouts wait for it. */
+  ready: boolean
 }
 
 interface AuthActions {
-  setTokens: (accessToken: string, refreshToken: string) => void
+  setTokens: (accessToken: string) => void
   setUser: (user: UserPayload) => void
   setWarehouse: (warehouseId: string) => void
-  logout: () => void
+  markReady: () => void
+  /** broadcast=false: sign out this tab only (another tab already signed out, or a refresh failed here). */
+  logout: (options?: { broadcast?: boolean }) => void
   isAuthenticated: () => boolean
   hasRole: (role: Role) => boolean
 }
@@ -41,63 +56,39 @@ export const useAuthStore = create<AuthStore>()(
     (set, get) => ({
       // State
       accessToken: null,
-      refreshToken: null,
       user: null,
       selectedWarehouseId: null,
+      ready: false,
 
       // Actions
-      setTokens: (accessToken, refreshToken) => {
-        console.log('🔐 setTokens called:', {
-          accessTokenLength: accessToken?.length,
-          refreshTokenLength: refreshToken?.length,
-          accessTokenPreview: accessToken?.substring(0, 30) + '...',
-        })
+      setTokens: (accessToken) => {
         storage.setAccessToken(accessToken)
-        storage.setRefreshToken(refreshToken)
         const user = decodeJwt(accessToken)
-        console.log('🔐 JWT decoded:', {
-          user,
-          isValid: !!user,
-          exp: user?.exp,
-          expiresAt: user?.exp ? new Date(user.exp * 1000).toISOString() : 'N/A',
-        })
-        set({ accessToken, refreshToken, user })
-        console.log('🔐 Tokens saved to Zustand store')
+        set({ accessToken, user })
+        postAuthEvent({ type: 'session' })
       },
+
+      markReady: () => set({ ready: true }),
 
       setUser: (user) => set({ user }),
 
       setWarehouse: (warehouseId) => set({ selectedWarehouseId: warehouseId }),
 
-      logout: () => {
+      logout: (options) => {
+        runOfflineLogout()
         storage.clearTokens()
-        set({ accessToken: null, refreshToken: null, user: null, selectedWarehouseId: null })
+        useEmployeeStore.getState().clearEmployees()
+        queryCache?.clear()
+        set({ accessToken: null, user: null, selectedWarehouseId: null })
+        if (options?.broadcast !== false) postAuthEvent({ type: 'logout' })
       },
 
       isAuthenticated: () => {
         const { accessToken } = get()
-        console.log('🔍 isAuthenticated check:', {
-          hasAccessToken: !!accessToken,
-          accessTokenPreview: accessToken?.substring(0, 30) + '...',
-        })
-        if (!accessToken) {
-          console.log('❌ No access token in store')
-          return false
-        }
+        if (!accessToken) return false
         const user = decodeJwt(accessToken)
-        if (!user) {
-          console.log('❌ Failed to decode JWT')
-          return false
-        }
-        const isExpired = user.exp * 1000 <= Date.now()
-        console.log('🔍 Token validation:', {
-          exp: user.exp,
-          expiresAt: new Date(user.exp * 1000).toISOString(),
-          now: new Date().toISOString(),
-          isExpired,
-        })
-        // Check not expired
-        return !isExpired
+        if (!user?.exp) return false
+        return user.exp * 1000 > Date.now()
       },
 
       hasRole: (role) => {
@@ -106,13 +97,9 @@ export const useAuthStore = create<AuthStore>()(
       },
     }),
     {
-      name: 'wms-auth',
-      partialize: (state) => ({
-        accessToken: state.accessToken,
-        refreshToken: state.refreshToken,
-        user: state.user,
-        selectedWarehouseId: state.selectedWarehouseId,
-      }),
+      // Non-secret preferences only. A new key: the old 'wms-auth' held tokens and is deleted at startup.
+      name: 'wms-prefs',
+      partialize: (state) => ({ selectedWarehouseId: state.selectedWarehouseId }),
     }
   )
 )

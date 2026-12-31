@@ -22,13 +22,15 @@ export interface OrderItem {
   productId: string
   requestedQuantity: number
   pickedQuantity?: number
+  shippedQuantity?: number
   notes?: string
   // Populated
   product?: {
     id: string
     sku: string
     name: string
-    unit: string
+    barcode?: string | null
+    unit?: string
   }
 }
 
@@ -56,6 +58,26 @@ export interface Order {
   items: OrderItem[]
   createdAt: string
   updatedAt: string
+}
+
+/** One receipt of a supply line, or a refusal to receive it (accepted 0 with a note). */
+export interface OrderReceipt {
+  id: string
+  orderItemId: string
+  sku: string
+  productName: string
+  expectedQuantity: number
+  accepted: number
+  /** Still missing after this receipt; negative means a surplus. */
+  discrepancy: number
+  /** The line was closed early: the discrepancy is its shortage. */
+  closesLine: boolean
+  note: string | null
+  lotNumber: string | null
+  serialNumber: string | null
+  expiryDate: string | null
+  performedByName: string | null
+  createdAt: string | null
 }
 
 export interface CreateOrderItemDto {
@@ -108,4 +130,58 @@ export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
   [OrderStatus.DELIVERED]: 'Доставлен',
   [OrderStatus.CANCELLED]: 'Отменён',
   [OrderStatus.RETURNED]: 'Возврат',
+}
+
+/** DELIVERED is the end of the way for both types: the goods reached the client, or the supply was received. */
+export const orderStatusLabel = (order: Pick<Order, 'type' | 'status'>): string =>
+  order.type === OrderType.INBOUND && order.status === OrderStatus.DELIVERED ? 'Завершён' : ORDER_STATUS_LABELS[order.status]
+
+export const PICK_ERROR_TYPES = {
+  MIX_UP: 'Пересорт',
+  SHORTAGE: 'Недовложение',
+  SURPLUS: 'Излишек',
+  WRONG_ITEM: 'Неверный артикул',
+  WRONG_LOT: 'Неверная партия',
+  WRONG_SERIAL: 'Неверный серийный номер',
+} as const
+export type PickErrorType = keyof typeof PICK_ERROR_TYPES
+
+export const PICK_ERROR_STAGES = {
+  AFTER_PICKING: 'После комплектации',
+  CONTROL: 'При контроле',
+  AFTER_SHIPMENT: 'После отгрузки',
+} as const
+export type PickErrorStage = keyof typeof PICK_ERROR_STAGES
+
+export interface OrderPick {
+  id: string
+  orderItemId: string
+  sku: string
+  productName: string
+  quantity: number
+  shippedQuantity: number
+  cellCode: string | null
+  lotNumber: string | null
+  serialNumber: string | null
+  taskId: string | null
+  createdAt: string
+}
+
+export interface RegisterPickErrorDto {
+  pickId: string
+  type: PickErrorType
+  stage: PickErrorStage
+  quantity: number
+  note?: string
+}
+
+export interface PickError extends Omit<RegisterPickErrorDto, 'note'> {
+  id: string
+  orderItemId: string
+  sku: string
+  productName: string
+  note: string | null
+  /** Who registered it, not who made it. */
+  registeredByName: string | null
+  createdAt: string
 }

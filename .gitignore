@@ -19,9 +19,13 @@ coverage/
 .env
 .env.local
 .env.*.local
+.env.test
 !.env.example
+!.env.test.example
 **/.env
+**/.env.test
 !**/.env.example
+!**/.env.test.example
 .idea/
 .vscode/
 *.suo
@@ -41,6 +45,8 @@ npm-debug.log*
 # Lead capture data
 data/emails.json
 **/data/emails.json
+data/leads/
+**/data/leads/
 
 # Local commercial drafts, generators and exports. The product is the
 # backend, web, landing and android directories plus docs/README.
@@ -59,3 +65,32 @@ data/emails.json
 /update_v4.py
 /package.json
 /package-lock.json
+graphify-out/
+
+# Machine-specific local settings (absolute paths, permission allowlists)
+.claude/settings.local.json
+**/.claude/settings.local.json
+
+# Local Android SDK and signing configuration
+local.properties
+**/local.properties
+keystore.properties
+**/keystore.properties
+*.jks
+*.keystore
+
+# Local business, lead and research material. Not product source; do not commit.
+/research/
+/output/
+/docs/BUSINESS_PLAN_CHECKLIST.md
+
+# Local development: verification artifacts and project-local tools (not product code)
+.tools/
+artifacts/
+
+# Project-owned local infrastructure: database data and Redis state (contains secrets)
+.local-infra/
+
+# On-premise installation: database copies and TLS keys
+backend-BluePrint/backups/
+backend-BluePrint/certs/

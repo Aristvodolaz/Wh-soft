@@ -1,11 +1,16 @@
 'use client'
 
+import { useState } from 'react'
 import { useMyTasks, useTaskTransition } from '@/features/tasks/api/use-tasks'
+import { useOnline } from '@/shared/hooks/use-online'
+import { OfflineDesk } from '@/widgets/offline/offline-desk'
+import { CompleteTaskForm, needsScan } from '@/widgets/tasks/complete-task-form'
 import { Card } from '@/shared/ui/card'
 import { Badge } from '@/shared/ui/badge'
 import { Button } from '@/shared/ui/button'
 import { TableSkeleton } from '@/shared/ui/skeleton'
 import { EmptyState } from '@/shared/ui/empty-state'
+import { QueryError } from '@/shared/ui/query-error'
 import { TaskStatus, TaskPriority, TASK_STATUS_LABELS, TASK_TYPE_LABELS, TASK_PRIORITY_LABELS } from '@/entities/task/types'
 import type { Task } from '@/entities/task/types'
 import { formatDateTime } from '@/shared/lib/format'
@@ -29,8 +34,11 @@ const PRIORITY_COLORS: Record<TaskPriority, string> = {
 }
 
 export default function MyTasksPage() {
-  const { data: tasks, isLoading } = useMyTasks()
+  const online = useOnline()
+  const tasksQuery = useMyTasks()
+  const { data: tasks, isLoading } = tasksQuery
   const transitions = useTaskTransition()
+  const [finishing, setFinishing] = useState<Task | null>(null)
 
   const active = (tasks ?? []).filter((t) =>
     [TaskStatus.ASSIGNED, TaskStatus.IN_PROGRESS].includes(t.status),
@@ -40,20 +48,24 @@ export default function MyTasksPage() {
   return (
     <div className="p-6 space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-neutral-900">Мои задачи</h1>
+        <h1 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100">Мои задачи</h1>
         <p className="text-sm text-neutral-500 mt-0.5">
-          {active.length} активных · {pending.length} ожидающих
+          {!tasksQuery.isLoadingError && `${active.length} активных · ${pending.length} ожидающих`}
         </p>
       </div>
 
-      {isLoading ? (
+      <OfflineDesk offline={!online} />
+
+      {online && isLoading ? (
         <Card><TableSkeleton rows={5} cols={4} /></Card>
-      ) : !tasks?.length ? (
+      ) : online && tasksQuery.isLoadingError ? (
+        <QueryError query={tasksQuery} />
+      ) : online && !tasks?.length ? (
         <EmptyState
           title="Нет задач"
           description="У вас пока нет назначенных задач"
         />
-      ) : (
+      ) : online ? (
         <div className="space-y-3">
           {(tasks as Task[]).map((task) => (
             <Card key={task.id} className="p-4">
@@ -67,7 +79,7 @@ export default function MyTasksPage() {
                       {TASK_PRIORITY_LABELS[task.priority]}
                     </span>
                   </div>
-                  <h3 className="font-semibold text-neutral-900">{task.title}</h3>
+                  <h3 className="font-semibold text-neutral-900 dark:text-neutral-100">{task.title}</h3>
                   <p className="text-xs text-neutral-400 mt-0.5">{TASK_TYPE_LABELS[task.type]}</p>
                   {task.dueAt && (
                     <p className="text-xs text-neutral-500 mt-1">
@@ -99,7 +111,7 @@ export default function MyTasksPage() {
                     <Button
                       size="sm"
                       variant="success"
-                      onClick={() => transitions.complete.mutate({ id: task.id })}
+                      onClick={() => (needsScan(task) ? setFinishing(task) : transitions.complete.mutate({ id: task.id }))}
                       loading={transitions.complete.isPending}
                     >
                       <CheckCircle className="h-3.5 w-3.5" />
@@ -111,7 +123,9 @@ export default function MyTasksPage() {
             </Card>
           ))}
         </div>
-      )}
+      ) : null}
+
+      {finishing && <CompleteTaskForm task={finishing} onClose={() => setFinishing(null)} />}
     </div>
   )
 }

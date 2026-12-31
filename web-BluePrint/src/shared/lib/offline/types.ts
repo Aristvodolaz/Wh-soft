@@ -85,9 +85,21 @@ export interface PushResponse {
 
 export interface PullResponse {
   cursor: string
+  /** Set when this page is not the last. `${updatedAt}|${id}` of the last returned task. */
+  nextCursor?: string | null
   full: boolean
   tasks: LocalTask[]
   catalog: { products: CatalogProduct[]; cells: CatalogCell[] }
+}
+
+export interface PullParams {
+  since?: string
+  warehouseId?: string
+  afterUpdatedAt?: string
+  afterId?: string
+  until?: string
+  limit?: number
+  snapshot?: boolean
 }
 
 export interface SyncTransport {
@@ -95,5 +107,5 @@ export interface SyncTransport {
     deviceId: string,
     operations: Array<Pick<OutboxEntry, 'opId' | 'type' | 'payload' | 'occurredAt'>>,
   ): Promise<PushResponse>
-  pull(params: { since?: string; warehouseId?: string }): Promise<PullResponse>
+  pull(params: PullParams): Promise<PullResponse>
 }

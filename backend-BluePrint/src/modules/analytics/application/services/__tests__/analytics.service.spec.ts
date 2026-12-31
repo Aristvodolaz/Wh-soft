@@ -184,7 +184,9 @@ describe('AnalyticsService', () => {
         {
           tasks_completed: '18',
           tasks_failed: '2',
+          timed: '18',
           avg_completion_minutes: '12.5',
+          median_minutes: '11',
           pick_count: '10',
           pack_count: '8',
           receive_count: '0',
@@ -202,6 +204,7 @@ describe('AnalyticsService', () => {
       expect(result.tasksFailed).toBe(2);
       expect(result.accuracyRate).toBe(90); // 18/20 * 100
       expect(result.avgCompletionMinutes).toBe(12.5);
+      expect(result.medianCompletionMinutes).toBe(11);
       expect(result.byType.PICK).toBe(10);
       expect(result.byType.PACK).toBe(8);
       // Zero-count types should be stripped

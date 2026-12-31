@@ -8,6 +8,7 @@ export const metadata: Metadata = {
     default: 'Инвентум',
   },
   description: 'Система управления складом',
+  icons: { icon: '/brand/inventum-symbol.svg' },
 }
 
 export default function RootLayout({

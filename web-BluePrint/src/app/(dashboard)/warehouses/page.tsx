@@ -10,38 +10,35 @@ import { WarehouseTable } from '@/widgets/warehouse/warehouse-table'
 import { Button } from '@/shared/ui/button'
 import { Modal } from '@/shared/ui/modal'
 import { Input } from '@/shared/ui/input'
+import { QueryError } from '@/shared/ui/query-error'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
+import { warehouseSchema } from './form-schema'
 import { Plus } from 'lucide-react'
+import { useHasRole } from '@/shared/hooks/use-permissions'
+import { Role } from '@/entities/auth/types'
 import type { Warehouse } from '@/entities/warehouse/types'
 
-const warehouseSchema = z.object({
-  name: z.string().min(1, 'Обязательное поле'),
-  code: z.string().min(1).regex(/^[A-Z0-9_-]+$/, 'Только заглавные буквы, цифры, - и _'),
-  address: z.string().optional(),
-  city: z.string().optional(),
-  country: z.string().optional(),
-  timezone: z.string().default('UTC'),
-  isActive: z.boolean().optional(),
-})
 
 type WarehouseForm = z.infer<typeof warehouseSchema>
 
 export default function WarehousesPage() {
-  const { data: warehouses, isLoading } = useWarehouses()
+  const warehousesQuery = useWarehouses()
+  const { data: warehouses, isLoading } = warehousesQuery
+  const canEdit = useHasRole(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN)
   const createWarehouse = useCreateWarehouse()
   const updateWarehouse = useUpdateWarehouse()
   const [createOpen, setCreateOpen] = useState(false)
   const [editOpen, setEditOpen] = useState(false)
   const [editingWarehouse, setEditingWarehouse] = useState<Warehouse | null>(null)
 
-  const createForm = useForm<WarehouseForm>({
+  const createForm = useForm<z.input<typeof warehouseSchema>, unknown, WarehouseForm>({
     resolver: zodResolver(warehouseSchema),
     defaultValues: { timezone: 'UTC' },
   })
 
-  const editForm = useForm<WarehouseForm>({
+  const editForm = useForm<z.input<typeof warehouseSchema>, unknown, WarehouseForm>({
     resolver: zodResolver(warehouseSchema),
   })
 
@@ -97,22 +94,28 @@ export default function WarehousesPage() {
     <div className="p-6 space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-neutral-900">Склады</h1>
+          <h1 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100">Склады</h1>
           <p className="text-sm text-neutral-500 mt-0.5">
-            {warehouses?.length ?? 0} складов в системе
+            {!warehousesQuery.isLoadingError && `Всего: ${warehouses?.length ?? 0}`}
           </p>
         </div>
-        <Button onClick={() => setCreateOpen(true)}>
-          <Plus className="h-4 w-4" />
-          Добавить склад
-        </Button>
+        {canEdit && (
+          <Button onClick={() => setCreateOpen(true)}>
+            <Plus className="h-4 w-4" />
+            Добавить склад
+          </Button>
+        )}
       </div>
 
-      <WarehouseTable
-        warehouses={warehouses}
-        loading={isLoading}
-        onEdit={openEdit}
-      />
+      {warehousesQuery.isLoadingError ? (
+        <QueryError query={warehousesQuery} />
+      ) : (
+        <WarehouseTable
+          warehouses={warehouses}
+          loading={isLoading}
+          onEdit={canEdit ? openEdit : undefined}
+        />
+      )}
 
       <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Новый склад">
         <form onSubmit={createForm.handleSubmit(onCreate)} className="p-6 space-y-4">
@@ -135,7 +138,7 @@ export default function WarehousesPage() {
             <Input label="Страна" placeholder="Россия" {...createForm.register('country')} />
           </div>
           <Input label="Адрес" placeholder="ул. Примерная, 1" {...createForm.register('address')} />
-          <Input label="Timezone" placeholder="Europe/Moscow" {...createForm.register('timezone')} />
+          <Input label="Часовой пояс" placeholder="Europe/Moscow" {...createForm.register('timezone')} />
           <div className="flex justify-end gap-3 pt-2">
             <Button variant="secondary" type="button" onClick={() => setCreateOpen(false)}>
               Отмена
@@ -166,8 +169,8 @@ export default function WarehousesPage() {
             <Input label="Страна" {...editForm.register('country')} />
           </div>
           <Input label="Адрес" {...editForm.register('address')} />
-          <Input label="Timezone" placeholder="Europe/Moscow" {...editForm.register('timezone')} />
-          <label className="flex items-center gap-2 text-sm text-neutral-700">
+          <Input label="Часовой пояс" placeholder="Europe/Moscow" {...editForm.register('timezone')} />
+          <label className="flex items-center gap-2 text-sm text-neutral-700 dark:text-neutral-300">
             <input
               type="checkbox"
               className="rounded border-neutral-300"

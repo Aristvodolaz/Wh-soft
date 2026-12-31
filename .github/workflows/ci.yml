@@ -22,6 +22,9 @@ jobs:
       - run: npx tsc --noEmit --incremental false
       - run: npx eslint "{src,apps,libs,test}/**/*.ts"
       - run: npm test -- --runInBand
+        env:
+          # Some unit tests load AppModule, which validates the environment; no database is used.
+          ENV_FILE: .env.test.example
       - run: npm run build
 
   web:
@@ -59,3 +62,118 @@ jobs:
       - run: npm ci
       - run: npx tsc --noEmit --incremental false
       - run: npm run build
+
+  backend-e2e:
+    name: Backend e2e
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend-BluePrint
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6380:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      APP_ENV: test
+      APP_PORT: 3031
+      APP_CORS_ORIGIN: http://localhost:3040,http://localhost:3000
+      ENV_FILE: .env.test
+      DB_HOST: localhost
+      DB_PORT: 5433
+      DB_USER: inventum_ci
+      DB_NAME: wms_test
+      DB_SSL: false
+      REDIS_HOST: localhost
+      REDIS_PORT: 6380
+      THROTTLE_TTL: 60
+      THROTTLE_LIMIT: 100
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.14.0
+          cache: npm
+          cache-dependency-path: backend-BluePrint/package-lock.json
+      - run: npm ci
+      - name: Generate per-run credentials
+        run: |
+          db=$(openssl rand -hex 24)
+          jwt=$(openssl rand -hex 32)
+          refresh=$(openssl rand -hex 32)
+          echo "::add-mask::$db"
+          echo "::add-mask::$jwt"
+          echo "::add-mask::$refresh"
+          {
+            echo "DB_PASSWORD=$db"
+            echo "JWT_SECRET=$jwt"
+            echo "JWT_REFRESH_SECRET=$refresh"
+          } >> "$GITHUB_ENV"
+      - name: Start PostgreSQL for this run
+        run: |
+          docker run -d --name ci-postgres -p 5433:5432 \
+            -e POSTGRES_USER=inventum_ci -e POSTGRES_DB=wms_test -e POSTGRES_PASSWORD="$DB_PASSWORD" \
+            postgres:16-alpine
+          for i in $(seq 1 30); do
+            if docker exec ci-postgres pg_isready -U inventum_ci -d wms_test; then exit 0; fi
+            sleep 2
+          done
+          echo "PostgreSQL did not become ready" >&2
+          exit 1
+      - name: Write test environment with per-run credentials
+        run: |
+          cp .env.test.example .env.test
+          sed -i -e "s|^DB_USER=.*|DB_USER=inventum_ci|" \
+            -e "s|^DB_PASSWORD=.*|DB_PASSWORD=${DB_PASSWORD}|" \
+            -e "s|^JWT_SECRET=.*|JWT_SECRET=${JWT_SECRET}|" \
+            -e "s|^JWT_REFRESH_SECRET=.*|JWT_REFRESH_SECRET=${JWT_REFRESH_SECRET}|" .env.test
+      - run: npm run migration:run
+      - name: PostgreSQL suites on copies of the migrated database
+        run: |
+          for db in pg_suites_test inventum_r05_test; do
+            docker exec ci-postgres createdb -U inventum_ci -T wms_test "$db"
+          done
+          bash test/run-pg-suites.sh pg_suites_test
+      - run: E2E_DB_NAME="$DB_NAME" npm run test:e2e:split
+      - name: Remove PostgreSQL container
+        if: always()
+        run: docker rm -f ci-postgres || true
+
+  docker-install:
+    name: Docker installation
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash backend-BluePrint/test/docker-install.sh
+      - name: Container logs
+        if: failure()
+        working-directory: backend-BluePrint
+        run: docker compose ps -a && docker compose logs --tail 80
+
+  docker-upgrade:
+    name: Docker upgrade
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash backend-BluePrint/test/docker-upgrade.sh
+      - name: Container logs
+        if: failure()
+        run: docker ps -a && for c in wms-api wms-postgres; do docker logs --tail 80 "$c"; done
+
+  design-system:
+    name: Design system
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.14.0
+      - run: node design-system/scripts/build-tokens.mjs --check
+      - run: node --test design-system/tests/tokens.test.mjs

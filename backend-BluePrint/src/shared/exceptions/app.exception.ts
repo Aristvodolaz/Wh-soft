@@ -22,12 +22,9 @@ export class AppException extends HttpException {
   }
 
   static notFound(resource: string, id?: string, customMessage?: string): AppException {
-    const message = customMessage ?? (id ? `${resource} with id "${id}" not found` : `${resource} not found`);
-    return new AppException(
-      'RESOURCE_NOT_FOUND',
-      message,
-      HttpStatus.NOT_FOUND,
-    );
+    const message =
+      customMessage ?? (id ? `${resource} with id "${id}" not found` : `${resource} not found`);
+    return new AppException('RESOURCE_NOT_FOUND', message, HttpStatus.NOT_FOUND);
   }
 
   static unauthorized(message = 'Unauthorized'): AppException {

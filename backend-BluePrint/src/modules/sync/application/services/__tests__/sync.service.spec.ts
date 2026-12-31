@@ -1,3 +1,4 @@
+import { ForbiddenException } from '@nestjs/common';
 import { AppException } from '../../../../../shared/exceptions/app.exception';
 import { JwtPayload } from '../../../../../shared/decorators/current-user.decorator';
 import { PushDto, SyncOperationType } from '../../dto/sync.dto';
@@ -5,19 +6,41 @@ import { SyncService } from '../sync.service';
 
 /** Minimal in-memory stand-in for the sync_operations ledger (unique on tenant + op_id). */
 class FakeDataSource {
-  ledger = new Map<string, { status: string; response: unknown; user_id: string }>();
+  ledger = new Map<
+    string,
+    {
+      status: string;
+      response: unknown;
+      user_id: string;
+      body_hash: string;
+      lease_until: string | null;
+    }
+  >();
   taskUpdates: unknown[][] = [];
 
   query = jest.fn(async (sql: string, params: unknown[] = []) => {
     const key = `${params[0]}:${params[1]}`;
     if (sql.includes('INSERT INTO sync_operations')) {
       if (this.ledger.has(key)) return [];
-      this.ledger.set(key, { status: 'PROCESSING', response: null, user_id: String(params[3]) });
+      this.ledger.set(key, {
+        status: 'PROCESSING',
+        response: null,
+        user_id: String(params[3]),
+        body_hash: String(params[6] ?? ''),
+        lease_until: params[7] ? String(params[7]) : null,
+      });
       return [{ id: 'row' }];
     }
     if (sql.includes('SELECT status, response, user_id')) {
       const r = this.ledger.get(key);
       return r ? [r] : [];
+    }
+    if (sql.includes('SET lease_until')) {
+      const r = this.ledger.get(key);
+      const lease = r?.lease_until ? new Date(r.lease_until).getTime() : 0;
+      if (!r || r.status !== 'PROCESSING' || lease >= Date.now()) return [];
+      r.lease_until = String(params[2]);
+      return [{ id: 'row' }];
     }
     if (sql.includes('UPDATE sync_operations')) {
       const r = this.ledger.get(key)!;
@@ -35,6 +58,19 @@ class FakeDataSource {
     }
     return [];
   });
+
+  /** Undo the ledger when the effect throws, the same way a database transaction would. */
+  transaction = async <T>(fn: (manager: this) => Promise<T>): Promise<T> => {
+    const rows = JSON.stringify([...this.ledger]);
+    const updates = JSON.stringify(this.taskUpdates);
+    try {
+      return await fn(this);
+    } catch (error) {
+      this.ledger = new Map(JSON.parse(rows));
+      this.taskUpdates = JSON.parse(updates);
+      throw error;
+    }
+  };
 }
 
 const user: JwtPayload = { sub: 'u1', email: 'w@x', tenantId: 't1', role: 'WORKER' };
@@ -92,15 +128,30 @@ describe('SyncService.push — idempotency', () => {
 
   it('remembers business rejections and does not re-run them', async () => {
     const { svc, inventory } = setup();
-    inventory.move.mockRejectedValueOnce(AppException.unprocessable('Insufficient available stock'));
+    inventory.move.mockRejectedValueOnce(
+      AppException.unprocessable('Insufficient available stock'),
+    );
     const dto: PushDto = { deviceId: 'tsd-1', operations: [move(UUID(12))] };
 
     const first = await svc.push(user, dto);
-    expect(first.results[0]).toMatchObject({ outcome: 'REJECTED', error: { code: 'UNPROCESSABLE_ENTITY' } });
+    expect(first.results[0]).toMatchObject({
+      outcome: 'REJECTED',
+      error: { code: 'UNPROCESSABLE_ENTITY' },
+    });
 
     const second = await svc.push(user, dto);
     expect(second.results[0].outcome).toBe('REJECTED');
     expect(inventory.move).toHaveBeenCalledTimes(1);
+  });
+
+  it('treats a permission refusal as final and does not stall the batch', async () => {
+    const { svc, inventory } = setup();
+    inventory.move.mockRejectedValueOnce(new ForbiddenException('Insufficient role for write-off'));
+    const dto: PushDto = { deviceId: 'tsd-1', operations: [move(UUID(20)), move(UUID(21))] };
+
+    const { results } = await svc.push(user, dto);
+    expect(results[0]).toMatchObject({ opId: UUID(20), outcome: 'REJECTED' });
+    expect(results[1]).toMatchObject({ opId: UUID(21), outcome: 'APPLIED' });
   });
 
   it('releases the key on a transient failure so the retry really executes', async () => {
@@ -116,7 +167,10 @@ describe('SyncService.push — idempotency', () => {
   it('processes a batch in order and reports each result independently', async () => {
     const { svc, inventory } = setup();
     inventory.move.mockRejectedValueOnce(AppException.unprocessable('nope'));
-    const res = await svc.push(user, { deviceId: 'tsd-1', operations: [move(UUID(20)), move(UUID(21))] });
+    const res = await svc.push(user, {
+      deviceId: 'tsd-1',
+      operations: [move(UUID(20)), move(UUID(21))],
+    });
     expect(res.results.map((r) => r.outcome)).toEqual(['REJECTED', 'APPLIED']);
   });
 
@@ -127,8 +181,18 @@ describe('SyncService.push — idempotency', () => {
     const res = await svc.push(user, {
       deviceId: 'd',
       operations: [
-        { opId: UUID(70), type: SyncOperationType.TASK_START, occurredAt: at, payload: { taskId: UUID(90) } },
-        { opId: UUID(71), type: SyncOperationType.TASK_COMPLETE, occurredAt: at, payload: { taskId: UUID(90) } },
+        {
+          opId: UUID(70),
+          type: SyncOperationType.TASK_START,
+          occurredAt: at,
+          payload: { taskId: UUID(90) },
+        },
+        {
+          opId: UUID(71),
+          type: SyncOperationType.TASK_COMPLETE,
+          occurredAt: at,
+          payload: { taskId: UUID(90) },
+        },
       ],
     });
     expect(res.results.map((r) => r.outcome)).toEqual(['RETRY', 'RETRY']);
@@ -149,7 +213,12 @@ describe('SyncService.push — idempotency', () => {
     const res = await svc.push(user, {
       deviceId: 'd',
       operations: [
-        { opId: UUID(40), type: SyncOperationType.TASK_START, occurredAt: new Date().toISOString(), payload: { taskId: UUID(99) } },
+        {
+          opId: UUID(40),
+          type: SyncOperationType.TASK_START,
+          occurredAt: new Date().toISOString(),
+          payload: { taskId: UUID(99) },
+        },
       ],
     });
     expect(res.results[0]).toMatchObject({ outcome: 'REJECTED', error: { code: 'FORBIDDEN' } });
@@ -164,8 +233,18 @@ describe('SyncService.push — idempotency', () => {
     await svc.push(user, {
       deviceId: 'd',
       operations: [
-        { opId: UUID(50), type: SyncOperationType.TASK_COMPLETE, occurredAt: hourAgo, payload: { taskId: UUID(98) } },
-        { opId: UUID(51), type: SyncOperationType.TASK_COMPLETE, occurredAt: nextYear, payload: { taskId: UUID(97) } },
+        {
+          opId: UUID(50),
+          type: SyncOperationType.TASK_COMPLETE,
+          occurredAt: hourAgo,
+          payload: { taskId: UUID(98) },
+        },
+        {
+          opId: UUID(51),
+          type: SyncOperationType.TASK_COMPLETE,
+          occurredAt: nextYear,
+          payload: { taskId: UUID(97) },
+        },
       ],
     });
     expect(ds.taskUpdates).toHaveLength(1);

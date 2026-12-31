@@ -17,6 +17,9 @@ export interface InventorySummary {
   totalUnits: number
   lowStockCount: number
   outOfStockCount: number
+  reservedUnits: number
+  availableUnits: number
+  expiredUnits: number
 }
 
 export interface TasksSummary {
@@ -33,6 +36,56 @@ export interface WarehouseUtilization {
   totalCells: number
   occupiedCells: number
   utilizationPct: number
+}
+
+export interface ModuleTasks {
+  open: number
+  completed: number
+  avgMinutes: number | null
+  medianMinutes: number | null
+}
+
+/** Last 30 days; `open` is now. */
+export interface Performance {
+  /** Picked order lines without a registered mistake, %. */
+  pickAccuracyPct: number | null
+  pickedLines: number
+  wrongLines: number
+  /** Pick tasks completed without a failure, %. */
+  pickTaskSuccessPct: number | null
+  picksCompleted: number
+  picksFailed: number
+  shippedDay: number
+  shippedMonth: number
+  avgOrderHours: number | null
+  medianOrderHours: number | null
+  stockTurnover: number | null
+  staffLoadPct: number | null
+  replenishment: ModuleTasks & { onTimePct: number | null }
+  slotting: ModuleTasks & { savedTravelM: number }
+  loading: ModuleTasks & { avgVolumePct: number | null }
+}
+
+export type ReportKind =
+  | 'stock'
+  | 'movements'
+  | 'orders'
+  | 'receipts'
+  | 'shipments'
+  | 'counts'
+  | 'pick-errors'
+  | 'employees'
+  | 'kpi'
+  | 'optimization'
+
+export interface Report {
+  title: string
+  header: string[]
+  rows: Array<Array<string | number | null>>
+  /** Numbers of the columns with dates, DD.MM.YYYY or DD.MM.YYYY HH:MM in `timeZone`. */
+  dates: number[]
+  timeZone: string
+  generatedAt: string
 }
 
 export interface DashboardData {
@@ -60,6 +113,7 @@ export interface EmployeeKpi {
   tasksCompleted: number
   tasksFailed: number
   avgCompletionMinutes: number | null
+  medianCompletionMinutes: number | null
   accuracyRate: number | null
   /** API: record of completed counts by type; tests may use TaskTypeBreakdown[] */
   byType: TaskTypeBreakdown[] | EmployeeKpiByTypeRecord

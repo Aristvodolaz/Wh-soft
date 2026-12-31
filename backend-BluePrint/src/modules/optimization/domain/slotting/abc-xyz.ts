@@ -1,6 +1,21 @@
 export type AbcClass = 'A' | 'B' | 'C';
 export type XyzClass = 'X' | 'Y' | 'Z';
 
+/** Whole calendar days of the organization before today. */
+export const WINDOW_DAYS = 90;
+const WEEKS = Math.ceil(WINDOW_DAYS / 7);
+
+/**
+ * Units per week, oldest first. `week` counts back from yesterday. 90 days are 12 whole weeks and 6 days, so the
+ * oldest, shorter week is raised to seven days: otherwise it would look like a drop in demand.
+ */
+export function weeklyUnits(rows: Array<{ week: number; units: number }>): number[] {
+  const weekly = new Array<number>(WEEKS).fill(0);
+  for (const { week, units } of rows) weekly[WEEKS - 1 - week] += units;
+  weekly[0] *= 7 / (WINDOW_DAYS - 7 * (WEEKS - 1));
+  return weekly;
+}
+
 export interface SkuDemand {
   productId: string;
   sku: string;
@@ -18,6 +33,8 @@ export interface Classified<T extends SkuDemand = SkuDemand> {
   cv: number;
   /** Share of total picks, 0..1. */
   pickShare: number;
+  /** Why this class, for the manager. */
+  reason: string;
 }
 
 export interface AbcXyzThresholds {
@@ -49,6 +66,26 @@ export function classifyXyz(cv: number, t: AbcXyzThresholds = DEFAULT_THRESHOLDS
   return 'Z';
 }
 
+const pct = (share: number): string =>
+  `${(share * 100).toLocaleString('ru-RU', { maximumFractionDigits: share < 0.1 ? 1 : 0 })} %`;
+
+function explain(
+  c: { picks: number; abc: AbcClass; xyz: XyzClass; cv: number; pickShare: number },
+  t: AbcXyzThresholds,
+): string {
+  if (c.picks <= 0)
+    return `За ${WINDOW_DAYS} дней отгрузок не было. Класс ${c.abc}${c.xyz} — до появления истории.`;
+  const abc = {
+    A: `входит в первые ${pct(t.a)} отборов`,
+    B: `входит в отборы от ${pct(t.a)} до ${pct(t.b)}`,
+    C: `после первых ${pct(t.b)} отборов`,
+  }[c.abc];
+  const xyz = { X: `X — до ${pct(t.x)}`, Y: `Y — до ${pct(t.y)}`, Z: `Z — больше ${pct(t.y)}` }[
+    c.xyz
+  ];
+  return `Строк отбора: ${c.picks} (${pct(c.pickShare)} всех), ${abc}. Спрос по неделям колеблется на ${pct(c.cv)} (${xyz}).`;
+}
+
 /**
  * ABC by pick-frequency Pareto: a SKU is A while the cumulative share *before* it is
  * below the A threshold (so the SKU that crosses the line stays in A); same for B.
@@ -71,13 +108,13 @@ export function classifyAbcXyz<T extends SkuDemand>(
     else abc = 'C';
     cum += item.picks;
     const cv = coefficientOfVariation(item.weeklyUnits);
-    return {
-      item,
+    const c = {
       abc,
       xyz: classifyXyz(cv, thresholds),
       cv,
       pickShare: total > 0 ? item.picks / total : 0,
     };
+    return { item, ...c, reason: explain({ ...c, picks: item.picks }, thresholds) };
   });
 
   const matrix: AbcXyzMatrix = {

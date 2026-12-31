@@ -1,9 +1,13 @@
 'use client'
 
+import '@/shared/lib/zod-ru'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools'
 import { Toaster } from 'react-hot-toast'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { registerAuthQueryClient } from '@/features/auth/store/auth-store'
+import { startWebSession } from '@/features/auth/session'
+import { useThemeStore } from '@/shared/store/theme-store'
 
 export function Providers({ children }: { children: React.ReactNode }) {
   const [queryClient] = useState(
@@ -24,6 +28,22 @@ export function Providers({ children }: { children: React.ReactNode }) {
         },
       })
   )
+  registerAuthQueryClient(queryClient)
+
+  useEffect(() => {
+    registerAuthQueryClient(queryClient)
+  }, [queryClient])
+
+  // Silent refresh from the HttpOnly cookie: the access token lives only in memory (R-02).
+  useEffect(() => {
+    startWebSession()
+  }, [])
+
+  // One place applies the theme class, so every section (dashboard and micro) follows the toggle.
+  const theme = useThemeStore((s) => s.theme)
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', theme === 'dark')
+  }, [theme])
 
   return (
     <QueryClientProvider client={queryClient}>
@@ -44,7 +64,9 @@ export function Providers({ children }: { children: React.ReactNode }) {
           },
         }}
       />
-      <ReactQueryDevtools initialIsOpen={false} />
+      {process.env.NEXT_PUBLIC_ENABLE_RQ_DEVTOOLS === 'true' && (
+        <ReactQueryDevtools initialIsOpen={false} buttonPosition="bottom-left" />
+      )}
     </QueryClientProvider>
   )
 }

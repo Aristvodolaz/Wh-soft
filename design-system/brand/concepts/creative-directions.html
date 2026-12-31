@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>INVENTUM: creative directions (provisional selection)</title>
+<style>
+  :root { --ink:#0F172A; --muted:#475569; --line:#E2E8F0; --bg:#F8FAFC; --card:#FFFFFF; --blue:#2563EB; --accent:#C2410C; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: "DM Sans", system-ui, sans-serif; background:var(--bg); color:var(--ink); line-height:1.5; }
+  main { max-width: 1120px; margin: 0 auto; padding: 40px 24px 64px; }
+  h1 { font-size: 30px; line-height: 38px; margin: 0 0 8px; letter-spacing: -0.02em; }
+  h2 { font-size: 20px; line-height: 28px; margin: 0 0 4px; }
+  .lede { color: var(--muted); max-width: 72ch; margin: 0 0 24px; }
+  .notice { background:#FFFBEB; border:1px solid #FDE68A; color:#92400E; padding:12px 16px; border-radius:12px; margin-bottom:32px; font-size:14px; }
+  .direction { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:24px; margin-bottom:24px; display:grid; grid-template-columns: 300px 1fr; gap:24px; }
+  .direction.selected { border:2px solid var(--blue); }
+  .tag { display:inline-block; font-size:11px; line-height:16px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--blue); margin-bottom:8px; }
+  .tag.note { color: var(--muted); }
+  .sizes { display:flex; align-items:flex-end; gap:16px; margin:16px 0; }
+  .chips { display:flex; gap:8px; flex-wrap:wrap; margin:12px 0; }
+  .chip { width:44px; height:44px; border-radius:10px; border:1px solid rgba(15,23,42,.08); position:relative; }
+  .chip span { position:absolute; bottom:-18px; left:0; font-size:10px; color:var(--muted); font-family:"IBM Plex Mono", monospace; white-space:nowrap; }
+  .meta { font-size:13px; color:var(--muted); margin:8px 0 0; }
+  .meta b { color:var(--ink); }
+  .mock { border:1px solid var(--line); border-radius:12px; overflow:hidden; background: var(--mock-bg); color: var(--mock-ink); font-size:13px; }
+  .mock header { display:flex; align-items:center; gap:10px; padding:12px 16px; background: var(--mock-bar); color: var(--mock-bar-ink); }
+  .mock .kpis { display:grid; grid-template-columns: repeat(3, 1fr); gap:12px; padding:16px; }
+  .kpi { background: var(--mock-card); border-radius:10px; padding:12px; border:1px solid var(--mock-line); }
+  .kpi .v { font-size:24px; font-weight:600; font-variant-numeric: tabular-nums; }
+  .kpi .l { color: var(--mock-muted); font-size:12px; }
+  table { width:calc(100% - 32px); margin: 0 16px 16px; border-collapse: collapse; background: var(--mock-card); border-radius:10px; overflow:hidden; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--mock-line); font-size:13px; }
+  td.num { text-align:right; font-variant-numeric: tabular-nums; font-family:"IBM Plex Mono", monospace; }
+  .pill { display:inline-block; padding:2px 8px; border-radius:999px; font-size:12px; font-weight:600; }
+  .pill.ok { background: var(--ok-bg); color: var(--ok-fg); }
+  .pill.low { background: var(--low-bg); color: var(--low-fg); }
+  .pill.out { background: var(--out-bg); color: var(--out-fg); }
+  .pros { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-top:16px; font-size:14px; }
+  .pros ul { margin:4px 0 0; padding-left:18px; color:var(--muted); }
+  table.score { width:100%; margin:0; background:var(--card); border:1px solid var(--line); border-radius:12px; }
+  table.score th, table.score td { border-bottom:1px solid var(--line); }
+  .sel { background:#EFF6FF; font-weight:600; }
+  .a { --mock-bg:#F8FAFC; --mock-ink:#0F172A; --mock-bar:#0F172A; --mock-bar-ink:#FFFFFF; --mock-card:#FFFFFF; --mock-line:#E2E8F0; --mock-muted:#475569; --ok-bg:#E6F4EA; --ok-fg:#14532D; --low-bg:#FEF3C7; --low-fg:#78350F; --out-bg:#FEE2E2; --out-fg:#7F1D1D; }
+  .b { --mock-bg:#F4EFE6; --mock-ink:#14110E; --mock-bar:#14110E; --mock-bar-ink:#F4EFE6; --mock-card:#FBF8F2; --mock-line:#D6CDBC; --mock-muted:#4A433C; --ok-bg:#DCFCE7; --ok-fg:#14532D; --low-bg:#FEF3C7; --low-fg:#78350F; --out-bg:#FEE2E2; --out-fg:#7F1D1D; }
+  .c { --mock-bg:#F8FAFC; --mock-ink:#0F172A; --mock-bar:#1E3A8A; --mock-bar-ink:#FFFFFF; --mock-card:#FFFFFF; --mock-line:#E2E8F0; --mock-muted:#475569; --ok-bg:#DCFCE7; --ok-fg:#15803D; --low-bg:#FEF3C7; --low-fg:#B45309; --out-bg:#FEE2E2; --out-fg:#B91C1C; }
+  @media (max-width: 800px) { .direction { grid-template-columns: 1fr; } .pros { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>INVENTUM creative directions</h1>
+  <p class="lede">Three meaningfully different directions, each shown with a logo exploration, palette, typography, a dashboard example and a verdict. Concept name and copy are working labels for internal review.</p>
+  <div class="notice"><b>Provisional selection only.</b> Direction C is selected as the working direction so implementation can proceed in reversible steps. It has not been approved by the product owner. Directions A and B are preserved for future review.</div>
+
+  <!-- DIRECTION A -->
+  <section class="direction a">
+    <div>
+      <span class="tag">Direction A</span>
+      <h2>Precision and Control</h2>
+      <p class="meta">Structured, measured, enterprise-grade. Information first, decoration last.</p>
+      <svg width="128" height="128" viewBox="0 0 48 48" role="img" aria-label="Direction A logo exploration"><g fill="#0E7490"><rect x="3" y="3" width="20" height="20" rx="2"/><rect x="25" y="3" width="20" height="20" rx="2"/><rect x="3" y="25" width="20" height="20" rx="2"/></g><rect x="25" y="25" width="20" height="20" rx="2" fill="none" stroke="#0F172A" stroke-width="2"/></svg>
+      <div class="sizes">
+        <svg width="16" height="16" viewBox="0 0 48 48" aria-hidden="true"><g fill="#0E7490"><rect x="3" y="3" width="20" height="20" rx="2"/><rect x="25" y="3" width="20" height="20" rx="2"/><rect x="3" y="25" width="20" height="20" rx="2"/></g></svg>
+        <svg width="24" height="24" viewBox="0 0 48 48" aria-hidden="true"><g fill="#0E7490"><rect x="3" y="3" width="20" height="20" rx="2"/><rect x="25" y="3" width="20" height="20" rx="2"/><rect x="3" y="25" width="20" height="20" rx="2"/></g></svg>
+        <svg width="32" height="32" viewBox="0 0 48 48" aria-hidden="true"><g fill="#0E7490"><rect x="3" y="3" width="20" height="20" rx="2"/><rect x="25" y="3" width="20" height="20" rx="2"/><rect x="3" y="25" width="20" height="20" rx="2"/></g></svg>
+        <svg width="48" height="48" viewBox="0 0 48 48" aria-hidden="true"><g fill="#0E7490"><rect x="3" y="3" width="20" height="20" rx="2"/><rect x="25" y="3" width="20" height="20" rx="2"/><rect x="3" y="25" width="20" height="20" rx="2"/></g></svg>
+      </div>
+      <div class="chips">
+        <div class="chip" style="background:#0F172A"><span>#0F172A</span></div>
+        <div class="chip" style="background:#0E7490"><span>#0E7490</span></div>
+        <div class="chip" style="background:#E2E8F0"><span>#E2E8F0</span></div>
+      </div>
+      <p class="meta"><b>Type:</b> IBM Plex Sans with IBM Plex Mono for figures (OFL). <b>Icons:</b> thin square-cap outline.</p>
+    </div>
+    <div>
+      <div class="mock a">
+        <header><b>Inventory</b><span style="opacity:.7">Main warehouse</span></header>
+        <div class="kpis">
+          <div class="kpi"><div class="l">On hand units</div><div class="v">12 480</div></div>
+          <div class="kpi"><div class="l">Low stock SKUs</div><div class="v">7</div></div>
+          <div class="kpi"><div class="l">Open receipts</div><div class="v">3</div></div>
+        </div>
+        <table>
+          <tr><th>SKU</th><th>Location</th><th class="num">Qty</th><th>Status</th></tr>
+          <tr><td>SKU-1042</td><td>A-02-03</td><td class="num">38</td><td><span class="pill ok">Available</span></td></tr>
+          <tr><td>SKU-2210</td><td>B-01-01</td><td class="num">4</td><td><span class="pill low">Low</span></td></tr>
+          <tr><td>SKU-3309</td><td>C-04-02</td><td class="num">0</td><td><span class="pill out">Out</span></td></tr>
+        </table>
+      </div>
+      <div class="pros">
+        <div><b>Advantages</b><ul><li>Strongest fit for WMS density and audit credibility.</li><li>Maps cleanly to tabular, numeric-heavy screens.</li></ul></div>
+        <div><b>Risks</b><ul><li>Can feel cold for individual entrepreneurs (MICRO).</li><li>Mono-led typography increases visual weight on small screens.</li></ul></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- DIRECTION B -->
+  <section class="direction b">
+    <div>
+      <span class="tag">Direction B</span>
+      <h2>Approachable Intelligence</h2>
+      <p class="meta">Warm, guiding, plain-language. Built for owners who are not operations specialists.</p>
+      <svg width="128" height="128" viewBox="0 0 48 48" role="img" aria-label="Direction B logo exploration"><rect x="4" y="4" width="40" height="40" rx="12" fill="none" stroke="#15803D" stroke-width="4"/><line x1="4" y1="24" x2="44" y2="24" stroke="#15803D" stroke-width="4"/><circle cx="34" cy="14" r="4" fill="#B45309"/></svg>
+      <div class="sizes">
+        <svg width="16" height="16" viewBox="0 0 48 48" aria-hidden="true"><rect x="4" y="4" width="40" height="40" rx="12" fill="none" stroke="#15803D" stroke-width="5"/><line x1="4" y1="24" x2="44" y2="24" stroke="#15803D" stroke-width="5"/></svg>
+        <svg width="24" height="24" viewBox="0 0 48 48" aria-hidden="true"><rect x="4" y="4" width="40" height="40" rx="12" fill="none" stroke="#15803D" stroke-width="4"/><line x1="4" y1="24" x2="44" y2="24" stroke="#15803D" stroke-width="4"/></svg>
+        <svg width="32" height="32" viewBox="0 0 48 48" aria-hidden="true"><rect x="4" y="4" width="40" height="40" rx="12" fill="none" stroke="#15803D" stroke-width="4"/><line x1="4" y1="24" x2="44" y2="24" stroke="#15803D" stroke-width="4"/></svg>
+        <svg width="48" height="48" viewBox="0 0 48 48" aria-hidden="true"><rect x="4" y="4" width="40" height="40" rx="12" fill="none" stroke="#15803D" stroke-width="4"/><line x1="4" y1="24" x2="44" y2="24" stroke="#15803D" stroke-width="4"/></svg>
+      </div>
+      <div class="chips">
+        <div class="chip" style="background:#F4EFE6"><span>#F4EFE6</span></div>
+        <div class="chip" style="background:#14110E"><span>#14110E</span></div>
+        <div class="chip" style="background:#15803D"><span>#15803D</span></div>
+        <div class="chip" style="background:#B45309"><span>#B45309</span></div>
+      </div>
+      <p class="meta"><b>Type:</b> Manrope with Exo 2 headings (OFL), as used on the landing page. <b>Icons:</b> rounded outline.</p>
+    </div>
+    <div>
+      <div class="mock b">
+        <header><b>Your shop</b><span style="opacity:.7">Today</span></header>
+        <div class="kpis">
+          <div class="kpi"><div class="l">Items in stock</div><div class="v">412</div></div>
+          <div class="kpi"><div class="l">Running low</div><div class="v">7</div></div>
+          <div class="kpi"><div class="l">Sold today</div><div class="v">19</div></div>
+        </div>
+        <table>
+          <tr><th>Product</th><th>Shelf</th><th class="num">Left</th><th>Status</th></tr>
+          <tr><td>Brake pads</td><td>Shelf 2</td><td class="num">38</td><td><span class="pill ok">In stock</span></td></tr>
+          <tr><td>Oil filter</td><td>Shelf 5</td><td class="num">4</td><td><span class="pill low">Running low</span></td></tr>
+          <tr><td>Wiper blades</td><td>Shelf 1</td><td class="num">0</td><td><span class="pill out">Sold out</span></td></tr>
+        </table>
+      </div>
+      <div class="pros">
+        <div><b>Advantages</b><ul><li>Friendliest for MICRO users; plain-language status labels.</li><li>Warm neutrals stand out from generic blue SaaS.</li></ul></div>
+        <div><b>Risks</b><ul><li>Weaker signal of enterprise precision for WMS buyers.</li><li>Brown-paper neutrals need careful contrast control in dark theme.</li></ul></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- DIRECTION C (SELECTED) -->
+  <section class="direction c selected">
+    <div>
+      <span class="tag">Direction C · provisional selection</span>
+      <h2>Adaptive Operations</h2>
+      <p class="meta">Modular, growing, one system at any scale. The mark is the story: one shelf becomes a distribution centre.</p>
+      <svg width="128" height="128" viewBox="0 0 48 48" role="img" aria-label="Direction C symbol"><g fill="#2563EB"><rect x="3" y="3" width="12" height="12" rx="2.5"/><rect x="3" y="18" width="12" height="12" rx="2.5"/><rect x="18" y="18" width="12" height="12" rx="2.5"/><rect x="18" y="33" width="12" height="12" rx="2.5"/><rect x="33" y="33" width="12" height="12" rx="2.5"/></g><rect x="3" y="33" width="12" height="12" rx="2.5" fill="#C2410C"/></svg>
+      <div class="sizes">
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><g fill="#2563EB"><rect x="1" y="1" width="4" height="4" rx="1"/><rect x="1" y="6" width="4" height="4" rx="1"/><rect x="6" y="6" width="4" height="4" rx="1"/><rect x="6" y="11" width="4" height="4" rx="1"/><rect x="11" y="11" width="4" height="4" rx="1"/></g><rect x="1" y="11" width="4" height="4" rx="1" fill="#C2410C"/></svg>
+        <svg width="24" height="24" viewBox="0 0 48 48" aria-hidden="true"><g fill="#2563EB"><rect x="3" y="3" width="12" height="12" rx="2.5"/><rect x="3" y="18" width="12" height="12" rx="2.5"/><rect x="18" y="18" width="12" height="12" rx="2.5"/><rect x="18" y="33" width="12" height="12" rx="2.5"/><rect x="33" y="33" width="12" height="12" rx="2.5"/></g><rect x="3" y="33" width="12" height="12" rx="2.5" fill="#C2410C"/></svg>
+        <svg width="32" height="32" viewBox="0 0 48 48" aria-hidden="true"><g fill="#2563EB"><rect x="3" y="3" width="12" height="12" rx="2.5"/><rect x="3" y="18" width="12" height="12" rx="2.5"/><rect x="18" y="18" width="12" height="12" rx="2.5"/><rect x="18" y="33" width="12" height="12" rx="2.5"/><rect x="33" y="33" width="12" height="12" rx="2.5"/></g><rect x="3" y="33" width="12" height="12" rx="2.5" fill="#C2410C"/></svg>
+        <svg width="48" height="48" viewBox="0 0 48 48" aria-hidden="true"><g fill="#2563EB"><rect x="3" y="3" width="12" height="12" rx="2.5"/><rect x="3" y="18" width="12" height="12" rx="2.5"/><rect x="18" y="18" width="12" height="12" rx="2.5"/><rect x="18" y="33" width="12" height="12" rx="2.5"/><rect x="33" y="33" width="12" height="12" rx="2.5"/></g><rect x="3" y="33" width="12" height="12" rx="2.5" fill="#C2410C"/></svg>
+      </div>
+      <div class="chips">
+        <div class="chip" style="background:#2563EB"><span>#2563EB</span></div>
+        <div class="chip" style="background:#1D4ED8"><span>#1D4ED8</span></div>
+        <div class="chip" style="background:#C2410C"><span>#C2410C</span></div>
+        <div class="chip" style="background:#0F172A"><span>#0F172A</span></div>
+      </div>
+      <p class="meta"><b>Type:</b> DM Sans with IBM Plex Mono for SKUs and quantities (both OFL, already used by the web app). <b>Icons:</b> 2 px rounded-cap outline.</p>
+    </div>
+    <div>
+      <div class="mock c">
+        <header><b>Inventory</b><span style="opacity:.7">Main warehouse · Same components at every scale</span></header>
+        <div class="kpis">
+          <div class="kpi"><div class="l">On hand units</div><div class="v">12 480</div></div>
+          <div class="kpi"><div class="l">Low stock SKUs</div><div class="v">7</div></div>
+          <div class="kpi"><div class="l">Open receipts</div><div class="v">3</div></div>
+        </div>
+        <table>
+          <tr><th>SKU</th><th>Location</th><th class="num">Qty</th><th>Status</th></tr>
+          <tr><td>SKU-1042</td><td>A-02-03</td><td class="num">38</td><td><span class="pill ok">Available</span></td></tr>
+          <tr><td>SKU-2210</td><td>B-01-01</td><td class="num">4</td><td><span class="pill low">Low</span></td></tr>
+          <tr><td>SKU-3309</td><td>C-04-02</td><td class="num">0</td><td><span class="pill out">Out</span></td></tr>
+        </table>
+      </div>
+      <div class="pros">
+        <div><b>Advantages</b><ul><li>One mark works from 16 px favicon to a warehouse signboard.</li><li>Concept matches the tagline: "From a single shelf to a distribution center."</li><li>Blue primary matches the existing web and Android code: no migration cost.</li></ul></div>
+        <div><b>Risks</b><ul><li>Staircase mark needs clear-space rules to avoid reading as a generic bar chart.</li><li>Trademark and legal clearance not performed (separate review required).</li></ul></div>
+      </div>
+    </div>
+  </section>
+
+  <h2>Scorecard (provisional, design-director assessment, 1 = weak, 5 = strong)</h2>
+  <p class="lede">Scores are a judgement made without stakeholder testing or user research. They are recorded so the decision can be re-scored later.</p>
+  <table class="score">
+    <tr><th>Criterion</th><th>A Precision</th><th>B Approachable</th><th>C Adaptive</th></tr>
+    <tr><td>Brand relevance</td><td>3</td><td>4</td><td>5</td></tr>
+    <tr><td>Distinctiveness</td><td>3</td><td>2</td><td>4</td></tr>
+    <tr><td>Small-business accessibility</td><td>3</td><td>5</td><td>4</td></tr>
+    <tr><td>Enterprise credibility</td><td>5</td><td>3</td><td>4</td></tr>
+    <tr><td>Scalability (MICRO to WMS)</td><td>3</td><td>3</td><td>5</td></tr>
+    <tr><td>Cross-platform compatibility</td><td>4</td><td>4</td><td>4</td></tr>
+    <tr><td>Accessibility (contrast, targets)</td><td>4</td><td>4</td><td>4</td></tr>
+    <tr><td>Implementation cost (higher = cheaper)</td><td>4</td><td>3</td><td>4</td></tr>
+    <tr><td>Long-term consistency</td><td>4</td><td>3</td><td>4</td></tr>
+    <tr class="sel"><td>Total</td><td>33</td><td>31</td><td>38</td></tr>
+  </table>
+</main>
+</body>
+</html>

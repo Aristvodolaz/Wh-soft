@@ -1,8 +1,10 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { DataSource } from 'typeorm';
+import { CommandScopeService } from '../../../../../shared/tenant/command-scope.service';
 import { EventBusService } from '../../../../../infrastructure/event-bus/event-bus.service';
 import { AppException } from '../../../../../shared/exceptions/app.exception';
 import { InventoryItem } from '../../../domain/entities/inventory-item.entity';
+import { MovementStatus, MovementType } from '../../../domain/entities/inventory-movement.entity';
 import { Product, ProductUnit } from '../../../domain/entities/product.entity';
 import { InventoryItemRepository } from '../../../infrastructure/repositories/inventory-item.repository';
 import { InventoryMovementRepository } from '../../../infrastructure/repositories/inventory-movement.repository';
@@ -59,12 +61,34 @@ const makeItem = (overrides: Partial<InventoryItem> = {}): InventoryItem => {
   return item;
 };
 
+function movement(id: string, tenantId: string, status: MovementStatus, createdAt: Date) {
+  return {
+    id,
+    tenantId,
+    warehouseId: WH_ID,
+    productId: PRODUCT_ID,
+    inventoryItemId: ITEM_ID,
+    fromCellId: null,
+    toCellId: null,
+    type: MovementType.TRANSFER,
+    status,
+    quantity: 1,
+    reference: null,
+    notes: null,
+    performedBy: null,
+    completedAt: createdAt,
+    createdAt,
+    updatedAt: createdAt,
+  };
+}
+
 // ── suite ─────────────────────────────────────────────────────────────────────
 
 describe('InventoryService', () => {
   let service: InventoryService;
   let productRepository: jest.Mocked<ProductRepository>;
   let inventoryItemRepository: jest.Mocked<InventoryItemRepository>;
+  let movementRepository: jest.Mocked<InventoryMovementRepository>;
   let dataSource: jest.Mocked<DataSource>;
 
   beforeEach(async () => {
@@ -74,9 +98,10 @@ describe('InventoryService', () => {
         {
           provide: ProductRepository,
           useValue: {
-            findAllByTenant: jest.fn(),
+            findActivePage: jest.fn(),
             findById: jest.fn(),
             findByBarcode: jest.fn(),
+            findBySku: jest.fn(),
             existsBySku: jest.fn(),
             save: jest.fn(),
           },
@@ -84,14 +109,14 @@ describe('InventoryService', () => {
         {
           provide: InventoryItemRepository,
           useValue: {
-            findByWarehouse: jest.fn(),
+            findPage: jest.fn(),
             findByProductAndWarehouse: jest.fn(),
             findByCell: jest.fn(),
           },
         },
         {
           provide: InventoryMovementRepository,
-          useValue: { save: jest.fn() },
+          useValue: { save: jest.fn(), findPage: jest.fn() },
         },
         {
           provide: DataSource,
@@ -104,12 +129,17 @@ describe('InventoryService', () => {
           provide: EventBusService,
           useValue: { publish: jest.fn() },
         },
+        {
+          provide: CommandScopeService,
+          useValue: { assertCommand: jest.fn().mockResolvedValue(undefined) },
+        },
       ],
     }).compile();
 
     service = module.get<InventoryService>(InventoryService);
     productRepository = module.get(ProductRepository);
     inventoryItemRepository = module.get(InventoryItemRepository);
+    movementRepository = module.get(InventoryMovementRepository);
     dataSource = module.get(DataSource);
   });
 
@@ -131,6 +161,18 @@ describe('InventoryService', () => {
     it('throws 409 when SKU is already taken', async () => {
       productRepository.existsBySku.mockResolvedValueOnce(true);
       await expect(service.createProduct(TENANT, dto)).rejects.toThrow(AppException);
+    });
+
+    it('tells a taken barcode apart from a server failure', async () => {
+      const taken = { code: '23505', constraint: 'uq_products_barcode_per_tenant' };
+      productRepository.existsBySku.mockResolvedValue(false);
+      productRepository.findById.mockResolvedValue(makeProduct());
+      productRepository.save.mockRejectedValue(taken);
+      const message = 'A barcode already belongs to another product';
+      await expect(service.createProduct(TENANT, dto)).rejects.toThrow(message);
+      await expect(service.updateProduct(TENANT, PRODUCT_ID, { barcode: '1' })).rejects.toThrow(
+        message,
+      );
     });
 
     it('uppercases the SKU', async () => {
@@ -160,10 +202,44 @@ describe('InventoryService', () => {
 
   describe('listInventory', () => {
     it('returns mapped inventory items', async () => {
-      inventoryItemRepository.findByWarehouse.mockResolvedValueOnce([makeItem()]);
+      inventoryItemRepository.findPage.mockResolvedValueOnce([makeItem()]);
       const result = await service.listInventory(TENANT, WH_ID);
-      expect(result).toHaveLength(1);
-      expect(result[0].availableQuantity).toBe(90); // 100 - 10
+      expect(result.items).toHaveLength(1);
+      expect(result.items[0].availableQuantity).toBe(90); // 100 - 10
+    });
+
+    it('includes the product sku and cell code when those relations are loaded', async () => {
+      const item = makeItem();
+      item.product = makeProduct();
+      item.cell = { id: CELL_A, code: 'A-01' } as InventoryItem['cell'];
+      inventoryItemRepository.findPage.mockResolvedValueOnce([item]);
+      const result = await service.listInventory(TENANT, WH_ID);
+      expect(result.items[0].product).toEqual({
+        id: PRODUCT_ID,
+        sku: 'SKU-001',
+        name: 'Widget A',
+        barcode: null,
+      });
+      expect(result.items[0].cell).toEqual({ id: CELL_A, code: 'A-01' });
+    });
+  });
+
+  describe('listMovements', () => {
+    it('returns only completed rows of this tenant and asks the repository with that tenant', async () => {
+      const createdAt = new Date('2026-06-01T12:00:00.000Z');
+      movementRepository.findPage.mockResolvedValueOnce([
+        movement('foreign', 'other-tenant', MovementStatus.COMPLETED, createdAt),
+        movement('pending', TENANT, MovementStatus.PENDING, createdAt),
+        movement('posted', TENANT, MovementStatus.COMPLETED, createdAt),
+      ] as never);
+
+      const page = await service.listMovements(TENANT, { warehouseId: WH_ID, limit: 20 });
+
+      expect(movementRepository.findPage).toHaveBeenCalledWith(
+        expect.objectContaining({ tenantId: TENANT, warehouseId: WH_ID, limit: 21 }),
+      );
+      expect(page.items.map((row) => row.id)).toEqual(['posted']);
+      expect(page.nextCursor).toBeNull();
     });
   });
 
@@ -181,9 +257,22 @@ describe('InventoryService', () => {
       expect(result.inventoryItems).toHaveLength(1);
     });
 
+    it('matches an active product by SKU when the barcode misses', async () => {
+      productRepository.findByBarcode.mockResolvedValueOnce(null);
+      productRepository.findBySku.mockResolvedValueOnce(makeProduct({ sku: 'SKU-001' }));
+      inventoryItemRepository.findByProductAndWarehouse.mockResolvedValueOnce([makeItem()]);
+
+      const result = await service.scan(TENANT, 'sku-001', WH_ID);
+
+      expect(productRepository.findBySku).toHaveBeenCalledWith('sku-001', TENANT);
+      expect(result.matchType).toBe('PRODUCT');
+      expect(result.product?.sku).toBe('SKU-001');
+    });
+
     it('throws 404 when no product or cell matches', async () => {
       productRepository.findByBarcode.mockResolvedValueOnce(null);
       (dataSource.getRepository as jest.Mock).mockReturnValue({
+        find: jest.fn().mockResolvedValue([]),
         findOne: jest.fn().mockResolvedValueOnce(null),
       });
       await expect(service.scan(TENANT, 'UNKNOWN', WH_ID)).rejects.toThrow(AppException);

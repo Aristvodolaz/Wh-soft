@@ -7,11 +7,13 @@ import { KpiSection } from '@/widgets/dashboard/kpi-section'
 import { OrdersChart } from '@/widgets/dashboard/orders-chart'
 import { ActiveTasksPanel } from '@/widgets/dashboard/active-tasks-panel'
 import { Select } from '@/shared/ui/select'
+import { QueryError } from '@/shared/ui/query-error'
 import { formatDate } from '@/shared/lib/format'
 import { useEffect } from 'react'
 
 export default function DashboardPage() {
-  const { data: warehouses } = useWarehouses()
+  const warehousesQuery = useWarehouses()
+  const warehouses = warehousesQuery.data
   const { selectedWarehouseId, setWarehouse } = useAuthStore()
 
   // Auto-select first warehouse if none selected
@@ -22,7 +24,9 @@ export default function DashboardPage() {
   }, [warehouses, selectedWarehouseId, setWarehouse])
 
   const warehouseId = selectedWarehouseId ?? ''
-  const { data: dashboard, isLoading } = useDashboard(warehouseId)
+  const dashboardQuery = useDashboard(warehouseId)
+  const { data: dashboard, isLoading } = dashboardQuery
+  const failed = [warehousesQuery, dashboardQuery].find((q) => q.isLoadingError)
 
   const now = new Date()
   const greeting = now.getHours() < 12 ? 'Доброе утро' : now.getHours() < 18 ? 'Добрый день' : 'Добрый вечер'
@@ -30,9 +34,9 @@ export default function DashboardPage() {
   return (
     <div className="p-6 space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-neutral-900">{greeting}!</h1>
+          <h1 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100">{greeting}!</h1>
           <p className="text-sm text-neutral-500 mt-0.5">{formatDate(now, 'EEEE, d MMMM yyyy')}</p>
         </div>
         <div className="flex items-center gap-3">
@@ -40,6 +44,7 @@ export default function DashboardPage() {
             <Select
               value={selectedWarehouseId ?? ''}
               onChange={(e) => setWarehouse(e.target.value)}
+              aria-label="Склад"
               className="w-52"
             >
               {warehouses.map((w) => (
@@ -52,18 +57,24 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* KPI Cards */}
-      <KpiSection data={dashboard} loading={isLoading} />
+      {failed ? (
+        <QueryError query={failed} />
+      ) : (
+        <>
+          {/* KPI Cards */}
+          <KpiSection data={dashboard} loading={isLoading} />
 
-      {/* Charts row */}
-      <div className="grid grid-cols-3 gap-6">
-        <div className="col-span-2">
-          <OrdersChart data={dashboard?.orders} loading={isLoading} />
-        </div>
-        <div className="col-span-1">
-          <ActiveTasksPanel />
-        </div>
-      </div>
+          {/* Charts row */}
+          <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
+            <div className="xl:col-span-2">
+              <OrdersChart data={dashboard?.orders} loading={isLoading} />
+            </div>
+            <div>
+              <ActiveTasksPanel />
+            </div>
+          </div>
+        </>
+      )}
     </div>
   )
 }

@@ -30,7 +30,7 @@ spec:
       terminationGracePeriodSeconds: 30
       containers:
         - name: wms-api
-          image: wms-platform/api:latest
+          image: wms-platform/api:GIT_SHA
           imagePullPolicy: Always
           ports:
             - containerPort: 3030
@@ -50,7 +50,7 @@ spec:
               cpu: "500m"
           livenessProbe:
             httpGet:
-              path: /api/health
+              path: /api/health/live
               port: 3030
             initialDelaySeconds: 30
             periodSeconds: 15
@@ -58,7 +58,7 @@ spec:
             failureThreshold: 3
           readinessProbe:
             httpGet:
-              path: /api/health
+              path: /api/health/ready
               port: 3030
             initialDelaySeconds: 15
             periodSeconds: 10

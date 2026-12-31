@@ -1,29 +1,34 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import axios from 'axios'
 import { warehouseApi } from './warehouse-api'
 import type { UpdateWarehouseDto, CreateZoneDto, BulkCreateCellsDto } from '@/entities/warehouse/types'
+import { useAuthStore } from '@/features/auth/store/auth-store'
+import { errorMessage } from '@/features/micro/lib/format'
+import { allPages } from '@/shared/lib/all-pages'
 import toast from 'react-hot-toast'
-
-function apiErrorMessage(err: unknown, fallback: string): string {
-  if (!axios.isAxiosError(err)) return fallback
-  const message = err.response?.data?.message
-  if (Array.isArray(message)) return message.join(', ')
-  if (typeof message === 'string' && message.length > 0) return message
-  return fallback
-}
 
 export const warehouseKeys = {
   all: ['warehouses'] as const,
   detail: (id: string) => ['warehouses', id] as const,
   zones: (warehouseId: string) => ['warehouses', warehouseId, 'zones'] as const,
+  // Under 'inventory' so every stock event and stock mutation refreshes the map.
+  cellMap: (warehouseId: string) => ['inventory', 'cell-map', warehouseId] as const,
   cells: (warehouseId: string, zoneId: string) =>
     ['warehouses', warehouseId, 'zones', zoneId, 'cells'] as const,
 }
 
-export function useWarehouses() {
+export function useWarehouses(enabled = true) {
   return useQuery({
+    enabled,
     queryKey: warehouseKeys.all,
-    queryFn: warehouseApi.list,
+    queryFn: async () => {
+      const page = await allPages(warehouseApi.list)
+      // The remembered warehouse may be closed or no longer allowed: the field showed the first one of the list
+      // while the page asked for the remembered one and looked empty.
+      const { selectedWarehouseId, setWarehouse } = useAuthStore.getState()
+      if (page.items.length && !page.items.some((w) => w.id === selectedWarehouseId)) setWarehouse(page.items[0].id)
+      return page
+    },
+    select: (page) => page.items,
   })
 }
 
@@ -43,7 +48,7 @@ export function useCreateWarehouse() {
       qc.invalidateQueries({ queryKey: warehouseKeys.all })
       toast.success('Склад создан')
     },
-    onError: () => toast.error('Ошибка создания склада'),
+    onError: (error) => toast.error(errorMessage(error)),
   })
 }
 
@@ -56,7 +61,7 @@ export function useUpdateWarehouse() {
       qc.invalidateQueries({ queryKey: warehouseKeys.detail(vars.id) })
       toast.success('Склад обновлён')
     },
-    onError: (err) => toast.error(apiErrorMessage(err, 'Ошибка обновления')),
+    onError: (error) => toast.error(errorMessage(error)),
   })
 }
 
@@ -68,6 +73,15 @@ export function useZones(warehouseId: string) {
   })
 }
 
+export function useCellMap(warehouseId: string) {
+  return useQuery({
+    queryKey: warehouseKeys.cellMap(warehouseId),
+    queryFn: () => warehouseApi.listCellMap(warehouseId),
+    enabled: !!warehouseId,
+    refetchInterval: 60_000,
+  })
+}
+
 export function useCreateZone() {
   const qc = useQueryClient()
   return useMutation({
@@ -76,7 +90,34 @@ export function useCreateZone() {
       qc.invalidateQueries({ queryKey: warehouseKeys.zones(vars.warehouseId) })
       toast.success('Зона создана')
     },
-    onError: () => toast.error('Ошибка создания зоны'),
+    onError: (error) => toast.error(errorMessage(error)),
+  })
+}
+
+export function useUpdateZone() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: warehouseApi.updateZone,
+    onSuccess: (_, vars) => {
+      qc.invalidateQueries({ queryKey: warehouseKeys.zones(vars.warehouseId) })
+      // Slotting and replenishment choose cells by the zone type.
+      qc.invalidateQueries({ queryKey: ['optimization'] })
+      toast.success('Зона изменена')
+    },
+    onError: (error) => toast.error(errorMessage(error)),
+  })
+}
+
+export function useDeleteZone() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: warehouseApi.deleteZone,
+    onSuccess: (_, vars) => {
+      qc.invalidateQueries({ queryKey: warehouseKeys.zones(vars.warehouseId) })
+      qc.invalidateQueries({ queryKey: warehouseKeys.cellMap(vars.warehouseId) })
+      toast.success('Зона удалена')
+    },
+    onError: (error) => toast.error(errorMessage(error)),
   })
 }
 
@@ -95,8 +136,24 @@ export function useBulkCreateCells() {
       warehouseApi.bulkCreateCells(dto),
     onSuccess: (data, vars) => {
       qc.invalidateQueries({ queryKey: warehouseKeys.zones(vars.warehouseId) })
-      toast.success(`Создано ${data.created} ячеек`)
+      qc.invalidateQueries({ queryKey: warehouseKeys.cellMap(vars.warehouseId) })
+      qc.invalidateQueries({ queryKey: warehouseKeys.cells(vars.warehouseId, vars.zoneId) })
+      toast.success(`Создано ячеек: ${data.created}`)
     },
-    onError: () => toast.error('Ошибка создания ячеек'),
+    onError: (error) => toast.error(errorMessage(error)),
+  })
+}
+
+export function useUpdateCellLimits() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: warehouseApi.updateCellLimits,
+    onSuccess: ({ updated }, vars) => {
+      qc.invalidateQueries({ queryKey: warehouseKeys.cells(vars.warehouseId, vars.zoneId) })
+      qc.invalidateQueries({ queryKey: warehouseKeys.cellMap(vars.warehouseId) })
+      qc.invalidateQueries({ queryKey: ['optimization'] })
+      toast.success(`Изменено ячеек: ${updated}`)
+    },
+    onError: (err) => toast.error(errorMessage(err)),
   })
 }

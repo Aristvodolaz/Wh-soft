@@ -1,0 +1,29 @@
+{
+  "typography": {
+    "fontFamily": {
+      "$type": "fontFamily",
+      "sans": { "$value": "DM Sans, system-ui, sans-serif" },
+      "mono": { "$value": "IBM Plex Mono, Menlo, monospace" }
+    },
+    "fontWeight": {
+      "$type": "fontWeight",
+      "regular": { "$value": 400 }, "medium": { "$value": 500 }, "semibold": { "$value": 600 }, "bold": { "$value": 700 }
+    },
+    "fontSize": {
+      "$type": "dimension",
+      "11": { "$value": "11px" }, "13": { "$value": "13px" }, "14": { "$value": "14px" }, "15": { "$value": "15px" },
+      "16": { "$value": "16px" }, "17": { "$value": "17px" }, "20": { "$value": "20px" }, "24": { "$value": "24px" },
+      "30": { "$value": "30px" }, "36": { "$value": "36px" }
+    },
+    "lineHeight": {
+      "$type": "dimension",
+      "16": { "$value": "16px" }, "20": { "$value": "20px" }, "22": { "$value": "22px" }, "24": { "$value": "24px" },
+      "26": { "$value": "26px" }, "28": { "$value": "28px" }, "32": { "$value": "32px" }, "38": { "$value": "38px" },
+      "44": { "$value": "44px" }
+    },
+    "letterSpacing": {
+      "$type": "dimension",
+      "tight": { "$value": "-0.02em" }, "normal": { "$value": "0em" }, "wide": { "$value": "0.08em" }
+    }
+  }
+}

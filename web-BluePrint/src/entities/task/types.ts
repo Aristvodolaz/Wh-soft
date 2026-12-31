@@ -8,6 +8,8 @@ export enum TaskType {
   COUNT = 'COUNT',
   INSPECT = 'INSPECT',
   REPLENISH = 'REPLENISH',
+  LOAD = 'LOAD',
+  SHIP = 'SHIP',
 }
 
 export enum TaskStatus {
@@ -76,6 +78,18 @@ export interface AssignTaskDto {
 
 export interface CompleteTaskDto {
   notes?: string
+  /** The scanned cell where the goods were put (PUT_AWAY, RECEIVE). */
+  cellId?: string
+  quantity?: number
+  /** The scanned stock row (PUT_AWAY, COUNT). */
+  inventoryItemId?: string
+  /** COUNT: its quantity at the moment of the scan. */
+  expectedQuantity?: number
+  /** RECEIVE: the scanned product and what is written on it. */
+  productId?: string
+  lotNumber?: string
+  serialNumber?: string
+  expiryDate?: string
 }
 
 /** Human-readable labels */
@@ -104,4 +118,6 @@ export const TASK_TYPE_LABELS: Record<TaskType, string> = {
   [TaskType.COUNT]: 'Инвентаризация',
   [TaskType.INSPECT]: 'Проверка',
   [TaskType.REPLENISH]: 'Пополнение',
+  [TaskType.LOAD]: 'Погрузка',
+  [TaskType.SHIP]: 'Отгрузка',
 }

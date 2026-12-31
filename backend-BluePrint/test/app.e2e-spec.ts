@@ -1,28 +1,12 @@
-import { INestApplication, ValidationPipe } from '@nestjs/common';
-import { Test, TestingModule } from '@nestjs/testing';
+import { INestApplication } from '@nestjs/common';
 import * as request from 'supertest';
-import { AppModule } from '../src/app.module';
+import { createE2eApp } from './create-e2e-app';
 
 describe('WMS Platform API (e2e)', () => {
   let app: INestApplication;
 
   beforeAll(async () => {
-    const moduleFixture: TestingModule = await Test.createTestingModule({
-      imports: [AppModule],
-    }).compile();
-
-    app = moduleFixture.createNestApplication();
-
-    app.setGlobalPrefix('api');
-    app.useGlobalPipes(
-      new ValidationPipe({
-        whitelist: true,
-        transform: true,
-        forbidNonWhitelisted: true,
-      }),
-    );
-
-    await app.init();
+    app = await createE2eApp();
   });
 
   afterAll(async () => {
@@ -42,7 +26,7 @@ describe('WMS Platform API (e2e)', () => {
 
   describe('Not Found', () => {
     it('GET /api/unknown should return 404', () => {
-      return request(app.getHttpServer()).get('/api/unknown-route').expect(404);
+      return request(app.getHttpServer()).get('/api/v1/unknown-route').expect(404);
     });
   });
 });

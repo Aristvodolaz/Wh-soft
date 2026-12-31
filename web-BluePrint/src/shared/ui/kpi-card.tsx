@@ -1,5 +1,6 @@
 import { cn } from '@/shared/lib/cn'
 import { TrendingUp, TrendingDown, Minus } from 'lucide-react'
+import { Skeleton } from './skeleton'
 import { Card } from './card'
 
 interface KpiCardProps {
@@ -19,9 +20,9 @@ export function KpiCard({ title, value, trend, icon, accent = 'none', className,
   if (loading) {
     return (
       <Card className={cn('p-5', className)}>
-        <div className="skeleton h-4 w-24 rounded mb-3" />
-        <div className="skeleton h-9 w-16 rounded mb-2" />
-        <div className="skeleton h-3 w-20 rounded" />
+        <Skeleton className="h-4 w-24 mb-3" />
+        <Skeleton className="h-9 w-16 mb-2" />
+        <Skeleton className="h-3 w-20" />
       </Card>
     )
   }
@@ -31,11 +32,11 @@ export function KpiCard({ title, value, trend, icon, accent = 'none', className,
 
   return (
     <Card accent={accent} className={cn('p-5', className)}>
-      <div className="flex items-start justify-between mb-3">
-        <p className="text-sm text-neutral-500">{title}</p>
-        {icon && <div className="text-neutral-400">{icon}</div>}
+      <div className="flex items-start justify-between gap-2 mb-3">
+        <p className="min-w-0 hyphens-auto text-sm text-[color:var(--ds-color-text-secondary)]">{title}</p>
+        {icon && <div className="shrink-0 text-neutral-400">{icon}</div>}
       </div>
-      <p className="text-4xl font-bold text-neutral-900 mb-1">{value}</p>
+      <p className="text-4xl font-bold text-[color:var(--ds-color-text-primary)] mb-1">{value}</p>
       {trend && (
         <div
           className={cn(

@@ -57,6 +57,25 @@ export class CellRepository {
     return result;
   }
 
+  async updateLimits(
+    zoneId: string,
+    tenantId: string,
+    limits: Partial<Pick<Cell, 'maxWeight' | 'maxVolume' | 'lengthCm' | 'widthCm' | 'heightCm'>>,
+    codeContains = '',
+  ): Promise<number> {
+    const result = await this.repo
+      .createQueryBuilder()
+      .update()
+      .set(limits)
+      .where('zone_id = :zoneId AND tenant_id = :tenantId AND strpos(code, :codeContains) > 0', {
+        zoneId,
+        tenantId,
+        codeContains,
+      })
+      .execute();
+    return result.affected ?? 0;
+  }
+
   async countByWarehouse(warehouseId: string, tenantId: string): Promise<number> {
     return this.repo.count({ where: { warehouseId, tenantId } });
   }

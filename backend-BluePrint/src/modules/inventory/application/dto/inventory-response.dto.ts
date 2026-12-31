@@ -25,12 +25,26 @@ export class ProductResponseDto {
 
 // ── Inventory Item ────────────────────────────────────────────────────────────
 
+export class StockProductDto {
+  @ApiProperty() id: string;
+  @ApiProperty() sku: string;
+  @ApiProperty() name: string;
+  @ApiPropertyOptional() barcode: string | null;
+}
+
+export class StockCellDto {
+  @ApiProperty() id: string;
+  @ApiProperty() code: string;
+}
+
 export class InventoryItemResponseDto {
   @ApiProperty() id: string;
   @ApiProperty() tenantId: string;
   @ApiProperty() warehouseId: string;
   @ApiProperty() productId: string;
+  @ApiPropertyOptional({ type: StockProductDto }) product?: StockProductDto;
   @ApiPropertyOptional() cellId: string | null;
+  @ApiPropertyOptional({ type: StockCellDto }) cell?: StockCellDto;
   @ApiProperty() quantity: number;
   @ApiProperty() reservedQuantity: number;
   @ApiProperty({ description: 'quantity - reservedQuantity' }) availableQuantity: number;
@@ -57,6 +71,11 @@ export class ScanResultDto {
   @ApiPropertyOptional({ type: [InventoryItemResponseDto] })
   inventoryItems?: InventoryItemResponseDto[];
 
+  @ApiPropertyOptional({
+    description: 'Cell id when matchType is CELL (needed to complete receive/put-away tasks).',
+  })
+  cellId?: string;
+
   @ApiPropertyOptional({ description: 'Cell code when matchType is CELL.' })
   cellCode?: string;
 
@@ -80,7 +99,21 @@ export class MovementResponseDto {
   @ApiPropertyOptional() reference: string | null;
   @ApiPropertyOptional() notes: string | null;
   @ApiPropertyOptional() performedBy: string | null;
+  @ApiPropertyOptional({ description: 'Employee name. Only in the movement list.' })
+  performerName?: string | null;
+  @ApiPropertyOptional() sku?: string | null;
+  @ApiPropertyOptional() productName?: string | null;
+  @ApiPropertyOptional() fromCellCode?: string | null;
+  @ApiPropertyOptional() toCellCode?: string | null;
+  @ApiPropertyOptional() lotNumber?: string | null;
+  @ApiPropertyOptional() serialNumber?: string | null;
+  @ApiPropertyOptional() expiryDate?: Date | string | null;
   @ApiPropertyOptional() completedAt: Date | null;
   @ApiProperty() createdAt: Date;
   @ApiProperty() updatedAt: Date;
+}
+
+export class MovementPageDto {
+  @ApiProperty({ type: [MovementResponseDto] }) items: MovementResponseDto[];
+  @ApiProperty({ nullable: true }) nextCursor: string | null;
 }

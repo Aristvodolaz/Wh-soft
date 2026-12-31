@@ -1,61 +1,67 @@
 'use client'
 
+import { useParams } from 'next/navigation'
 import { useState } from 'react'
-import { useOrder, useOrderTransition } from '@/features/orders/api/use-orders'
+import { useOrder } from '@/features/orders/api/use-orders'
 import { FullPageSpinner } from '@/shared/ui/spinner'
 import { EmptyState } from '@/shared/ui/empty-state'
+import { QueryError } from '@/shared/ui/query-error'
 import { Badge } from '@/shared/ui/badge'
-import { Button } from '@/shared/ui/button'
 import { Card } from '@/shared/ui/card'
-import { BarcodeScanner } from '@/shared/ui/barcode-scanner'
+import { BarcodeScanner } from '@/widgets/inventory/barcode-scanner'
 import Link from 'next/link'
 import { ArrowLeft, Package, CheckCircle } from 'lucide-react'
 import { OrderStatus, ORDER_STATUS_LABELS } from '@/entities/order/types'
+import { ordersApi } from '@/features/orders/api/orders-api'
+import { PickProgress } from './pick-progress'
+import { errorMessage, UNIT_LABEL } from '@/features/micro/lib/format'
 import toast from 'react-hot-toast'
 import { cn } from '@/shared/lib/cn'
 
-export default function PickingPage({ params }: { params: { id: string } }) {
-  const { id } = params
-  const { data: order, isLoading } = useOrder(id)
-  const transitions = useOrderTransition()
-  const [picked, setPicked] = useState<Set<string>>(new Set())
+export default function PickingPage() {
+  const { id } = useParams<{ id: string }>()
+  const orderQuery = useOrder(id)
+  const { data: order, isLoading, refetch } = orderQuery
+  const [scanError, setScanError] = useState<string | null>(null)
 
   if (isLoading) return <FullPageSpinner />
+  if (orderQuery.isLoadingError) return <QueryError query={orderQuery} title="Не удалось загрузить заказ" />
   if (!order) return <div className="p-6"><EmptyState title="Заказ не найден" /></div>
 
-  const allPicked = order.items.length > 0 && picked.size === order.items.length
+  const items = order.items ?? []
+  const pickedCount = items.reduce((sum, item) => sum + (item.pickedQuantity ?? 0), 0)
+  const totalCount = items.reduce((sum, item) => sum + item.requestedQuantity, 0)
+  const allPicked = totalCount > 0 && pickedCount >= totalCount
 
-  const togglePick = (itemId: string) => {
-    setPicked((prev) => {
-      const next = new Set(prev)
-      if (next.has(itemId)) next.delete(itemId)
-      else next.add(itemId)
-      return next
-    })
-  }
-
-  const onScan = (barcode: string) => {
-    const item = order.items.find(
-      (i) => i.product?.sku === barcode
-    )
+  const onScan = async (barcode: string) => {
+    const code = barcode.trim()
+    // A GS1 code carries an EAN-13 with a leading zero. A product on two lines goes to the one still open.
+    const ean = /^0\d{13}$/.test(code) ? code.slice(1) : code
+    const matching = items.filter((line) => line.product && [line.product.sku, line.product.barcode].some((v) => v === code || v === ean))
+    const item = matching.find((line) => (line.pickedQuantity ?? 0) < line.requestedQuantity) ?? matching[0]
     if (!item) {
-      toast.error(`Товар не найден в заказе: ${barcode}`)
+      const message = `Товар не найден в заказе: ${barcode}`
+      setScanError(message)
+      toast.error(message)
       return
     }
-    if (picked.has(item.id)) {
-      toast(`Уже отсканировано: ${item.product?.name}`, { icon: '✓' })
-      return
+    try {
+      await ordersApi.pick(order.id, {
+        commandId: crypto.randomUUID(),
+        barcode: code,
+        quantity: 1,
+        orderItemId: item.id,
+      })
+      setScanError(null)
+      await refetch()
+      toast.success(`Собрано: ${item.product?.name ?? code}`)
+    } catch (error) {
+      const message = errorMessage(error)
+      setScanError(message)
+      toast.error(message)
     }
-    setPicked((prev) => new Set([...prev, item.id]))
-    toast.success(`Собрано: ${item.product?.name}`)
   }
 
-  const onMarkPicked = () => {
-    transitions.markPicked.mutate(order.id)
-  }
-
-  const pickedCount = picked.size
-  const totalCount = order.items.length
   const progress = totalCount > 0 ? Math.round((pickedCount / totalCount) * 100) : 0
 
   return (
@@ -67,12 +73,12 @@ export default function PickingPage({ params }: { params: { id: string } }) {
           Заказ {order.orderNumber ?? order.id.slice(0, 8)}
         </Link>
         <span>/</span>
-        <span className="text-neutral-900 font-medium">Сборка</span>
+        <span className="text-neutral-900 dark:text-neutral-100 font-medium">Сборка</span>
       </div>
 
       <div className="flex items-start justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-neutral-900">Лист сборки</h1>
+          <h1 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100">Лист сборки</h1>
           <p className="text-sm text-neutral-500 mt-0.5">
             {order.orderNumber} · {order.customerName ?? 'Нет получателя'}
           </p>
@@ -84,11 +90,8 @@ export default function PickingPage({ params }: { params: { id: string } }) {
 
       {/* Progress */}
       <Card className="p-4">
-        <div className="flex items-center justify-between mb-2">
-          <span className="text-sm font-medium text-neutral-700">Прогресс сборки</span>
-          <span className="text-sm font-bold text-neutral-900">{pickedCount} / {totalCount}</span>
-        </div>
-        <div className="h-2 bg-neutral-100 rounded-full overflow-hidden">
+        <PickProgress picked={pickedCount} total={totalCount} />
+        <div className="h-2 bg-neutral-100 dark:bg-neutral-700 rounded-full overflow-hidden mt-2">
           <div
             className={cn(
               'h-full rounded-full transition-all duration-300',
@@ -105,23 +108,22 @@ export default function PickingPage({ params }: { params: { id: string } }) {
         onScan={onScan}
       />
 
+      {scanError && <p className="text-sm text-danger-700 dark:text-danger-400">{scanError}</p>}
+
       {/* Items checklist */}
-      {order.items.length === 0 ? (
+      {items.length === 0 ? (
         <EmptyState title="Нет позиций" description="В заказе нет товаров для сборки" />
       ) : (
         <div className="space-y-2">
-          {order.items.map((item) => {
-            const isPicked = picked.has(item.id)
+          {items.map((item) => {
+            const pickedNow = item.pickedQuantity ?? 0
+            const isPicked = pickedNow >= item.requestedQuantity
             return (
-              <button
+              <div
                 key={item.id}
-                type="button"
-                onClick={() => togglePick(item.id)}
                 className={cn(
-                  'w-full flex items-center gap-4 p-4 rounded-lg border-2 text-left transition-all',
-                  isPicked
-                    ? 'border-success-500 bg-success-50'
-                    : 'border-neutral-200 bg-white hover:border-neutral-300'
+                  'w-full flex items-center gap-4 p-4 rounded-lg border-2 text-left',
+                  isPicked ? 'border-success-500 bg-success-50 dark:bg-success-950' : 'border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800'
                 )}
               >
                 <div
@@ -140,7 +142,7 @@ export default function PickingPage({ params }: { params: { id: string } }) {
                     <span
                       className={cn(
                         'font-medium text-sm',
-                        isPicked ? 'text-success-800 line-through' : 'text-neutral-900'
+                        isPicked ? 'text-success-800 dark:text-success-400 line-through' : 'text-neutral-900 dark:text-neutral-100'
                       )}
                     >
                       {item.product?.name ?? item.productId}
@@ -151,29 +153,21 @@ export default function PickingPage({ params }: { params: { id: string } }) {
                   </div>
                 </div>
                 <div className="shrink-0 text-right">
-                  <div className="text-lg font-bold text-neutral-900">
-                    {item.requestedQuantity}
+                  <div className="text-lg font-bold text-neutral-900 dark:text-neutral-100">
+                    {pickedNow}/{item.requestedQuantity}
                   </div>
-                  <div className="text-xs text-neutral-400">{item.product?.unit ?? 'шт'}</div>
+                  <div className="text-xs text-neutral-400">{UNIT_LABEL[item.product?.unit ?? 'PIECE']}</div>
                 </div>
-              </button>
+              </div>
             )
           })}
         </div>
       )}
 
-      {/* Action */}
-      {order.status === OrderStatus.IN_PICKING && (
-        <div className="flex justify-end pt-2">
-          <Button
-            onClick={onMarkPicked}
-            disabled={!allPicked}
-            loading={transitions.markPicked.isPending}
-          >
-            <CheckCircle className="h-4 w-4 mr-1" />
-            Завершить сборку ({pickedCount}/{totalCount})
-          </Button>
-        </div>
+      {allPicked && (
+        <p className="text-sm text-success-700 dark:text-success-400">
+          Собрано полностью. Создано задание на отгрузку.
+        </p>
       )}
     </div>
   )

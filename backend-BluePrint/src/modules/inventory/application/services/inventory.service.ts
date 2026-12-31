@@ -2,9 +2,26 @@ import { Injectable, Logger } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { EventBusService } from '../../../../infrastructure/event-bus/event-bus.service';
 import { AppException } from '../../../../shared/exceptions/app.exception';
+import {
+  assertStockPermission,
+  stockPermissionForMovement,
+} from '../../../../shared/authz/stock-permissions';
+import { CommandScopeService } from '../../../../shared/tenant/command-scope.service';
 import { Cell } from '../../../warehouse/domain/entities/cell.entity';
 import { InventoryItem } from '../../domain/entities/inventory-item.entity';
-import { InventoryMovement, MovementStatus } from '../../domain/entities/inventory-movement.entity';
+import { MovementStatus, MovementType } from '../../domain/entities/inventory-movement.entity';
+import { applyStockMove, SavedMovement } from './stock-move';
+import { localDateStartToUtcIso } from '../../../orders/infrastructure/repositories/order.repository';
+import { applyStockAdjustment } from './stock-adjust';
+import { lockItemTasks, syncItemTasks } from '../../../tasks/application/services/order-tasks';
+import { rowsOf } from '../../../../shared/database/rows-of';
+import {
+  decodeMovementCursor,
+  includesTerm,
+  ListQuery,
+  pageMovements,
+  sliceList,
+} from './movement-page';
 import { Product } from '../../domain/entities/product.entity';
 import { InventoryItemRepository } from '../../infrastructure/repositories/inventory-item.repository';
 import { InventoryMovementRepository } from '../../infrastructure/repositories/inventory-movement.repository';
@@ -14,6 +31,7 @@ import { MoveInventoryDto } from '../dto/move-inventory.dto';
 import { UpdateProductDto } from '../dto/update-product.dto';
 import {
   InventoryItemResponseDto,
+  MovementPageDto,
   MovementResponseDto,
   ProductResponseDto,
   ScanResultDto,
@@ -29,13 +47,34 @@ export class InventoryService {
     private readonly movementRepository: InventoryMovementRepository,
     private readonly dataSource: DataSource,
     private readonly eventBus: EventBusService,
+    private readonly scope: CommandScopeService,
   ) {}
 
   // ── Products ────────────────────────────────────────────────────────────────
 
-  async listProducts(tenantId: string): Promise<ProductResponseDto[]> {
-    const products = await this.productRepository.findAllByTenant(tenantId);
-    return products.map(this.toProductResponse);
+  async listProducts(
+    tenantId: string,
+    query: ListQuery = {},
+  ): Promise<{ items: ProductResponseDto[]; nextCursor: string | null }> {
+    const products = await this.productRepository.findActivePage(tenantId, query);
+    const mapped = products.map((product) => this.toProductResponse(product));
+    let page: { items: ProductResponseDto[]; nextCursor: string | null };
+    try {
+      page = sliceList(mapped, query, (product) =>
+        includesTerm(query.search, [product.sku, product.name, product.barcode]),
+      );
+    } catch {
+      throw AppException.unprocessable('Invalid list cursor');
+    }
+    const code = query.search?.trim();
+    const exact = code ? await this.productRepository.findExact(code, tenantId) : null;
+    if (!exact) return page;
+    // «SKU-1» must not hide behind a thousand newer «SKU-1…»: it opens the first page and is not repeated later.
+    const others = page.items.filter((product) => product.id !== exact.id);
+    return {
+      items: query.cursor ? others : [this.toProductResponse(exact), ...others],
+      nextCursor: page.nextCursor,
+    };
   }
 
   async createProduct(tenantId: string, dto: CreateProductDto): Promise<ProductResponseDto> {
@@ -59,7 +98,7 @@ export class InventoryService {
       isActive: true,
     });
 
-    const saved = await this.productRepository.save(product);
+    const saved = await this.saveProduct(product);
     this.logger.log(`Product "${saved.sku}" created for tenant ${tenantId}`);
     return this.toProductResponse(saved);
   }
@@ -97,14 +136,109 @@ export class InventoryService {
     if (dto.attributes !== undefined) product.attributes = dto.attributes;
     if (dto.isActive !== undefined) product.isActive = dto.isActive;
 
-    return this.toProductResponse(await this.productRepository.save(product));
+    return this.toProductResponse(await this.saveProduct(product));
+  }
+
+  /** The index on the barcode is the check: a look-up first would still let two requests through. */
+  private async saveProduct(product: Product): Promise<Product> {
+    try {
+      return await this.productRepository.save(product);
+    } catch (error) {
+      if ((error as { constraint?: string }).constraint === 'uq_products_barcode_per_tenant')
+        throw AppException.conflict('A barcode already belongs to another product');
+      throw error;
+    }
   }
 
   // ── Inventory items ─────────────────────────────────────────────────────────
 
-  async listInventory(tenantId: string, warehouseId: string): Promise<InventoryItemResponseDto[]> {
-    const items = await this.inventoryItemRepository.findByWarehouse(warehouseId, tenantId);
-    return items.map(this.toItemResponse);
+  async listInventory(
+    tenantId: string,
+    warehouseId: string,
+    query: ListQuery = {},
+  ): Promise<{ items: InventoryItemResponseDto[]; nextCursor: string | null }> {
+    const items = await this.inventoryItemRepository.findPage(warehouseId, tenantId, query);
+    const mapped = items.map((item) => this.toItemResponse(item));
+    try {
+      return sliceList(mapped, query, (item) =>
+        includesTerm(query.search, [
+          item.product?.sku,
+          item.product?.name,
+          item.lotNumber,
+          item.serialNumber,
+          item.cell?.code,
+        ]),
+      );
+    } catch {
+      throw AppException.unprocessable('Invalid list cursor');
+    }
+  }
+
+  async listMovements(
+    tenantId: string,
+    query: {
+      warehouseId: string;
+      inventoryItemId?: string;
+      type?: string;
+      productId?: string;
+      performedBy?: string;
+      zoneId?: string;
+      /** Local calendar days, YYYY-MM-DD, in `timezone`; the end day is not included. */
+      start?: string;
+      endExclusive?: string;
+      timezone?: string;
+      cursor?: string;
+      limit?: number;
+    },
+  ): Promise<MovementPageDto> {
+    const limit = Math.min(
+      100,
+      Math.max(1, query.limit && Number.isInteger(query.limit) ? query.limit : 50),
+    );
+    let cursor: { createdAt: string; id: string } | undefined;
+    if (query.cursor) {
+      try {
+        cursor = decodeMovementCursor(query.cursor);
+      } catch {
+        throw AppException.unprocessable('Invalid movement cursor');
+      }
+    }
+    const type =
+      query.type && Object.values(MovementType).includes(query.type as MovementType)
+        ? (query.type as MovementType)
+        : undefined;
+    if (query.type && !type) throw AppException.unprocessable('Unknown movement type');
+    const rows = await this.movementRepository.findPage({
+      tenantId,
+      warehouseId: query.warehouseId,
+      inventoryItemId: query.inventoryItemId,
+      type,
+      productId: query.productId,
+      performedBy: query.performedBy,
+      zoneId: query.zoneId,
+      startUtc: dayStart(query.start, query.timezone),
+      endUtc: dayStart(query.endExclusive, query.timezone),
+      cursor,
+      limit: limit + 1,
+    });
+    const visible = rows.filter(
+      (row) => row.tenantId === tenantId && row.status === MovementStatus.COMPLETED,
+    );
+    return pageMovements(
+      visible.map((row) => ({
+        ...this.toMovementResponse(row),
+        performerName: row.performerName ?? null,
+        sku: row.product?.sku ?? null,
+        productName: row.product?.name ?? null,
+        fromCellCode: row.fromCell?.code ?? null,
+        toCellCode: row.toCell?.code ?? null,
+        // Shipments and adjustments do not copy the lot into the movement; the stock row has it.
+        lotNumber: row.lotNumber ?? row.inventoryItem?.lotNumber ?? null,
+        serialNumber: row.serialNumber ?? row.inventoryItem?.serialNumber ?? null,
+        expiryDate: row.expiryDate ?? row.inventoryItem?.expiryDate ?? null,
+      })),
+      limit,
+    );
   }
 
   // ── Scan ─────────────────────────────────────────────────────────────────────
@@ -116,7 +250,9 @@ export class InventoryService {
    */
   async scan(tenantId: string, barcode: string, warehouseId: string): Promise<ScanResultDto> {
     // 1. Try product barcode
-    const product = await this.productRepository.findByBarcode(barcode, tenantId);
+    const byBarcode = await this.productRepository.findByBarcode(barcode, tenantId);
+    const bySku = byBarcode ? null : await this.productRepository.findBySku(barcode, tenantId);
+    const product = byBarcode ?? (bySku?.isActive ? bySku : null);
     if (product) {
       const items = await this.inventoryItemRepository.findByProductAndWarehouse(
         product.id,
@@ -131,14 +267,26 @@ export class InventoryService {
     }
 
     // 2. Try cell barcode (cross-module query via DataSource)
-    const cell = await this.dataSource
-      .getRepository(Cell)
-      .findOne({ where: { barcode, warehouseId, tenantId }, relations: ['zone'] });
+    const cells = this.dataSource.getRepository(Cell);
+    let cell = await cells.findOne({
+      where: { barcode, warehouseId, tenantId },
+      relations: ['zone'],
+    });
+    if (!cell) {
+      // A label without a barcode carries the cell code. Codes repeat between zones: two matches are no match.
+      const byCode = await cells.find({
+        where: { code: barcode, warehouseId, tenantId },
+        relations: ['zone'],
+        take: 2,
+      });
+      if (byCode.length === 1) cell = byCode[0];
+    }
 
     if (cell) {
       const items = await this.inventoryItemRepository.findByCell(cell.id, tenantId);
       return {
         matchType: 'CELL',
+        cellId: cell.id,
         cellCode: cell.code,
         zoneCode: cell.zone?.code,
         inventoryItems: items.map(this.toItemResponse),
@@ -163,126 +311,96 @@ export class InventoryService {
     tenantId: string,
     performedBy: string,
     dto: MoveInventoryDto,
+    manager?: { query: (text: string, params?: unknown[]) => Promise<unknown> },
   ): Promise<MovementResponseDto> {
-    const movement = await this.dataSource.transaction(async (manager) => {
-      // Lock source item for update
-      const sourceItem = await manager
-        .getRepository(InventoryItem)
-        .createQueryBuilder('item')
-        .setLock('pessimistic_write')
-        .where('item.id = :id AND item.tenant_id = :tenantId', {
-          id: dto.inventoryItemId,
-          tenantId,
-        })
-        .getOne();
-
-      if (!sourceItem) throw AppException.notFound('InventoryItem', dto.inventoryItemId);
-
-      if (sourceItem.warehouseId !== dto.warehouseId) {
-        throw AppException.unprocessable(
-          'Inventory item does not belong to the specified warehouse',
-        );
-      }
-
-      if (dto.fromCellId && sourceItem.cellId !== dto.fromCellId) {
-        throw AppException.unprocessable(
-          'fromCellId does not match the current location of the inventory item',
-        );
-      }
-
-      if (sourceItem.availableQuantity < dto.quantity) {
-        throw AppException.unprocessable(
-          `Insufficient available stock. Requested: ${dto.quantity}, Available: ${sourceItem.availableQuantity}`,
-        );
-      }
-
-      // Deduct from source
-      sourceItem.quantity -= dto.quantity;
-      await manager.save(InventoryItem, sourceItem);
-
-      // Clear cell occupancy when fully emptied
-      if (sourceItem.cellId && sourceItem.quantity === 0) {
-        await manager.getRepository(Cell).update({ id: sourceItem.cellId }, { isOccupied: false });
-      }
-
-      // Find or create destination inventory item
-      let destItem: InventoryItem | null = null;
-      if (dto.toCellId) {
-        destItem = await manager.getRepository(InventoryItem).findOne({
-          where: {
-            productId: sourceItem.productId,
-            cellId: dto.toCellId,
-            warehouseId: dto.warehouseId,
-            tenantId,
-          },
-        });
-
-        if (!destItem) {
-          destItem = manager.getRepository(InventoryItem).create({
-            tenantId,
-            warehouseId: dto.warehouseId,
-            productId: sourceItem.productId,
-            cellId: dto.toCellId,
-            quantity: 0,
-            reservedQuantity: 0,
-            lotNumber: sourceItem.lotNumber,
-            expiryDate: sourceItem.expiryDate,
-            costPrice: sourceItem.costPrice,
-          });
-        }
-
-        destItem.quantity += dto.quantity;
-        await manager.save(InventoryItem, destItem);
-
-        // Mark destination cell as occupied
-        await manager.getRepository(Cell).update({ id: dto.toCellId }, { isOccupied: true });
-      }
-
-      // Record the movement
-      const mov = manager.getRepository(InventoryMovement).create({
+    // Checked here, not only on the route: sync INVENTORY_MOVE reaches this method too.
+    await assertStockPermission(
+      manager ?? this.dataSource,
+      tenantId,
+      performedBy,
+      stockPermissionForMovement(dto.type),
+    );
+    await this.scope.assertCommand(
+      {
         tenantId,
         warehouseId: dto.warehouseId,
-        productId: sourceItem.productId,
-        inventoryItemId: sourceItem.id,
-        fromCellId: dto.fromCellId ?? sourceItem.cellId,
-        toCellId: dto.toCellId ?? null,
+        cellIds: [dto.fromCellId, dto.toCellId],
+        destinationCellId: dto.toCellId,
+        inventoryItemId: dto.inventoryItemId,
+        movementType: dto.type,
+      },
+      manager,
+    );
+    const run = async (tx: { query: (text: string, params?: unknown[]) => Promise<unknown> }) => {
+      const sql = {
+        query: async (text: string, params?: unknown[]) => rowsOf(await tx.query(text, params)),
+      };
+      await lockItemTasks(sql, tenantId, dto.inventoryItemId);
+      const moved = await applyStockMove(sql, {
+        tenantId,
+        warehouseId: dto.warehouseId,
+        inventoryItemId: dto.inventoryItemId,
         type: dto.type,
-        status: MovementStatus.COMPLETED,
         quantity: dto.quantity,
-        reference: dto.reference ?? null,
-        notes: dto.notes ?? null,
+        fromCellId: dto.fromCellId,
+        toCellId: dto.toCellId,
         performedBy,
-        completedAt: new Date(),
+        reference: dto.reference,
+        notes: dto.notes,
+        commandId: dto.commandId,
       });
-
-      return manager.save(InventoryMovement, mov);
-    });
+      await syncItemTasks(sql, { tenantId, inventoryItemId: dto.inventoryItemId, performedBy });
+      return moved;
+    };
+    const movement = manager ? await run(manager) : await this.dataSource.transaction(run);
 
     this.logger.log(
       `Inventory moved: item=${dto.inventoryItemId} qty=${dto.quantity} ` +
         `from=${dto.fromCellId ?? 'none'} to=${dto.toCellId ?? 'none'} by=${performedBy}`,
     );
 
-    // Domain event (fire-and-forget — non-transactional)
-    void this.eventBus.publish({
-      eventName: 'inventory.moved',
-      occurredAt: new Date(),
-      aggregateId: movement.id,
-      tenantId,
-      payload: {
-        movementId: movement.id,
-        inventoryItemId: dto.inventoryItemId,
-        productId: movement.productId,
-        warehouseId: dto.warehouseId,
-        fromCellId: movement.fromCellId,
-        toCellId: movement.toCellId,
-        quantity: dto.quantity,
-        type: dto.type,
-        performedBy,
-      },
-    });
+    // The caller's transaction is not committed yet, so a move event would describe a rollback.
+    if (!manager)
+      void this.eventBus.publish({
+        eventName: 'inventory.moved',
+        occurredAt: new Date(),
+        aggregateId: movement.id,
+        tenantId,
+        payload: {
+          movementId: movement.id,
+          inventoryItemId: dto.inventoryItemId,
+          productId: movement.productId,
+          warehouseId: dto.warehouseId,
+          fromCellId: movement.fromCellId,
+          toCellId: movement.toCellId,
+          quantity: dto.quantity,
+          type: dto.type,
+          performedBy,
+        },
+      });
 
     return this.toMovementResponse(movement);
+  }
+
+  async adjust(
+    tenantId: string,
+    performedBy: string,
+    dto: {
+      inventoryItemId: string;
+      warehouseId: string;
+      expectedQuantity: number;
+      actualQuantity?: number;
+      delta?: number;
+      reason: string;
+    },
+  ): Promise<{ before: number; after: number }> {
+    await assertStockPermission(this.dataSource, tenantId, performedBy, 'stock.adjust');
+    return this.dataSource.transaction((manager) =>
+      applyStockAdjustment(
+        { query: (text, params) => manager.query(text, params) },
+        { ...dto, tenantId, performedBy },
+      ),
+    );
   }
 
   // ── Mappers ──────────────────────────────────────────────────────────────────
@@ -324,10 +442,40 @@ export class InventoryService {
       costPrice: item.costPrice,
       createdAt: item.createdAt,
       updatedAt: item.updatedAt,
+      product: item.product
+        ? {
+            id: item.product.id,
+            sku: item.product.sku,
+            name: item.product.name,
+            barcode: item.product.barcode,
+          }
+        : undefined,
+      cell: item.cell ? { id: item.cell.id, code: item.cell.code } : undefined,
     };
   }
 
-  private toMovementResponse(m: InventoryMovement): MovementResponseDto {
+  private toMovementResponse(
+    m:
+      | SavedMovement
+      | {
+          id: string;
+          tenantId: string;
+          warehouseId: string;
+          productId: string;
+          inventoryItemId: string;
+          fromCellId: string | null;
+          toCellId: string | null;
+          type: string;
+          status: string;
+          quantity: number;
+          reference: string | null;
+          notes: string | null;
+          performedBy: string | null;
+          completedAt: Date | null;
+          createdAt: Date;
+          updatedAt: Date;
+        },
+  ): MovementResponseDto {
     return {
       id: m.id,
       tenantId: m.tenantId,
@@ -336,8 +484,8 @@ export class InventoryService {
       inventoryItemId: m.inventoryItemId,
       fromCellId: m.fromCellId,
       toCellId: m.toCellId,
-      type: m.type,
-      status: m.status,
+      type: m.type as MovementType,
+      status: m.status as MovementStatus,
       quantity: m.quantity,
       reference: m.reference,
       notes: m.notes,
@@ -346,5 +494,18 @@ export class InventoryService {
       createdAt: m.createdAt,
       updatedAt: m.updatedAt,
     };
+  }
+}
+
+function dayStart(day?: string, timezone = 'UTC'): string | undefined {
+  if (!day) return undefined;
+  try {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(day)))
+      throw new RangeError(day);
+    return localDateStartToUtcIso(day, timezone);
+  } catch {
+    throw AppException.unprocessable(
+      'Дата должна быть в виде ГГГГ-ММ-ДД, часовой пояс из списка IANA',
+    );
   }
 }

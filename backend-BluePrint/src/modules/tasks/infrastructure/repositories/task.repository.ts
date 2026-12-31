@@ -1,13 +1,19 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
+import { limitToListPage } from '../../../inventory/infrastructure/repositories/list-page.sql';
 import { Task, TaskPriority, TaskStatus, TaskType } from '../../domain/entities/task.entity';
 
 export interface TaskFilters {
   warehouseId?: string;
+  allowedWarehouseIds?: string[] | null;
   type?: TaskType;
-  status?: TaskStatus;
+  statuses?: TaskStatus[];
+  priority?: TaskPriority;
   assignedTo?: string;
+  search?: string;
+  cursor?: string;
+  limit?: number;
 }
 
 @Injectable()
@@ -20,8 +26,13 @@ export class TaskRepository {
   findAllByTenant(tenantId: string, filters: TaskFilters = {}): Promise<Task[]> {
     const qb = this.repo
       .createQueryBuilder('task')
-      .where('task.tenant_id = :tenantId', { tenantId })
-      .orderBy('task.created_at', 'DESC');
+      .where('task.tenant_id = :tenantId', { tenantId });
+
+    if (Array.isArray(filters.allowedWarehouseIds)) {
+      qb.andWhere('task.warehouse_id = ANY(:allowedWarehouseIds)', {
+        allowedWarehouseIds: filters.allowedWarehouseIds,
+      });
+    }
 
     if (filters.warehouseId) {
       qb.andWhere('task.warehouse_id = :warehouseId', { warehouseId: filters.warehouseId });
@@ -29,24 +40,28 @@ export class TaskRepository {
     if (filters.type) {
       qb.andWhere('task.type = :type', { type: filters.type });
     }
-    if (filters.status) {
-      qb.andWhere('task.status = :status', { status: filters.status });
+    if (filters.statuses?.length) {
+      qb.andWhere('task.status IN (:...statuses)', { statuses: filters.statuses });
+    }
+    if (filters.priority) {
+      qb.andWhere('task.priority = :priority', { priority: filters.priority });
     }
     if (filters.assignedTo) {
       qb.andWhere('task.assigned_to = :assignedTo', { assignedTo: filters.assignedTo });
     }
 
-    return qb.getMany();
+    return limitToListPage(qb, filters, ['"task"."title"', '"task"."type"::text']).getMany();
   }
 
-  findById(id: string, tenantId: string): Promise<Task | null> {
-    return this.repo.findOne({ where: { id, tenantId } });
+  findById(id: string, tenantId: string, manager?: EntityManager): Promise<Task | null> {
+    return (manager?.getRepository(Task) ?? this.repo).findOne({ where: { id, tenantId } });
   }
 
   /** Worker inbox — tasks assigned to a specific user that are active */
   findMyTasks(userId: string, tenantId: string): Promise<Task[]> {
     return this.repo
       .createQueryBuilder('task')
+      .comment('prepared') // see TenantClient
       .where('task.assigned_to = :userId AND task.tenant_id = :tenantId', { userId, tenantId })
       .andWhere('task.status IN (:...statuses)', {
         statuses: [TaskStatus.ASSIGNED, TaskStatus.IN_PROGRESS],

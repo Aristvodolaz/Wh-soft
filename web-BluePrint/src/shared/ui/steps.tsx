@@ -29,8 +29,8 @@ export function Steps({ steps, current, className }: StepsProps) {
                   isDone
                     ? 'bg-primary-500 border-primary-500 text-white'
                     : isActive
-                    ? 'border-primary-500 text-primary-600 bg-white'
-                    : 'border-neutral-300 text-neutral-400 bg-white'
+                    ? 'border-primary-500 text-primary-600 bg-white dark:bg-neutral-900 dark:text-primary-300'
+                    : 'border-neutral-300 text-neutral-500 bg-white dark:border-neutral-600 dark:bg-neutral-900 dark:text-neutral-400'
                 )}
               >
                 {isDone ? <Check className="h-4 w-4" /> : <span>{index + 1}</span>}
@@ -39,13 +39,17 @@ export function Steps({ steps, current, className }: StepsProps) {
                 <div
                   className={cn(
                     'text-xs font-medium whitespace-nowrap',
-                    isActive ? 'text-primary-700' : isDone ? 'text-neutral-700' : 'text-neutral-400'
+                    isActive
+                      ? 'text-primary-700 dark:text-primary-300'
+                      : isDone
+                      ? 'text-neutral-700 dark:text-neutral-300'
+                      : 'text-neutral-500 dark:text-neutral-400'
                   )}
                 >
                   {step.label}
                 </div>
                 {step.description && (
-                  <div className="text-xs text-neutral-400 whitespace-nowrap">{step.description}</div>
+                  <div className="hidden text-xs text-neutral-500 whitespace-nowrap dark:text-neutral-400 sm:block">{step.description}</div>
                 )}
               </div>
             </div>
@@ -53,7 +57,7 @@ export function Steps({ steps, current, className }: StepsProps) {
               <div
                 className={cn(
                   'h-0.5 flex-1 mx-2 mt-[-20px] transition-colors',
-                  isDone ? 'bg-primary-400' : 'bg-neutral-200'
+                  isDone ? 'bg-primary-400' : 'bg-neutral-200 dark:bg-neutral-700'
                 )}
               />
             )}

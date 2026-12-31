@@ -1,0 +1,20 @@
+# The only public entry of the installation. Caddy redirects HTTP to HTTPS and replaces X-Forwarded-For itself.
+{$WMS_DOMAIN} {
+	# internal | e-mail for Let's Encrypt | /certs/<certificate> /certs/<key>
+	tls {$WMS_TLS}
+	encode gzip
+
+	@api path /api /api/* /socket.io/*
+	handle @api {
+		reverse_proxy api:3030
+	}
+	handle {
+		header {
+			Strict-Transport-Security "max-age=31536000"
+			X-Content-Type-Options nosniff
+			X-Frame-Options SAMEORIGIN
+			Referrer-Policy strict-origin-when-cross-origin
+		}
+		reverse_proxy web:3040
+	}
+}

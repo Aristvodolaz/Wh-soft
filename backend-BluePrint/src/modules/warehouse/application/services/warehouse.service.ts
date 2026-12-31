@@ -6,9 +6,9 @@ import { Zone, ZoneType } from '../../domain/entities/zone.entity';
 import { CellRepository } from '../../infrastructure/repositories/cell.repository';
 import { WarehouseRepository } from '../../infrastructure/repositories/warehouse.repository';
 import { ZoneRepository } from '../../infrastructure/repositories/zone.repository';
-import { BulkCreateCellsDto } from '../dto/bulk-create-cells.dto';
+import { BulkCreateCellsDto, UpdateCellLimitsDto } from '../dto/bulk-create-cells.dto';
 import { CreateWarehouseDto } from '../dto/create-warehouse.dto';
-import { CreateZoneDto } from '../dto/create-zone.dto';
+import { CreateZoneDto, UpdateZoneDto } from '../dto/create-zone.dto';
 import { UpdateWarehouseDto } from '../dto/update-warehouse.dto';
 import {
   BulkCreateCellsResponseDto,
@@ -16,6 +16,11 @@ import {
   WarehouseResponseDto,
   ZoneResponseDto,
 } from '../dto/warehouse-response.dto';
+import {
+  includesTerm,
+  ListQuery,
+  sliceList,
+} from '../../../inventory/application/services/movement-page';
 
 @Injectable()
 export class WarehouseService {
@@ -29,9 +34,25 @@ export class WarehouseService {
 
   // ── Warehouse CRUD ──────────────────────────────────────────────────────────
 
-  async listWarehouses(tenantId: string): Promise<WarehouseResponseDto[]> {
+  async listWarehouses(
+    tenantId: string,
+    query: ListQuery & { allowedWarehouseIds?: string[] | null } = {},
+  ): Promise<{ items: WarehouseResponseDto[]; nextCursor: string | null }> {
     const warehouses = await this.warehouseRepository.findAllByTenant(tenantId, true);
-    return warehouses.map(this.toWarehouseResponse);
+    const allowedSet = Array.isArray(query.allowedWarehouseIds)
+      ? new Set(query.allowedWarehouseIds.map((id) => String(id)))
+      : null;
+    const filtered = allowedSet
+      ? warehouses.filter((w) => allowedSet.has(String(w.id)))
+      : warehouses;
+    const mapped = filtered.map((warehouse) => this.toWarehouseResponse(warehouse));
+    try {
+      return sliceList(mapped, query, (warehouse) =>
+        includesTerm(query.search, [warehouse.name, warehouse.code, warehouse.city]),
+      );
+    } catch {
+      throw AppException.unprocessable('Invalid list cursor');
+    }
   }
 
   async createWarehouse(tenantId: string, dto: CreateWarehouseDto): Promise<WarehouseResponseDto> {
@@ -127,6 +148,37 @@ export class WarehouseService {
     return this.toZoneResponse(saved);
   }
 
+  async updateZone(
+    tenantId: string,
+    warehouseId: string,
+    zoneId: string,
+    { name, type }: UpdateZoneDto,
+  ): Promise<ZoneResponseDto> {
+    const zone = await this.zoneRepository.findByIdAndWarehouse(zoneId, warehouseId, tenantId);
+    if (!zone) throw AppException.notFound('Zone', zoneId);
+    if (type && type !== zone.type) {
+      if (!(await this.zoneRepository.changeTypeIfEmpty(zoneId, tenantId, type))) {
+        throw AppException.conflict(
+          'Тип зоны нельзя изменить: в её ячейках лежит товар. Сначала переместите его в другую зону',
+        );
+      }
+      zone.type = type;
+    }
+    if (name) zone.name = name;
+    return this.toZoneResponse(await this.zoneRepository.save(zone));
+  }
+
+  async deleteZone(tenantId: string, warehouseId: string, zoneId: string): Promise<void> {
+    const result = await this.zoneRepository.deleteUnused(zoneId, warehouseId, tenantId);
+    if (result === 'missing') throw AppException.notFound('Zone', zoneId);
+    if (result === 'used') {
+      throw AppException.conflict(
+        'Зону нельзя удалить: в её ячейках есть остатки, движения, задания или пересчёты. Удаляется только зона, в которой ещё не работали',
+      );
+    }
+    this.logger.log(`Zone ${zoneId} deleted from warehouse ${warehouseId}`);
+  }
+
   // ── Bulk cell creation ──────────────────────────────────────────────────────
 
   async bulkCreateCells(
@@ -167,11 +219,17 @@ export class WarehouseService {
       position: spec.position ?? null,
       maxWeight: spec.maxWeight ?? null,
       maxVolume: spec.maxVolume ?? null,
+      lengthCm: spec.lengthCm ?? null,
+      widthCm: spec.widthCm ?? null,
+      heightCm: spec.heightCm ?? null,
       isActive: true,
       isOccupied: false,
     }));
 
-    const created = await this.cellRepository.bulkInsert(cellDefs);
+    const created = await this.cellRepository.bulkInsert(cellDefs).catch((error: unknown) => {
+      if ((error as { code?: string }).code !== '23505') throw error;
+      throw AppException.conflict('Ячейка с таким кодом или штрихкодом уже есть');
+    });
 
     this.logger.log(
       `Bulk created ${created.length} cells in zone ${dto.zoneId} (warehouse ${warehouseId})`,
@@ -180,6 +238,23 @@ export class WarehouseService {
     return {
       created: created.length,
       cells: created.map(this.toCellResponse),
+    };
+  }
+
+  /** Goods that no longer fit stay where they are and may leave; no more of them can be added. */
+  async updateCellLimits(
+    tenantId: string,
+    warehouseId: string,
+    zoneId: string,
+    { codeContains, ...limits }: UpdateCellLimitsDto,
+  ): Promise<{ updated: number }> {
+    const zone = await this.zoneRepository.findByIdAndWarehouse(zoneId, warehouseId, tenantId);
+    if (!zone) throw AppException.notFound('Zone', zoneId);
+    if (Object.values(limits).every((value) => value === undefined)) {
+      throw AppException.unprocessable('Укажите хотя бы один размер или предел');
+    }
+    return {
+      updated: await this.cellRepository.updateLimits(zoneId, tenantId, limits, codeContains),
     };
   }
 
@@ -253,6 +328,9 @@ export class WarehouseService {
       position: c.position,
       maxWeight: c.maxWeight,
       maxVolume: c.maxVolume,
+      lengthCm: c.lengthCm,
+      widthCm: c.widthCm,
+      heightCm: c.heightCm,
       isActive: c.isActive,
       isOccupied: c.isOccupied,
       createdAt: c.createdAt,

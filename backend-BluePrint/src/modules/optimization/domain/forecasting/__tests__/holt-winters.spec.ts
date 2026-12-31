@@ -1,4 +1,10 @@
-import { buildDailySeries, fitHoltWinters, forecast, timeToDepletion } from '../holt-winters';
+import {
+  buildDailySeries,
+  fitHoltWinters,
+  forecast,
+  observedPeriod,
+  timeToDepletion,
+} from '../holt-winters';
 
 /** Deterministic pseudo-random generator (mulberry32). */
 function rng(seed: number): () => number {
@@ -34,6 +40,28 @@ describe('fitHoltWinters', () => {
       const truth = 20 * WEEK[(90 + k) % 7];
       expect(Math.abs(f[k] - truth)).toBeLessThan(truth * 0.2 + 1.5);
     }
+  });
+
+  it('keeps the level and the zeros of a warehouse closed at weekends', () => {
+    const r = rng(5);
+    const y = Array.from({ length: 90 }, (_, t) => (t % 7 >= 5 ? 0 : 14 + (r() - 0.5) * 4));
+    const f = forecast(fitHoltWinters(y), 7); // day 90 is a Sunday
+    expect(f[0]).toBeLessThan(0.5);
+    expect(f[6]).toBeLessThan(0.5);
+    for (const qty of f.slice(1, 6)) expect(Math.abs(qty - 14)).toBeLessThan(2);
+  });
+
+  it('forecasts a product shipped once a week in full, not cut to a part', () => {
+    const y = Array.from({ length: 91 }, (_, t) => (t % 7 === 0 ? 70 : 0));
+    const f = forecast(fitHoltWinters(y), 7);
+    expect(f[0]).toBeCloseTo(70, 0);
+    expect(f.slice(1).every((qty) => qty < 0.5)).toBe(true);
+  });
+
+  it('does not see a weekly pattern in a few chance sales', () => {
+    const r = rng(11);
+    const y = Array.from({ length: 90 }, () => (r() < 0.2 ? 3 : 0));
+    expect(fitHoltWinters(y).seasonalityUsed).toBe(false);
   });
 
   it('does not use seasonality for a flat noisy series', () => {
@@ -119,5 +147,23 @@ describe('buildDailySeries', () => {
       4,
     );
     expect(s).toEqual([0, 4, 0, 8]);
+  });
+});
+
+describe('observedPeriod', () => {
+  const today = '2026-12-24';
+  it('starts at the first record, leaves out today and tells silence from no data', () => {
+    expect(observedPeriod(['2026-12-10', '2026-12-20', today], today, true)).toEqual({
+      end: '2026-12-23',
+      length: 14,
+      idle: 0,
+    });
+    expect(observedPeriod(['2026-12-10', '2026-12-20'], today, false)).toEqual({
+      end: '2026-12-20',
+      length: 11,
+      idle: 3,
+    });
+    expect(observedPeriod([], today, false)).toEqual({ end: today, length: 1, idle: 0 });
+    expect(observedPeriod([today], today, true)).toEqual({ end: today, length: 1, idle: 0 });
   });
 });

@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Inject, Module, OnApplicationShutdown } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Redis from 'ioredis';
 import { RedisHealthIndicator } from './redis-health.indicator';
@@ -15,10 +15,8 @@ import { REDIS_CLIENT } from './redis.constants';
           port: config.get<number>('REDIS_PORT', 6379),
           password: config.get<string>('REDIS_PASSWORD') || undefined,
           maxRetriesPerRequest: 3,
-          retryStrategy: (times: number) => {
-            if (times > 10) return null;
-            return Math.min(times * 100, 3000);
-          },
+          // Never give up: every request needs the rate limiter, and a closed client would stay closed until a restart.
+          retryStrategy: (times: number) => Math.min(times * 100, 3000),
           enableReadyCheck: true,
           lazyConnect: false,
         });
@@ -38,4 +36,11 @@ import { REDIS_CLIENT } from './redis.constants';
   ],
   exports: [REDIS_CLIENT, RedisHealthIndicator],
 })
-export class RedisModule {}
+export class RedisModule implements OnApplicationShutdown {
+  constructor(@Inject(REDIS_CLIENT) private readonly redis: Redis) {}
+
+  // Without this the client reconnects forever and the process never exits by itself.
+  onApplicationShutdown(): void {
+    this.redis.disconnect();
+  }
+}

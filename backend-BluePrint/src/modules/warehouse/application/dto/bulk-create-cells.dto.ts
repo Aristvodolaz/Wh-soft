@@ -1,4 +1,4 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, PickType } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -9,6 +9,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Max,
   MaxLength,
   Min,
   ValidateNested,
@@ -58,13 +59,52 @@ export class CellSpecDto {
   @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
-  maxWeight?: number;
+  maxWeight?: number | null;
 
   @ApiPropertyOptional({ example: 2.5, description: 'Maximum volume in cubic metres.' })
   @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
-  maxVolume?: number;
+  maxVolume?: number | null;
+
+  @ApiPropertyOptional({ example: 120, description: 'Inner length, cm.' })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 1 })
+  @Min(0.1)
+  @Max(10_000)
+  lengthCm?: number | null;
+
+  @ApiPropertyOptional({ example: 80, description: 'Inner width, cm.' })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 1 })
+  @Min(0.1)
+  @Max(10_000)
+  widthCm?: number | null;
+
+  @ApiPropertyOptional({ example: 60, description: 'Inner height, cm.' })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 1 })
+  @Min(0.1)
+  @Max(10_000)
+  heightCm?: number | null;
+}
+
+/** Limits of existing cells. A field left out stays as it is; null removes the limit. */
+export class UpdateCellLimitsDto extends PickType(CellSpecDto, [
+  'maxWeight',
+  'maxVolume',
+  'lengthCm',
+  'widthCm',
+  'heightCm',
+] as const) {
+  @ApiPropertyOptional({
+    example: '-01',
+    description: 'Only cells whose code contains this text. Default: all cells of the zone.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(50)
+  codeContains?: string;
 }
 
 export class BulkCreateCellsDto {

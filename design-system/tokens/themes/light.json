@@ -1,0 +1,267 @@
+{
+  "color": {
+    "$type": "color",
+    "canvas": {
+      "$value": "{color.neutral.50}"
+    },
+    "surface": {
+      "default": {
+        "$value": "{color.white}"
+      },
+      "elevated": {
+        "$value": "{color.white}"
+      },
+      "sunken": {
+        "$value": "{color.neutral.100}"
+      }
+    },
+    "overlay": {
+      "scrim": {
+        "$value": "#0F172A8C"
+      }
+    },
+    "text": {
+      "primary": {
+        "$value": "{color.neutral.900}"
+      },
+      "secondary": {
+        "$value": "{color.neutral.600}"
+      },
+      "muted": {
+        "$value": "{color.neutral.500}"
+      },
+      "disabled": {
+        "$value": "{color.neutral.400}"
+      },
+      "inverse": {
+        "$value": "{color.white}"
+      },
+      "link": {
+        "$value": "{color.primary.700}"
+      }
+    },
+    "border": {
+      "default": {
+        "$value": "{color.neutral.200}"
+      },
+      "strong": {
+        "$value": "{color.neutral.500}"
+      }
+    },
+    "divider": {
+      "$value": "{color.neutral.200}"
+    },
+    "action": {
+      "primary": {
+        "background": {
+          "$value": "{color.primary.600}"
+        },
+        "backgroundHover": {
+          "$value": "{color.primary.700}"
+        },
+        "backgroundPressed": {
+          "$value": "{color.primary.800}"
+        },
+        "text": {
+          "$value": "{color.white}"
+        }
+      },
+      "secondary": {
+        "background": {
+          "$value": "{color.white}"
+        },
+        "backgroundHover": {
+          "$value": "{color.neutral.100}"
+        },
+        "text": {
+          "$value": "{color.neutral.800}"
+        },
+        "border": {
+          "$value": "{color.neutral.500}"
+        }
+      },
+      "destructive": {
+        "background": {
+          "$value": "{color.danger.600}"
+        },
+        "text": {
+          "$value": "{color.white}"
+        }
+      },
+      "disabled": {
+        "background": {
+          "$value": "{color.neutral.100}"
+        }
+      }
+    },
+    "focus": {
+      "ring": {
+        "$value": "{color.primary.600}"
+      }
+    },
+    "selection": {
+      "background": {
+        "$value": "{color.primary.100}"
+      },
+      "text": {
+        "$value": "{color.primary.900}"
+      }
+    },
+    "interactive": {
+      "hover": {
+        "$value": "{color.neutral.100}"
+      },
+      "pressed": {
+        "$value": "{color.neutral.200}"
+      }
+    },
+    "status": {
+      "success": {
+        "text": {
+          "$value": "{color.success.700}"
+        },
+        "background": {
+          "$value": "{color.success.100}"
+        }
+      },
+      "warning": {
+        "text": {
+          "$value": "{color.warning.700}"
+        },
+        "background": {
+          "$value": "{color.warning.100}"
+        }
+      },
+      "danger": {
+        "text": {
+          "$value": "{color.danger.700}"
+        },
+        "background": {
+          "$value": "{color.danger.100}"
+        }
+      },
+      "info": {
+        "text": {
+          "$value": "{color.info.700}"
+        },
+        "background": {
+          "$value": "{color.info.100}"
+        }
+      }
+    },
+    "inventory": {
+      "available": {
+        "text": {
+          "$value": "{color.success.700}"
+        },
+        "background": {
+          "$value": "{color.success.100}"
+        }
+      },
+      "low": {
+        "text": {
+          "$value": "{color.warning.700}"
+        },
+        "background": {
+          "$value": "{color.warning.100}"
+        }
+      },
+      "out": {
+        "text": {
+          "$value": "{color.danger.700}"
+        },
+        "background": {
+          "$value": "{color.danger.100}"
+        }
+      },
+      "reserved": {
+        "text": {
+          "$value": "{color.primary.800}"
+        },
+        "background": {
+          "$value": "{color.primary.100}"
+        }
+      },
+      "incoming": {
+        "text": {
+          "$value": "{color.info.700}"
+        },
+        "background": {
+          "$value": "{color.info.100}"
+        }
+      },
+      "outgoing": {
+        "text": {
+          "$value": "{color.neutral.800}"
+        },
+        "background": {
+          "$value": "{color.neutral.200}"
+        }
+      },
+      "pending": {
+        "text": {
+          "$value": "{color.info.700}"
+        },
+        "background": {
+          "$value": "{color.info.100}"
+        }
+      },
+      "completed": {
+        "text": {
+          "$value": "{color.success.700}"
+        },
+        "background": {
+          "$value": "{color.success.100}"
+        }
+      },
+      "failed": {
+        "text": {
+          "$value": "{color.danger.700}"
+        },
+        "background": {
+          "$value": "{color.danger.100}"
+        }
+      },
+      "damaged": {
+        "text": {
+          "$value": "{color.accent.700}"
+        },
+        "background": {
+          "$value": "{color.accent.100}"
+        }
+      },
+      "expiring": {
+        "text": {
+          "$value": "{color.warning.700}"
+        },
+        "background": {
+          "$value": "{color.warning.100}"
+        }
+      },
+      "expired": {
+        "text": {
+          "$value": "{color.danger.700}"
+        },
+        "background": {
+          "$value": "{color.danger.100}"
+        }
+      },
+      "blocked": {
+        "text": {
+          "$value": "{color.neutral.800}"
+        },
+        "background": {
+          "$value": "{color.neutral.200}"
+        }
+      },
+      "discrepancy": {
+        "text": {
+          "$value": "{color.accent.700}"
+        },
+        "background": {
+          "$value": "{color.accent.100}"
+        }
+      }
+    }
+  }
+}

@@ -5,27 +5,33 @@ import type {
   AssignTaskDto,
   CompleteTaskDto,
   TaskType,
-  TaskStatus,
+  TaskPriority,
 } from '@/entities/task/types'
 
 export const tasksApi = {
   list: async (params?: {
     warehouseId?: string
     type?: TaskType
-    status?: TaskStatus
-  }): Promise<Task[]> => {
-    const { data } = await apiClient.get<Task[]>('/tasks', { params })
+    /** One status or several with commas. */
+    status?: string
+    priority?: TaskPriority
+    assignedTo?: string
+    search?: string
+    cursor?: string
+    limit?: number
+  }): Promise<{ items: Task[]; nextCursor: string | null }> => {
+    const { data } = await apiClient.get<{ items: Task[]; nextCursor: string | null }>('/tasks', { params })
     return data
   },
 
-  myTasks: async (): Promise<Task[]> => {
-    const { data } = await apiClient.get<Task[]>('/tasks/my')
+  myTasks: async (params?: { search?: string; cursor?: string; limit?: number }): Promise<{ items: Task[]; nextCursor: string | null }> => {
+    const { data } = await apiClient.get<{ items: Task[]; nextCursor: string | null }>('/tasks/my', { params })
     return data
   },
 
-  overdue: async (warehouseId?: string): Promise<Task[]> => {
-    const { data } = await apiClient.get<Task[]>('/tasks/overdue', {
-      params: warehouseId ? { warehouseId } : undefined,
+  overdue: async (warehouseId?: string, params?: { search?: string; cursor?: string; limit?: number }): Promise<{ items: Task[]; nextCursor: string | null }> => {
+    const { data } = await apiClient.get<{ items: Task[]; nextCursor: string | null }>('/tasks/overdue', {
+      params: { ...params, ...(warehouseId ? { warehouseId } : {}) },
     })
     return data
   },

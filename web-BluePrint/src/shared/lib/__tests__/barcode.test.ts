@@ -1,6 +1,6 @@
 /**
  * Tests for EAN-13 barcode derivation logic.
- * The toEan12 function is internal to barcode-label.tsx but we test its
+ * The toEan12 function is internal to widgets/inventory/barcode-label.tsx but we test its
  * behaviour via the expected outputs here to lock down the contract.
  */
 
