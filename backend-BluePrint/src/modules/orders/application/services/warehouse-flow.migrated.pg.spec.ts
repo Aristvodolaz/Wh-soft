@@ -36,6 +36,7 @@ import { Order, OrderStatus, OrderType } from '../../domain/entities/order.entit
 import { OrderItem } from '../../domain/entities/order-item.entity';
 import { OrderItemRepository } from '../../infrastructure/repositories/order-item.repository';
 import { OrderRepository } from '../../infrastructure/repositories/order.repository';
+import { CompleteReceivedSupplies1710000000210 } from '../../../../infrastructure/database/migrations/1710000000210-CompleteReceivedSupplies';
 import { applyConfirm } from './order-commands';
 import { OrdersService } from './orders.service';
 
@@ -792,6 +793,139 @@ describePg('warehouse flow (PostgreSQL, migrated schema)', () => {
       )[0].r,
     ).toBe(0);
     await assertLedger(w);
+  });
+
+  const close = (w: World, id: string) => api.orders.closeRemainder(w.tenantId, id, w.manager.sub);
+  const cancel = (w: World, id: string) =>
+    api.orders.transitionStatus(w.tenantId, id, OrderStatus.CANCELLED, w.manager.sub);
+
+  it('a partly received supply is closed with its shortage, not cancelled; the last receipt completes a supply', async () => {
+    const w = await world();
+    const supply = await order(w, OrderType.INBOUND, [6, 4]);
+    await confirm(w, supply);
+    await expect(close(w, supply)).rejects.toMatchObject({ status: 422 }); // nothing received: cancel it
+    const lines: Array<{ id: string; n: number }> = await ds.query(
+      `SELECT id, requested_quantity AS n FROM order_items WHERE order_id = $1 ORDER BY requested_quantity`,
+      [supply],
+    );
+    const part = (orderId: string, line: string, actualQuantity: number) =>
+      api.orders.receiveLine(w.tenantId, orderId, line, {
+        commandId: randomUUID(),
+        warehouseId: w.warehouseId,
+        actualQuantity,
+        performedBy: w.manager.sub,
+      });
+    await part(supply, lines[0].id, 4);
+    await part(supply, lines[1].id, 1);
+    expect(await orderStatus(supply)).toBe('CONFIRMED');
+    await expect(cancel(w, supply)).rejects.toThrow(/уже принято 5 шт/);
+    expect(await close(w, supply)).toMatchObject({ status: 'DELIVERED' });
+    expect(
+      await ds.query(
+        `SELECT accepted, discrepancy FROM inbound_receipts WHERE order_id = $1 AND closes_line`,
+        [supply],
+      ),
+    ).toEqual([{ accepted: 0, discrepancy: 5 }]);
+    expect(await openTasks(w, 'RECEIVE')).toHaveLength(0);
+    expect((await openTasks(w, 'PUT_AWAY')).length).toBeGreaterThan(0); // received goods still need a place
+    await expect(part(supply, lines[1].id, 1)).rejects.toThrow(/завершена/);
+    await expect(close(w, supply)).rejects.toMatchObject({ status: 422 });
+    await expect(cancel(w, supply)).rejects.toMatchObject({ status: 422 });
+
+    const whole = await order(w, OrderType.INBOUND, [2]);
+    await confirm(w, whole);
+    const [line] = await ds.query(`SELECT id FROM order_items WHERE order_id = $1`, [whole]);
+    await part(whole, line.id, 2);
+    expect(await orderStatus(whole)).toBe('DELIVERED');
+    expect(await assertLedger(w)).toBe(7);
+  });
+
+  it('a partly shipped order is closed as shipped, not cancelled, and frees the rest', async () => {
+    const w = await world();
+    await receive(w, 5, {});
+    const sale = await order(w, OrderType.OUTBOUND, [5]);
+    await confirm(w, sale);
+    await expect(close(w, sale)).rejects.toMatchObject({ status: 422 }); // nothing shipped: cancel it
+    await api.orders.transitionStatus(w.tenantId, sale, OrderStatus.IN_PICKING, w.manager.sub);
+    await api.orders.pickLine(w.tenantId, sale, {
+      commandId: randomUUID(),
+      barcode: 'MILK',
+      quantity: 3,
+      performedBy: w.manager.sub,
+    });
+    await api.orders.shipOrder(w.tenantId, sale, {
+      commandId: randomUUID(),
+      allowPartial: true,
+      quantity: 2,
+      performedBy: w.manager.sub,
+    });
+    await expect(cancel(w, sale)).rejects.toThrow(/уже отгружено 2 шт/);
+    const both = await Promise.allSettled([close(w, sale), close(w, sale)]);
+    expect(both.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+    const [row] = await ds.query(
+      `SELECT status, shipped_at = (SELECT MAX(created_at) FROM order_shipments WHERE order_id = $1) AS same,
+              (SELECT SUM(reserved_quantity)::int FROM inventory_items WHERE tenant_id = $2) AS held
+       FROM orders WHERE id = $1`,
+      [sale, w.tenantId],
+    );
+    expect(row).toEqual({ status: 'SHIPPED', same: true, held: 0 });
+    expect([...(await openTasks(w, 'PICK')), ...(await openTasks(w, 'SHIP'))]).toHaveLength(0);
+    expect(await assertLedger(w)).toBe(3);
+  });
+
+  it('the migration completes the supplies received before the rule, and only them', async () => {
+    const w = await world();
+    const [full, partly, empty] = [
+      await order(w, OrderType.INBOUND, [2]),
+      await order(w, OrderType.INBOUND, [2]),
+      await order(w, OrderType.INBOUND, [2]),
+    ];
+    for (const id of [full, partly, empty]) await confirm(w, id);
+    for (const [id, accepted] of [
+      [full, 2],
+      [partly, 1],
+    ])
+      await ds.query(
+        `INSERT INTO inbound_receipts (id, tenant_id, order_id, order_item_id, expected_quantity, accepted, discrepancy, created_at)
+         SELECT gen_random_uuid(), tenant_id, order_id, id, 2, $2::int, 2 - $2::int, '2026-12-01T10:00:00Z' FROM order_items WHERE order_id = $1`,
+        [id, accepted],
+      );
+    const runner = ds.createQueryRunner();
+    await runner.startTransaction();
+    try {
+      await new CompleteReceivedSupplies1710000000210().up(runner);
+      const found = await runner.query(
+        `SELECT id, status, delivered_at FROM orders WHERE tenant_id = $1`,
+        [w.tenantId],
+      );
+      const by = new Map(found.map((o: { id: string }) => [o.id, o]));
+      expect(by.get(full)).toMatchObject({
+        status: 'DELIVERED',
+        delivered_at: new Date('2026-12-01T10:00:00Z'),
+      });
+      expect([partly, empty].map((id) => (by.get(id) as { status: string }).status)).toEqual([
+        'CONFIRMED',
+        'CONFIRMED',
+      ]);
+    } finally {
+      await runner.rollbackTransaction();
+      await runner.release();
+    }
+  });
+
+  it('a zone keeps its type while goods lie in it', async () => {
+    const w = await world();
+    const change = (zone: string, dto: { name?: string; type?: ZoneType }) =>
+      api.warehouses.updateZone(w.tenantId, w.warehouseId, w.zones[zone], dto);
+    await receive(w, 5, {}); // into A-1 of STO
+    await expect(change('STO', { type: ZoneType.COLD })).rejects.toMatchObject({ status: 409 });
+    expect(await change('STO', { name: 'Main', type: ZoneType.STORAGE })).toMatchObject({
+      name: 'Main',
+    });
+    expect(await change('RCV', { type: ZoneType.COLD })).toMatchObject({ type: 'COLD' });
+    // An emptied balance row does not hold the type.
+    await ds.query(`UPDATE inventory_items SET quantity = 0 WHERE tenant_id = $1`, [w.tenantId]);
+    expect(await change('STO', { type: ZoneType.COLD })).toMatchObject({ type: 'COLD' });
   });
 
   it('a count refuses stock that changed after it was seen, and posts none of the lines', async () => {

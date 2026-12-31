@@ -55,7 +55,7 @@ const MOVED_AT = 'COALESCE(m.completed_at, m.created_at)';
 const ENDED_AT = 'COALESCE(k.completed_at, k.updated_at)';
 const ORDER_STATUS = `CASE o.status WHEN 'DRAFT' THEN 'Черновик' WHEN 'CONFIRMED' THEN 'Подтверждён' WHEN 'IN_PICKING' THEN 'В сборке'
                              WHEN 'PICKED' THEN 'Собран' WHEN 'IN_PACKING' THEN 'В упаковке' WHEN 'PACKED' THEN 'Упакован'
-                             WHEN 'SHIPPED' THEN 'Отгружен' WHEN 'DELIVERED' THEN 'Доставлен'
+                             WHEN 'SHIPPED' THEN 'Отгружен' WHEN 'DELIVERED' THEN CASE o.type WHEN 'INBOUND' THEN 'Завершён' ELSE 'Доставлен' END
                              WHEN 'CANCELLED' THEN 'Отменён' WHEN 'RETURNED' THEN 'Возвращён' END`;
 const FROM = instantOf('$3::date::timestamp');
 const TO = instantOf('($4::date + 1)::timestamp');

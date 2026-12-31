@@ -132,7 +132,7 @@ export default function OrdersPage() {
         >
           <option value="">Все статусы</option>
           {Object.values(OrderStatus).map((s) => (
-            <option key={s} value={s}>{ORDER_STATUS_LABELS[s]}</option>
+            <option key={s} value={s}>{s === OrderStatus.DELIVERED ? 'Доставлен или завершён' : ORDER_STATUS_LABELS[s]}</option>
           ))}
         </Select>
         <Select

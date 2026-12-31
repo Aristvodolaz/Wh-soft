@@ -49,6 +49,9 @@
  "items": [{"sku": "A-1", "requested": 3, "picked": 3}]}
 ```
 
+Статусы: `DRAFT`, `CONFIRMED`, `IN_PICKING`, `PICKED`, `IN_PACKING`, `PACKED`, `SHIPPED`, `DELIVERED`, `CANCELLED`, `RETURNED`.
+У поставки `DELIVERED` означает «принята и завершена», возможно с недостачей. Заказ `SHIPPED` может быть отгружен не полностью, если остаток закрыл сотрудник склада.
+
 ## Лента изменений: `GET /orders?cursor=&limit=`
 
 Ответ: `{"items": [...], "nextCursor": "…", "hasMore": false}`. Сохраните `nextCursor` и передайте его в следующем запросе. Изменённый заказ приходит снова. Изменения появляются с задержкой 5 секунд. `limit` до 500.

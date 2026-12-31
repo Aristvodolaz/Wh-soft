@@ -132,6 +132,10 @@ export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
   [OrderStatus.RETURNED]: 'Возврат',
 }
 
+/** DELIVERED is the end of the way for both types: the goods reached the client, or the supply was received. */
+export const orderStatusLabel = (order: Pick<Order, 'type' | 'status'>): string =>
+  order.type === OrderType.INBOUND && order.status === OrderStatus.DELIVERED ? 'Завершён' : ORDER_STATUS_LABELS[order.status]
+
 export const PICK_ERROR_TYPES = {
   MIX_UP: 'Пересорт',
   SHORTAGE: 'Недовложение',

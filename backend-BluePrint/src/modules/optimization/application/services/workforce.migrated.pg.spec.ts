@@ -102,7 +102,13 @@ describePg('live workload (PostgreSQL, migrated schema)', () => {
 
   it('shows who works, who waits, and the shift result; overlapping shifts count once', async () => {
     await shift(busy, -120, 240);
-    await shift(busy, -60, 300);
+    await expect(shift(busy, -60, 300)).rejects.toMatchObject({ status: 409 }); // one shift at a time
+    // Recorded before that rule: still counted once.
+    await ds.query(
+      `INSERT INTO employee_shifts (tenant_id, user_id, warehouse_id, starts_at, ends_at)
+       VALUES ($1,$2,$3, now() - interval '60 minutes', now() + interval '300 minutes')`,
+      [tenantId, busy, warehouseId],
+    );
     await shift(idle, -120, 240);
     await shift(away, -600, -120);
     await task('COMPLETED', busy, -60, -40);

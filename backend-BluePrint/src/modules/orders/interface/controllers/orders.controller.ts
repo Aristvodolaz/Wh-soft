@@ -385,12 +385,29 @@ export class OrdersController {
     );
   }
 
+  @Post(':orderId/close-remainder')
+  @HttpCode(HttpStatus.OK)
+  @Roles(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER)
+  @ApiOperation({
+    summary: 'Закрыть остаток частично принятой поставки или частично отгруженного заказа',
+    description: 'Поставка становится завершённой (DELIVERED), заказ — отгруженным (SHIPPED).',
+  })
+  @ApiParam({ name: 'orderId', type: String })
+  @ApiOkResponse({ type: OrderResponseDto })
+  closeRemainder(
+    @CurrentUser() user: JwtPayload,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+  ): Promise<OrderResponseDto> {
+    return this.ordersService.closeRemainder(user.tenantId, orderId, user.sub);
+  }
+
   @Post(':orderId/cancel')
   @HttpCode(HttpStatus.OK)
   @Roles(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER)
   @ApiOperation({
     summary: 'Отменить заказ',
-    description: 'Разрешено из любого нетерминального статуса (от DRAFT до PACKED).',
+    description:
+      'Разрешено от DRAFT до PACKED, пока по заказу ничего не принято и не отгружено. Иначе — закрыть остаток.',
   })
   @ApiParam({ name: 'orderId', type: String })
   @ApiOkResponse({ type: OrderResponseDto })

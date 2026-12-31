@@ -71,13 +71,7 @@ export async function syncOrderTasks(
   ])) as Array<{ status: string }>;
   if (!order) return;
   if (order.status === 'CANCELLED') {
-    // Goods already received still have to be put away, so PUT_AWAY stays.
-    await sql.query(
-      `UPDATE tasks SET status = 'CANCELLED'
-       WHERE tenant_id = $1 AND order_id = $2 AND status IN ${OPEN}
-         AND type IN ('RECEIVE','PICK','PACK','SHIP')`,
-      [input.tenantId, input.orderId],
-    );
+    await cancelOrderTasks(sql, input);
     return;
   }
 
@@ -142,6 +136,19 @@ export async function syncOrderTasks(
       [input.tenantId, input.orderId, wanted],
     );
   }
+}
+
+/** The order is cancelled or its remainder closed. Goods already received still have to be put away: PUT_AWAY stays. */
+export async function cancelOrderTasks(
+  sql: Sql,
+  input: { tenantId: string; orderId: string },
+): Promise<void> {
+  await sql.query(
+    `UPDATE tasks SET status = 'CANCELLED'
+     WHERE tenant_id = $1 AND order_id = $2 AND status IN ${OPEN}
+       AND type IN ('RECEIVE','PICK','PACK','SHIP')`,
+    [input.tenantId, input.orderId],
+  );
 }
 
 /** Received goods that stand on the dock need a put-away. A receipt straight into storage does not. */

@@ -9,7 +9,7 @@ import { Search, Warehouse, Package, ShoppingCart, Truck, LayoutDashboard, X, Bo
 import { cn } from '@/shared/lib/cn'
 import { Button } from '@/shared/ui/button'
 import { isAxiosError } from 'axios'
-import { ORDER_STATUS_LABELS } from '@/entities/order/types'
+import { orderStatusLabel } from '@/entities/order/types'
 import { Role } from '@/entities/auth/types'
 import { useHasRole, usePermissions } from '@/shared/hooks/use-permissions'
 
@@ -77,7 +77,7 @@ export function CommandPalette() {
     ...(orders?.slice(0, 20).map((o) => ({
       id: `o-${o.id}`,
       label: o.orderNumber ?? `Заказ ${o.id.slice(0, 8)}`,
-      sublabel: [ORDER_STATUS_LABELS[o.status], o.customerName].filter(Boolean).join(' · '),
+      sublabel: [orderStatusLabel(o), o.customerName].filter(Boolean).join(' · '),
       icon: <ShoppingCart className="h-4 w-4" />,
       href: `/orders/${o.id}`,
       group: 'Заказы',

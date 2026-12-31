@@ -42,6 +42,28 @@ export class ZoneRepository {
     return this.repo.save(zone);
   }
 
+  /** The cell locks make a concurrent placement wait: it goes either before the check or after the change. */
+  async changeTypeIfEmpty(id: string, tenantId: string, type: ZoneType): Promise<boolean> {
+    return this.repo.manager.transaction(async (manager) => {
+      await manager.query(
+        `SELECT id FROM cells WHERE zone_id = $1 AND tenant_id = $2 ORDER BY id FOR NO KEY UPDATE`,
+        [id, tenantId],
+      );
+      const stock: unknown[] = await manager.query(
+        `SELECT 1 FROM inventory_items i JOIN cells c ON c.id = i.cell_id
+         WHERE c.zone_id = $1 AND i.tenant_id = $2 AND i.quantity > 0 LIMIT 1`,
+        [id, tenantId],
+      );
+      if (stock.length) return false;
+      await manager.query(`UPDATE zones SET type = $3 WHERE id = $1 AND tenant_id = $2`, [
+        id,
+        tenantId,
+        type,
+      ]);
+      return true;
+    });
+  }
+
   /**
    * Deletes the zone with its cells unless anything refers to them: history would lose its cell (SET NULL).
    * The locks make a concurrent movement, task or new cell wait, and then fail on its foreign key.

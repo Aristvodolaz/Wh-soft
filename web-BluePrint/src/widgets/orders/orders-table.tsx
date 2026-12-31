@@ -10,7 +10,7 @@ import { EmptyState } from '@/shared/ui/empty-state'
 import { Card } from '@/shared/ui/card'
 import { Pagination } from '@/shared/ui/pagination'
 import type { Order } from '@/entities/order/types'
-import { OrderStatus, ORDER_STATUS_LABELS } from '@/entities/order/types'
+import { OrderStatus, orderStatusLabel } from '@/entities/order/types'
 import { formatDateTime } from '@/shared/lib/format'
 import { Eye } from 'lucide-react'
 import Link from 'next/link'
@@ -79,7 +79,7 @@ export function OrdersTable({ orders = [], loading }: OrdersTableProps) {
       header: 'Статус',
       render: (row: Order) => (
         <Badge variant={STATUS_BADGE_VARIANTS[row.status]}>
-          {ORDER_STATUS_LABELS[row.status]}
+          {orderStatusLabel(row)}
         </Badge>
       ),
     },

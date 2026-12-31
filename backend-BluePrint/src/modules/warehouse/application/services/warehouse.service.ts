@@ -156,8 +156,15 @@ export class WarehouseService {
   ): Promise<ZoneResponseDto> {
     const zone = await this.zoneRepository.findByIdAndWarehouse(zoneId, warehouseId, tenantId);
     if (!zone) throw AppException.notFound('Zone', zoneId);
+    if (type && type !== zone.type) {
+      if (!(await this.zoneRepository.changeTypeIfEmpty(zoneId, tenantId, type))) {
+        throw AppException.conflict(
+          'Тип зоны нельзя изменить: в её ячейках лежит товар. Сначала переместите его в другую зону',
+        );
+      }
+      zone.type = type;
+    }
     if (name) zone.name = name;
-    if (type) zone.type = type;
     return this.toZoneResponse(await this.zoneRepository.save(zone));
   }
 

@@ -57,7 +57,7 @@ export default function AnalyticsPage() {
         { name: 'Собран', value: orders.picked },
         { name: 'В упаковке', value: orders.inPacking },
         { name: 'Отгружен', value: orders.shipped },
-        { name: 'Доставлен', value: orders.delivered },
+        { name: 'Доставлен или завершён', value: orders.delivered },
         { name: 'Отменён', value: orders.cancelled },
       ].filter((d) => d.value > 0)
     : []
@@ -78,7 +78,7 @@ export default function AnalyticsPage() {
         { name: 'Создано', value: orders.total, fill: '#60A5FA' },
         { name: 'Подтверждено', value: orders.confirmed + orders.inPicking + orders.picked + orders.inPacking + orders.packed + orders.shipped + orders.delivered, fill: '#3B82F6' },
         { name: 'В обработке', value: orders.inPicking + orders.picked + orders.inPacking + orders.packed, fill: '#2563EB' },
-        { name: 'Доставлено', value: orders.delivered, fill: '#1D4ED8' },
+        { name: 'Доставлено или завершено', value: orders.delivered, fill: '#1D4ED8' },
       ].filter((d) => d.value > 0)
     : []
 

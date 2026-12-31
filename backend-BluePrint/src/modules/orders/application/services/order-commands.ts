@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import { AppException } from '../../../../shared/exceptions/app.exception';
 import { LOCAL_TODAY } from '../../../../shared/database/local-day';
+import { completeSupply } from '../../../inventory/application/services/receive-stock';
 import { Sql } from '../../../inventory/application/services/stock-move';
 import { OrderStatus, STATUS_TRANSITIONS } from '../../domain/entities/order.entity';
 import { planLineReserve, ReservePolicy, ShortagePolicy } from './order-reserve';
@@ -255,6 +256,17 @@ export async function applyCancel(
       `Cannot transition order from "${order.status}" to "CANCELLED"`,
     );
   }
+  const { accepted, shipped } = await movedUnits(sql, input);
+  if (accepted > 0) {
+    throw AppException.unprocessable(
+      `По поставке уже принято ${accepted} шт., отменить её нельзя. Закройте остаток поставки`,
+    );
+  }
+  if (shipped > 0) {
+    throw AppException.unprocessable(
+      `По заказу уже отгружено ${shipped} шт., отменить его нельзя. Закройте остаток заказа`,
+    );
+  }
   await releaseReservations(sql, input);
   const cancelled = rows<{ id: string }>(
     await sql.query(
@@ -264,6 +276,76 @@ export async function applyCancel(
     ),
   );
   if (!cancelled.length) throw AppException.conflict('Order changed since it was read');
+}
+
+/** Units that already came in or left by this order: such an order is closed, not cancelled. */
+async function movedUnits(
+  sql: Sql,
+  input: { tenantId: string; orderId: string },
+): Promise<{ accepted: number; shipped: number }> {
+  const [moved] = rows<{ accepted: number | string; shipped: number | string }>(
+    await sql.query(
+      `SELECT (SELECT COALESCE(SUM(accepted), 0) FROM inbound_receipts WHERE order_id = $1 AND tenant_id = $2) AS accepted,
+              (SELECT COALESCE(SUM(shipped_quantity), 0) FROM order_picks WHERE order_id = $1 AND tenant_id = $2) AS shipped`,
+      [input.orderId, input.tenantId],
+    ),
+  );
+  return { accepted: Number(moved?.accepted ?? 0), shipped: Number(moved?.shipped ?? 0) };
+}
+
+/**
+ * Nothing more will come or leave: a partly received supply is completed with its shortage on record, a partly
+ * shipped order becomes SHIPPED at the time of its last shipment and gives back what it still holds.
+ */
+export async function applyCloseRemainder(
+  sql: Sql,
+  input: { tenantId: string; orderId: string; performedBy: string },
+): Promise<OrderStatus> {
+  const [order] = rows<{ type: string; status: OrderStatus }>(
+    await sql.query(
+      `SELECT type, status FROM orders WHERE id = $1 AND tenant_id = $2 FOR NO KEY UPDATE`,
+      [input.orderId, input.tenantId],
+    ),
+  );
+  if (!order) throw AppException.notFound('Order', input.orderId);
+  // Only an order in work, as for the cancellation.
+  if (!(STATUS_TRANSITIONS[order.status] ?? []).includes(OrderStatus.CANCELLED)) {
+    throw AppException.unprocessable('В текущем статусе закрыть остаток нельзя');
+  }
+  const { accepted, shipped } = await movedUnits(sql, input);
+  if (order.type === 'INBOUND') {
+    if (accepted === 0) {
+      throw AppException.unprocessable('По поставке ещё ничего не принято: её можно отменить');
+    }
+    await sql.query(
+      `INSERT INTO inbound_receipts (id, tenant_id, order_id, order_item_id, expected_quantity, accepted, discrepancy,
+                                     closes_line, performed_by)
+       SELECT gen_random_uuid(), oi.tenant_id, oi.order_id, oi.id, oi.requested_quantity, 0,
+              oi.requested_quantity - COALESCE(r.received, 0), true, $3
+       FROM order_items oi
+       LEFT JOIN LATERAL (
+         SELECT SUM(accepted)::int AS received, bool_or(closes_line) AS closed
+         FROM inbound_receipts WHERE order_item_id = oi.id AND tenant_id = oi.tenant_id
+       ) r ON true
+       WHERE oi.order_id = $1 AND oi.tenant_id = $2
+         AND oi.requested_quantity > COALESCE(r.received, 0) AND NOT COALESCE(r.closed, false)`,
+      [input.orderId, input.tenantId, input.performedBy],
+    );
+    if (!(await completeSupply(sql, input)))
+      throw AppException.conflict('Order changed since it was read');
+    return OrderStatus.DELIVERED;
+  }
+  if (shipped === 0) {
+    throw AppException.unprocessable('По заказу ещё ничего не отгружено: его можно отменить');
+  }
+  await releaseReservations(sql, input);
+  await sql.query(
+    `UPDATE orders SET status = 'SHIPPED', shipped_at = COALESCE(
+       (SELECT MAX(created_at) FROM order_shipments WHERE order_id = $1 AND tenant_id = $2), now())
+     WHERE id = $1 AND tenant_id = $2`,
+    [input.orderId, input.tenantId],
+  );
+  return OrderStatus.SHIPPED;
 }
 
 /** Gives back everything the order still holds. Caller holds the order row lock. */

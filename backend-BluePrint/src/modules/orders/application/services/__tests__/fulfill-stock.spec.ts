@@ -1,5 +1,5 @@
 import { applyPick, applyShip } from '../fulfill-stock';
-import { applyCancel } from '../order-commands';
+import { applyCancel, applyCloseRemainder } from '../order-commands';
 import { Sql } from '../../../../inventory/application/services/stock-move';
 
 // In-memory stand-in for the SQL layer. Each handler matches one statement shape used by the
@@ -77,6 +77,16 @@ function fakeDb(seed: { requested: number; reserved: number; stockQty: number; s
       return [{ status: o.status, warehouse_id: o.warehouse_id }];
     if (/SELECT status, type, warehouse_id FROM orders/.test(q))
       return [{ status: o.status, type: o.type, warehouse_id: o.warehouse_id }];
+    if (/^SELECT type, status FROM orders/.test(q)) return [{ type: o.type, status: o.status }];
+    if (/AS accepted, .* AS shipped$/.test(q)) {
+      return [
+        { accepted: 0, shipped: db.order_picks.reduce((sum, k) => sum + k.shipped_quantity, 0) },
+      ];
+    }
+    if (/UPDATE orders SET status = 'SHIPPED', shipped_at = COALESCE/.test(q)) {
+      o.status = 'SHIPPED';
+      return [];
+    }
     if (/SELECT id, status FROM orders/.test(q)) return [{ id: o.id, status: o.status }];
     if (/SELECT order_id AS "orderId" FROM order_shipments/.test(q)) {
       return db.order_shipments.filter((s) => s.id === p[0]).map((s) => ({ orderId: s.order_id }));
@@ -417,15 +427,19 @@ describe('fulfill-stock: idempotency by command id', () => {
   });
 });
 
-describe('fulfill-stock: cancel releases only remaining reservations', () => {
-  it('after a partial ship of 40, cancel releases the remaining 60 and leaves shipped stock deducted', async () => {
+describe('fulfill-stock: cancel and close release only remaining reservations', () => {
+  it('after a partial ship of 40, cancel is refused; closing releases the remaining 60 and leaves shipped stock deducted', async () => {
     const { db, sql, stock } = fakeDb({ requested: 100, reserved: 100, stockQty: 100 });
     await pick(sql, PICK_1, 40);
     await ship(sql, SHIP_1, true);
 
-    await applyCancel(sql, { tenantId: TENANT, orderId: ORDER });
+    await expect(applyCancel(sql, { tenantId: TENANT, orderId: ORDER })).rejects.toThrow(
+      /уже отгружено 40 шт/,
+    );
+    expect(stock().reserved_quantity).toBe(60);
+    await applyCloseRemainder(sql, { tenantId: TENANT, orderId: ORDER, performedBy: USER });
 
-    expect(db.order.status).toBe('CANCELLED');
+    expect(db.order.status).toBe('SHIPPED');
     expect(stock().reserved_quantity).toBe(0);
     expect(stock().quantity).toBe(60);
     expect(db.order_reservations[0]).toMatchObject({ released: true });

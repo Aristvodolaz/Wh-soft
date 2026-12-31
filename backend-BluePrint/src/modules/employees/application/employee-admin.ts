@@ -404,6 +404,14 @@ export async function addEmployeeShift(
     userId: input.userId,
     warehouseId: input.warehouseId,
   });
+  // On any warehouse: a person works one shift at a time. authorize() locked the user row, so two requests cannot both pass.
+  const overlaps = await sql.query(
+    `SELECT 1 AS overlap FROM employee_shifts
+     WHERE tenant_id = $1 AND user_id = $2 AND starts_at < $4 AND ends_at > $3 LIMIT 1`,
+    [input.tenantId, input.userId, input.startsAt, input.endsAt],
+  );
+  if (overlaps.length)
+    throw AppException.conflict('У сотрудника уже есть смена в это время. Сначала снимите её');
   await sql.query(
     `INSERT INTO employee_shifts (id, tenant_id, user_id, warehouse_id, starts_at, ends_at)
      VALUES ($1, $2, $3, $4, $5, $6)`,

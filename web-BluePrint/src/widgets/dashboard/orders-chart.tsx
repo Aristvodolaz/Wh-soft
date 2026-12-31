@@ -19,7 +19,7 @@ const STATUSES: Array<[keyof OrdersSummary, string]> = [
   ['inPacking', 'В упаковке'],
   ['packed', 'Упакован'],
   ['shipped', 'Отгружен'],
-  ['delivered', 'Доставлен'],
+  ['delivered', 'Доставлен или завершён'],
   ['cancelled', 'Отменён'],
   ['returned', 'Возврат'],
 ]

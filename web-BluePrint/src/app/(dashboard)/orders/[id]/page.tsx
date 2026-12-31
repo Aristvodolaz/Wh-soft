@@ -2,7 +2,7 @@
 
 import { useParams } from 'next/navigation'
 import { useRef, useState } from 'react'
-import { useOrder, useOrderTransition, useAddOrderItem, useRemoveOrderItem } from '@/features/orders/api/use-orders'
+import { useOrder, useOrderReceipts, useOrderTransition, useAddOrderItem, useRemoveOrderItem } from '@/features/orders/api/use-orders'
 import { useProducts } from '@/features/inventory/api/use-inventory'
 import { Badge } from '@/shared/ui/badge'
 import { Button } from '@/shared/ui/button'
@@ -15,7 +15,7 @@ import { FullPageSpinner } from '@/shared/ui/spinner'
 import { EmptyState } from '@/shared/ui/empty-state'
 import { QueryError } from '@/shared/ui/query-error'
 import { PickErrors } from '@/widgets/orders/pick-errors'
-import { ORDER_STATUS_LABELS, OrderStatus } from '@/entities/order/types'
+import { OrderStatus, orderStatusLabel } from '@/entities/order/types'
 import { formatDateTime } from '@/shared/lib/format'
 import Link from 'next/link'
 import { ArrowLeft, Plus, Trash2 } from 'lucide-react'
@@ -50,13 +50,14 @@ export default function OrderDetailPage() {
   const canManage = useHasRole(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER)
   const isWorker = useHasRole(Role.WORKER)
   const canPick = canManage || isWorker
+  const receiptsQuery = useOrderReceipts(id, canManage && order?.type === 'INBOUND' && order.status === OrderStatus.CONFIRMED)
   const productsQuery = useProducts(canManage)
   const products = productsQuery.data
   const transitions = useOrderTransition()
   const addItem = useAddOrderItem()
   const removeItem = useRemoveOrderItem()
   const [addItemOpen, setAddItemOpen] = useState(false)
-  const [confirming, setConfirming] = useState<'ship' | 'shipPartial' | 'cancel' | null>(null)
+  const [confirming, setConfirming] = useState<'ship' | 'shipPartial' | 'cancel' | 'close' | null>(null)
   // Kept until the shipment succeeds: a repeat after a lost answer must not ship the goods twice.
   const shipCommand = useRef<string | null>(null)
 
@@ -81,6 +82,10 @@ export default function OrderDetailPage() {
   const orderedUnits = order.items?.reduce((sum, item) => sum + item.requestedQuantity, 0) ?? 0
   const pickedUnits = order.items?.reduce((sum, item) => sum + (item.pickedQuantity ?? 0), 0) ?? 0
   const shippedUnits = order.items?.reduce((sum, item) => sum + (item.shippedQuantity ?? 0), 0) ?? 0
+  const receivedUnits = receiptsQuery.data?.reduce((sum, receipt) => sum + receipt.accepted, 0) ?? 0
+  // Goods already came in or left: the server refuses the cancellation, the remainder is closed instead.
+  const isPartlyDone = isInbound ? receivedUnits > 0 : shippedUnits > 0
+  const isOpen = ![OrderStatus.DELIVERED, OrderStatus.CANCELLED, OrderStatus.RETURNED, OrderStatus.SHIPPED].includes(order.status)
 
   const ship = (allowPartial: boolean) => {
     shipCommand.current ??= crypto.randomUUID()
@@ -104,10 +109,15 @@ export default function OrderDetailPage() {
               {order.orderNumber || `Заказ #${order.id.slice(0, 8)}`}
             </h1>
             <Badge variant={STATUS_BADGE[order.status]}>
-              {ORDER_STATUS_LABELS[order.status]}
+              {orderStatusLabel(order)}
             </Badge>
           </div>
           <p className="text-sm text-neutral-500 mt-1">Создан: {formatDateTime(order.createdAt)}</p>
+          {!isInbound && !isOpen && shippedUnits > 0 && shippedUnits < orderedUnits && (
+            <p className="text-sm text-neutral-700 dark:text-neutral-200 mt-1">
+              Отгружено {shippedUnits} из {orderedUnits}, остаток закрыт
+            </p>
+          )}
         </div>
         <div className="flex flex-wrap gap-2">
           {canManage && order.status === OrderStatus.DRAFT && (
@@ -153,11 +163,15 @@ export default function OrderDetailPage() {
               Доставлен
             </Button>
           )}
-          {canManage && ![OrderStatus.DELIVERED, OrderStatus.CANCELLED, OrderStatus.RETURNED, OrderStatus.SHIPPED].includes(order.status) && (
+          {canManage && isOpen && (isPartlyDone ? (
+            <Button size="sm" variant="secondary" onClick={() => setConfirming('close')} loading={isPending}>
+              Закрыть остаток
+            </Button>
+          ) : (
             <Button size="sm" variant="danger" onClick={() => setConfirming('cancel')} loading={isPending}>
               Отменить
             </Button>
-          )}
+          ))}
         </div>
       </div>
 
@@ -264,7 +278,19 @@ export default function OrderDetailPage() {
         danger
       >
         Вернуть отменённый документ в работу нельзя.
-        {shippedUnits > 0 && ` Уже отгружено ${shippedUnits} из ${orderedUnits}: этот товар на склад не вернётся.`}
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={confirming === 'close'}
+        onClose={() => setConfirming(null)}
+        onConfirm={() => transitions.closeRemainder.mutate(order.id)}
+        title={`Закрыть остаток: ${order.orderNumber ?? 'заказ'}?`}
+        confirmLabel="Закрыть остаток"
+      >
+        {isInbound
+          ? `Принято ${receivedUnits} из ${orderedUnits}. Непринятое запишется как недостача, поставка станет «Завершён».`
+          : `Отгружено ${shippedUnits} из ${orderedUnits}. Резерв остатка снимется, заказ станет «Отгружен».`}
+        {!isInbound && pickedUnits > shippedUnits && ` Собрано, но не отгружено: ${pickedUnits - shippedUnits}. Верните этот товар в ячейки.`}
+        {' '}Вернуть остаток в работу нельзя.
       </ConfirmDialog>
       <ConfirmDialog
         open={confirming === 'ship' || confirming === 'shipPartial'}

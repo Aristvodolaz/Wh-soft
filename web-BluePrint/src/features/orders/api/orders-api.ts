@@ -120,6 +120,11 @@ export const ordersApi = {
     return data
   },
 
+  closeRemainder: async (id: string): Promise<Order> => {
+    const { data } = await apiClient.post<Order>(`/orders/${id}/close-remainder`)
+    return data
+  },
+
   pickErrors: async (orderId: string): Promise<{ picks: OrderPick[]; errors: PickError[] }> => {
     const { data } = await apiClient.get(`/orders/${orderId}/pick-errors`)
     return data

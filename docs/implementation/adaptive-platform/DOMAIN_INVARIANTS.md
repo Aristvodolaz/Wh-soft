@@ -7,7 +7,7 @@ Scope: `backend-BluePrint/src/modules/orders/**`. Inventory stock rules are owne
 - PICKED means the full required scope of an order line was picked. Partial picks are allowed.
 - Order status PICKED is set only when every line has `picked_quantity = requested_quantity`.
 - Shipping performs the stock reduction.
-- A partial shipment does not mark the order SHIPPED. SHIPPED is set only when all requested quantity is picked and shipped.
+- A partial shipment does not mark the order SHIPPED. SHIPPED is set when all requested quantity is picked and shipped, or when a manager closes the remainder (2026-12-31).
 - Cancellation releases only the remaining (unshipped) reservations.
 - Every command is idempotent by its command id. A repeated id has no further effect.
 
@@ -48,8 +48,16 @@ Scope: `backend-BluePrint/src/modules/orders/**`. Inventory stock rules are owne
 ## Cancel (`applyCancel`)
 
 - Allowed only from statuses whose `STATUS_TRANSITIONS` include CANCELLED. SHIPPED and terminal statuses are refused.
+- Refused once any unit was received or shipped by the order: the remainder is closed instead (2026-12-31).
 - Releases the remaining quantity of every unreleased `order_reservations` row: `reserved_quantity` drops by that amount and the row is marked released. Shipped units are already out of `reserved_quantity` and are not released again.
 - A second cancel is refused ("Reserve was already released").
+
+## Close the remainder (`applyCloseRemainder`, 2026-12-31)
+
+- For an order that could be cancelled by its status, but already received or shipped something.
+- Supply: every open line gets a closing receipt with its shortage; the supply becomes DELIVERED («Завершён»). A supply also gets there by itself when its last line is received or closed (`completeSupply`).
+- Other orders: the remaining reservations are released, the order becomes SHIPPED at the time of its last shipment.
+- Open RECEIVE, PICK, PACK and SHIP tasks of the order are cancelled; PUT_AWAY stays.
 
 ## Stock invariants (checked by the database)
 

@@ -33,9 +33,10 @@ import {
   ReceiptResult,
 } from '../../../inventory/application/services/receive-stock';
 import { applyPick, applyShip } from './fulfill-stock';
-import { applyCancel, applyConfirm, applyCreateOrder } from './order-commands';
+import { applyCancel, applyCloseRemainder, applyConfirm, applyCreateOrder } from './order-commands';
 import {
   assertNotBeingLoaded,
+  cancelOrderTasks,
   createOrderTasks,
   createPutAwayTask,
   lockItemTasks,
@@ -479,6 +480,25 @@ export class OrdersService {
       });
     }
 
+    return this.toOrderResponse(saved);
+  }
+
+  /** A partly received supply or a partly shipped order: the rest will not come or leave. */
+  async closeRemainder(
+    tenantId: string,
+    orderId: string,
+    performedBy: string,
+  ): Promise<OrderResponseDto> {
+    const status = await this.dataSource.transaction(async (manager) => {
+      const sql = sqlOf(manager);
+      await lockOrderTasks(sql, tenantId, orderId);
+      await assertNotBeingLoaded(sql, tenantId, orderId);
+      const closed = await applyCloseRemainder(sql, { tenantId, orderId, performedBy });
+      await cancelOrderTasks(sql, { tenantId, orderId });
+      return closed;
+    });
+    const saved = await this.requireOrder(tenantId, orderId);
+    this.publishStatus(tenantId, saved, status, performedBy);
     return this.toOrderResponse(saved);
   }
 

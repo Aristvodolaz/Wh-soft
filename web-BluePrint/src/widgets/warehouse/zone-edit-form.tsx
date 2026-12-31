@@ -37,7 +37,7 @@ export function ZoneEditForm({
           ))}
         </Select>
         <p className="text-sm text-[color:var(--ds-color-text-secondary)]">
-          Код не меняется: он напечатан на этикетках. От типа зависит, где система ищет место для товара.
+          Код не меняется: он напечатан на этикетках. От типа зависит, где система ищет место для товара; сменить его можно, только пока зона пуста.
         </p>
         <div className="flex justify-end gap-3 pt-2">
           <Button variant="secondary" type="button" onClick={onClose}>Отмена</Button>

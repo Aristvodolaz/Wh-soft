@@ -81,6 +81,8 @@ export async function applyReceipt(
   }
   if (order.type !== 'INBOUND')
     throw AppException.unprocessable('Only an inbound supply can be received');
+  if (order.status === 'DELIVERED')
+    throw AppException.unprocessable('Поставка завершена: больше по ней не принимают');
   if (order.status !== 'CONFIRMED') {
     throw AppException.unprocessable('Confirm the supply before receiving');
   }
@@ -192,6 +194,7 @@ export async function applyReceipt(
       input.performedBy,
     ],
   );
+  await completeSupply(sql, input);
   return {
     expected: Number(line.requested_quantity),
     received: Number(already[0]?.received ?? 0) + plan.accepted,
@@ -200,6 +203,33 @@ export async function applyReceipt(
     inventoryItemId,
     placed: 0,
   };
+}
+
+/**
+ * A supply whose every line is received in full or closed is over: DELIVERED, shown as «Завершён».
+ * Caller holds the order row lock.
+ */
+export async function completeSupply(
+  sql: Sql,
+  input: { tenantId: string; orderId: string },
+): Promise<boolean> {
+  // The count comes first: an UPDATE has a different answer shape on a TypeORM connection.
+  const open = await sql.query(
+    `SELECT 1 FROM order_items oi
+     LEFT JOIN inbound_receipts r ON r.order_item_id = oi.id AND r.tenant_id = oi.tenant_id
+     WHERE oi.order_id = $1 AND oi.tenant_id = $2
+     GROUP BY oi.id, oi.requested_quantity
+     HAVING COALESCE(SUM(r.accepted), 0) < oi.requested_quantity AND NOT COALESCE(bool_or(r.closes_line), false)
+     LIMIT 1`,
+    [input.orderId, input.tenantId],
+  );
+  if (open.length > 0) return false;
+  await sql.query(
+    `UPDATE orders SET status = 'DELIVERED', delivered_at = now()
+     WHERE id = $1 AND tenant_id = $2 AND type = 'INBOUND' AND status = 'CONFIRMED'`,
+    [input.orderId, input.tenantId],
+  );
+  return true;
 }
 
 /**

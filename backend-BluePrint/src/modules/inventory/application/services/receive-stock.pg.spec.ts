@@ -78,7 +78,7 @@ describePg('postgres inbound receipt', () => {
       code varchar, length_cm numeric, width_cm numeric, height_cm numeric)`);
     await db.query(`CREATE TABLE orders (
       id uuid PRIMARY KEY, tenant_id uuid NOT NULL, warehouse_id uuid NOT NULL,
-      type varchar NOT NULL, status varchar NOT NULL)`);
+      type varchar NOT NULL, status varchar NOT NULL, delivered_at timestamptz)`);
     await db.query(`CREATE TABLE order_items (
       id uuid PRIMARY KEY, tenant_id uuid NOT NULL, order_id uuid NOT NULL, product_id uuid NOT NULL,
       requested_quantity int NOT NULL)`);

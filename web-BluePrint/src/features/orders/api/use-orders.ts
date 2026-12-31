@@ -129,7 +129,13 @@ export function useOrderTransition() {
     onError: (error) => toast.error(errorMessage(error)),
   })
 
-  return { confirm, startPicking, startPacking, markPacked, ship, deliver, cancel }
+  const closeRemainder = useMutation({
+    mutationFn: ordersApi.closeRemainder,
+    onSuccess: (_, id) => { invalidate(id); toast.success('Остаток закрыт') },
+    onError: (error) => toast.error(errorMessage(error)),
+  })
+
+  return { confirm, startPicking, startPacking, markPacked, ship, deliver, cancel, closeRemainder }
 }
 
 export function usePickErrors(orderId: string) {
