@@ -110,7 +110,7 @@ export function toCsv(report: BacktestReport): string {
     if (value === null) return '';
     if (typeof value === 'number') return String(value).replace('.', ',');
     // A text that begins like a formula must stay a text.
-    const text = /^[=+\-@\t]/.test(value) ? `'${value}` : value;
+    const text = /^[=+\-@\t\r\n]/.test(value) ? `'${value}` : value;
     return /[";\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
   };
   const percent = (value: number | null) => (value === null ? null : Math.round(value * 1000) / 10);
