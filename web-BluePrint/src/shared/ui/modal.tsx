@@ -28,7 +28,8 @@ export function Modal({ open, onClose, title, children, className, size = 'md' }
   if (!open) return null
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    // !my-0: a page spaces its children, and the margin left a strip above the backdrop.
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 !my-0">
       {/* Backdrop */}
       <div
         className="absolute inset-0 bg-neutral-900/40 backdrop-blur-sm"

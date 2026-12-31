@@ -169,6 +169,8 @@ export function Sidebar() {
             <li key={item.href}>
               <Link
                 href={item.href}
+                title={collapsed ? item.label : undefined}
+                aria-label={collapsed ? item.label : undefined}
                 className={cn(
                   'flex items-center gap-3 h-9 rounded-md px-2.5 text-sm font-medium transition-colors',
                   isActive(item.href)
@@ -200,6 +202,8 @@ export function Sidebar() {
             <li key={item.href}>
               <Link
                 href={item.href}
+                title={collapsed ? item.label : undefined}
+                aria-label={collapsed ? item.label : undefined}
                 className={cn(
                   'flex items-center gap-3 h-9 rounded-md px-2.5 text-sm font-medium transition-colors',
                   isActive(item.href)
@@ -217,6 +221,8 @@ export function Sidebar() {
         {/* Collapse toggle */}
         <button
           onClick={() => setCollapsed(!collapsed)}
+          aria-label={collapsed ? 'Развернуть меню' : undefined}
+          title={collapsed ? 'Развернуть меню' : undefined}
           className="mt-2 flex items-center gap-3 h-9 w-full rounded-md px-2.5 text-sm text-neutral-400 hover:bg-neutral-100 hover:text-neutral-600 dark:hover:bg-neutral-800 dark:hover:text-neutral-100 transition-colors"
         >
           <span className="shrink-0">

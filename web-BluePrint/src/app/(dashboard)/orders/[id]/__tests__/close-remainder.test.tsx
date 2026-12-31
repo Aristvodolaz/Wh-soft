@@ -48,6 +48,7 @@ it('offers the same for a partly received supply, and a cancellation while nothi
 it('cancels an untouched order', async () => {
   open(order({}))
   expect(await screen.findByRole('button', { name: 'Отменить' })).toBeInTheDocument()
+  expect(inventoryApi.listProducts).not.toHaveBeenCalled() // the whole product list, only for the form that adds a line
   expect(screen.queryByRole('button', { name: 'Закрыть остаток' })).not.toBeInTheDocument()
 })
 

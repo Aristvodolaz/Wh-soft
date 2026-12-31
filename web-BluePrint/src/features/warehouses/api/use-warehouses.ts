@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { warehouseApi } from './warehouse-api'
 import type { UpdateWarehouseDto, CreateZoneDto, BulkCreateCellsDto } from '@/entities/warehouse/types'
+import { useAuthStore } from '@/features/auth/store/auth-store'
 import { errorMessage } from '@/features/micro/lib/format'
 import { allPages } from '@/shared/lib/all-pages'
 import toast from 'react-hot-toast'
@@ -19,7 +20,14 @@ export function useWarehouses(enabled = true) {
   return useQuery({
     enabled,
     queryKey: warehouseKeys.all,
-    queryFn: () => allPages(warehouseApi.list),
+    queryFn: async () => {
+      const page = await allPages(warehouseApi.list)
+      // The remembered warehouse may be closed or no longer allowed: the field showed the first one of the list
+      // while the page asked for the remembered one and looked empty.
+      const { selectedWarehouseId, setWarehouse } = useAuthStore.getState()
+      if (page.items.length && !page.items.some((w) => w.id === selectedWarehouseId)) setWarehouse(page.items[0].id)
+      return page
+    },
     select: (page) => page.items,
   })
 }

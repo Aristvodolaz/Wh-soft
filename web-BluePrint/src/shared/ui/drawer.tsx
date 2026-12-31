@@ -21,7 +21,8 @@ export function Drawer({ open, onClose, title, children, className }: DrawerProp
   if (!open) return null
 
   return (
-    <div className="fixed inset-0 z-50 flex">
+    // !my-0: a page spaces its children, and the margin left a strip above the backdrop.
+    <div className="fixed inset-0 z-50 flex !my-0">
       {/* Backdrop */}
       <div
         className="flex-1 bg-neutral-900/40 backdrop-blur-sm"

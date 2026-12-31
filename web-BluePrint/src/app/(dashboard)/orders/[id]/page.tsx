@@ -51,12 +51,12 @@ export default function OrderDetailPage() {
   const isWorker = useHasRole(Role.WORKER)
   const canPick = canManage || isWorker
   const receiptsQuery = useOrderReceipts(id, canManage && order?.type === 'INBOUND' && order.status === OrderStatus.CONFIRMED)
-  const productsQuery = useProducts(canManage)
-  const products = productsQuery.data
   const transitions = useOrderTransition()
   const addItem = useAddOrderItem()
   const removeItem = useRemoveOrderItem()
   const [addItemOpen, setAddItemOpen] = useState(false)
+  // Up to 20 requests: only for the form that needs the list, a few opened orders used to spend the request limit.
+  const productsQuery = useProducts(addItemOpen)
   const [confirming, setConfirming] = useState<'ship' | 'shipPartial' | 'cancel' | 'close' | null>(null)
   // Kept until the shipment succeeds: a repeat after a lost answer must not ship the goods twice.
   const shipCommand = useRef<string | null>(null)
@@ -307,8 +307,8 @@ export default function OrderDetailPage() {
         <form onSubmit={handleSubmit(onAddItem)} className="p-6 space-y-4">
           {productsQuery.isLoadingError && <QueryError query={productsQuery} title="Не удалось загрузить товары" className="py-4" />}
           <Select label="Товар" required error={errors.productId?.message} {...register('productId')}>
-            <option value="">Выберите товар</option>
-            {products?.map((p) => (
+            <option value="">{productsQuery.isLoading ? 'Загружаем товары…' : 'Выберите товар'}</option>
+            {productsQuery.data?.map((p) => (
               <option key={p.id} value={p.id}>{p.name} ({p.sku})</option>
             ))}
           </Select>

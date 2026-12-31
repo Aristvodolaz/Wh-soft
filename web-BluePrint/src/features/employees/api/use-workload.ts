@@ -227,12 +227,16 @@ export function useAddShift(warehouseId: string) {
       toast.success('Смена назначена')
       qc.invalidateQueries({ queryKey: liveKey(warehouseId) })
     },
-    onError: (err) =>
+    onError: (err) => {
+      const { status, data } = (isAxiosError(err) && err.response) || {}
       toast.error(
-        isAxiosError(err) && err.response?.status === 403
+        status === 403
           ? 'Нет прав назначать смену этому сотруднику'
-          : 'Не удалось назначить смену',
-      ),
+          : status === 409 && typeof data?.message === 'string'
+            ? data.message // the shift it overlaps
+            : 'Не удалось назначить смену',
+      )
+    },
   })
 }
 
