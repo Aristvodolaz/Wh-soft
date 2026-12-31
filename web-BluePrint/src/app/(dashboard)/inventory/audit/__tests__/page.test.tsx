@@ -116,7 +116,9 @@ describe('InventoryAuditPage search', () => {
     }
 
     search('far-1')
-    fireEvent.change(await screen.findByRole('spinbutton', { name: /Far/ }, { timeout: 8000 }), { target: { value: '8' } })
+    // A role query over the 2000 rows shown before the search applies takes longer than the wait itself.
+    await screen.findByText('FAR-1', undefined, { timeout: 8000 })
+    fireEvent.change(screen.getByRole('spinbutton', { name: /Far/ }), { target: { value: '8' } })
     list.mockResolvedValue({ items: [], nextCursor: null })
     search('nothing')
     await screen.findByText('Ничего не найдено')
