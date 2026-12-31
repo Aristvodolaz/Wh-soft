@@ -43,41 +43,45 @@ describe('loading invariants', () => {
   it.each([
     ['van', VAN, 45],
     ['truck', TRUCK, 120],
-  ] as const)('hold on random sets for a %s', (_name, vehicle, units) => {
-    for (let seed = 1; seed <= 40; seed += 1) {
-      const items = cargo(units, seed * 101);
-      const { placements, unplaced, metrics } = packVehicle(items, vehicle);
-      expect({ seed, problems: verifyPlan(items, vehicle, placements) }).toEqual({
-        seed,
-        problems: [],
-      });
-      expect([...placements, ...unplaced].map((p) => p.id).sort()).toEqual(
-        items.map((i) => i.id).sort(),
-      );
-      const weight = placements.reduce((s, p) => s + p.weightKg, 0);
-      expect(weight).toBeLessThanOrEqual(vehicle.maxPayloadKg);
-      expect(metrics.loadedWeightKg).toBeCloseTo(weight, 6);
+  ] as const)(
+    'hold on random sets for a %s',
+    async (_name, vehicle, units) => {
+      for (let seed = 1; seed <= 40; seed += 1) {
+        const items = cargo(units, seed * 101);
+        const { placements, unplaced, metrics } = await packVehicle(items, vehicle);
+        expect({ seed, problems: verifyPlan(items, vehicle, placements) }).toEqual({
+          seed,
+          problems: [],
+        });
+        expect([...placements, ...unplaced].map((p) => p.id).sort()).toEqual(
+          items.map((i) => i.id).sort(),
+        );
+        const weight = placements.reduce((s, p) => s + p.weightKg, 0);
+        expect(weight).toBeLessThanOrEqual(vehicle.maxPayloadKg);
+        expect(metrics.loadedWeightKg).toBeCloseTo(weight, 6);
 
-      // The worker's order: the support is in, and nothing loaded earlier stands on the way from the doors.
-      const inside = new Set<string>();
-      const order = loadOrder(placements);
-      order.forEach((box, i) => {
-        expect(box.supportId === null || inside.has(box.supportId)).toBe(true);
-        const inTheWay = order
-          .slice(0, i)
-          .filter(
-            (p) =>
-              p.x >= box.x + box.dx - 1e-6 &&
-              crosses(p.y, p.y + p.dy, box.y, box.y + box.dy) &&
-              crosses(p.z, p.z + p.dz, box.z, box.z + box.dz),
-          );
-        expect({ seed, box: box.id, inTheWay }).toEqual({ seed, box: box.id, inTheWay: [] });
-        inside.add(box.id);
-      });
-    }
-  });
+        // The worker's order: the support is in, and nothing loaded earlier stands on the way from the doors.
+        const inside = new Set<string>();
+        const order = loadOrder(placements);
+        order.forEach((box, i) => {
+          expect(box.supportId === null || inside.has(box.supportId)).toBe(true);
+          const inTheWay = order
+            .slice(0, i)
+            .filter(
+              (p) =>
+                p.x >= box.x + box.dx - 1e-6 &&
+                crosses(p.y, p.y + p.dy, box.y, box.y + box.dy) &&
+                crosses(p.z, p.z + p.dz, box.z, box.z + box.dz),
+            );
+          expect({ seed, box: box.id, inTheWay }).toEqual({ seed, box: box.id, inTheWay: [] });
+          inside.add(box.id);
+        });
+      }
+    },
+    60_000,
+  );
 
-  it('uses each of the six orientations when only it fits', () => {
+  it('uses each of the six orientations when only it fits', async () => {
     const [l, w, h] = [30, 50, 70];
     for (const [length, width, height] of [
       [l, w, h],
@@ -87,7 +91,7 @@ describe('loading invariants', () => {
       [h, l, w],
       [h, w, l],
     ]) {
-      const { placements } = packVehicle([{ id: 'x', l, w, h, weightKg: 1, stop: 1 }], {
+      const { placements } = await packVehicle([{ id: 'x', l, w, h, weightKg: 1, stop: 1 }], {
         length,
         width,
         height,
@@ -97,8 +101,8 @@ describe('loading invariants', () => {
     }
   });
 
-  it('calculates the centre of gravity and the axle loads by the lever rule', () => {
-    const { metrics } = packVehicle(
+  it('calculates the centre of gravity and the axle loads by the lever rule', async () => {
+    const { metrics } = await packVehicle(
       [{ id: 'x', l: 100, w: 210, h: 100, weightKg: 300, stop: 1, thisSideUp: true }],
       { ...VAN, width: 210 },
     );

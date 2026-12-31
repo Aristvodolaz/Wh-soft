@@ -57,6 +57,7 @@ export class TaskRepository {
   findMyTasks(userId: string, tenantId: string): Promise<Task[]> {
     return this.repo
       .createQueryBuilder('task')
+      .comment('prepared') // see TenantClient
       .where('task.assigned_to = :userId AND task.tenant_id = :tenantId', { userId, tenantId })
       .andWhere('task.status IN (:...statuses)', {
         statuses: [TaskStatus.ASSIGNED, TaskStatus.IN_PROGRESS],

@@ -49,6 +49,16 @@ export class Cell extends BaseEntity {
   })
   maxVolume: number | null;
 
+  /** Inner size of the cell, cm. */
+  @Column({ name: 'length_cm', type: 'numeric', precision: 8, scale: 1, nullable: true })
+  lengthCm: number | null;
+
+  @Column({ name: 'width_cm', type: 'numeric', precision: 8, scale: 1, nullable: true })
+  widthCm: number | null;
+
+  @Column({ name: 'height_cm', type: 'numeric', precision: 8, scale: 1, nullable: true })
+  heightCm: number | null;
+
   @Column({ name: 'is_active', type: 'boolean', default: true })
   isActive: boolean;
 

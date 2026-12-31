@@ -153,6 +153,19 @@ describePg('row-level security (PostgreSQL, ordinary role)', () => {
     expect(log.warn).toHaveBeenCalledWith(expect.stringMatching(/bypasses/));
   });
 
+  it('a kept plan of a repeated statement serves each organisation with its own rows', async () => {
+    const hot = `/* prepared */ ${SEEN} WHERE $1::int = 1`;
+    for (let i = 0; i < 30; i++) {
+      const id = i % 2 ? a : b;
+      expect(await runAsTenant(id, () => db.query(hot, [1]))).toEqual([{ seen: [id] }]);
+    }
+    expect(await db.query(hot, [1])).toEqual([{ seen: [] }]); // no context, no rows
+    const kept = await Promise.all(
+      [1, 2, 3].map(() => db.query(`SELECT statement FROM pg_prepared_statements`)),
+    );
+    expect(kept.flat()).toContainEqual({ statement: hot });
+  });
+
   it('production refuses the owner of the tables, its members and an unprotected table', async () => {
     const q = owner.createQueryRunner();
     await q.startTransaction();

@@ -104,7 +104,20 @@ describe('effectiveSubscriptionStatus', () => {
     trialEndsAt: new Date('2027-04-30T10:00:00.000Z'),
     isActive: true,
     activatedAt: new Date('2027-01-30T10:00:00.000Z'),
+    licenseEndsAt: null,
     ...over,
+  });
+
+  it('a paid organisation without a licence end stays ACTIVE; at the end instant it is EXPIRED', () => {
+    const end = new Date('2028-01-31T00:00:00.000Z');
+    const at = (over: object, now: string) =>
+      effectiveSubscriptionStatus(org({ subscriptionStatus: 'ACTIVE', ...over }), new Date(now));
+    expect(at({}, '2099-01-01T00:00:00Z')).toBe(S.ACTIVE);
+    expect(at({ licenseEndsAt: end }, '2028-01-30T23:59:59.999Z')).toBe(S.ACTIVE);
+    expect(at({ licenseEndsAt: end }, '2028-01-31T00:00:00.000Z')).toBe(S.EXPIRED);
+    expect(
+      at({ licenseEndsAt: end, subscriptionStatus: 'SUSPENDED' }, '2029-01-01T00:00:00Z'),
+    ).toBe(S.SUSPENDED);
   });
 
   it('TRIAL one millisecond before trial_ends_at is TRIAL', () => {

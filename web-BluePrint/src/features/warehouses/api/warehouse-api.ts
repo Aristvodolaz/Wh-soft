@@ -6,6 +6,7 @@ import type {
   Zone,
   CreateZoneDto,
   Cell,
+  CellLimits,
   BulkCreateCellsDto,
   BulkCreateCellsResponse,
   CellMapItem,
@@ -67,6 +68,15 @@ export const warehouseApi = {
     const { data } = await apiClient.get<Cell[]>(
       `/warehouses/${warehouseId}/zones/${zoneId}/cells`
     )
+    return data
+  },
+
+  updateCellLimits: async ({
+    warehouseId,
+    zoneId,
+    ...limits
+  }: CellLimits & { warehouseId: string; zoneId: string }): Promise<{ updated: number }> => {
+    const { data } = await apiClient.patch<{ updated: number }>(`/warehouses/${warehouseId}/zones/${zoneId}/cells`, limits)
     return data
   },
 

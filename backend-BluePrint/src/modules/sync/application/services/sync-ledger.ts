@@ -1,5 +1,6 @@
 import { createHash } from 'crypto';
 import { HttpException } from '@nestjs/common';
+import { AppException } from '../../../../shared/exceptions/app.exception';
 import { ruMessage } from '../../../../shared/exceptions/ru-message';
 import { Sql } from '../../../inventory/application/services/stock-move';
 
@@ -132,7 +133,12 @@ async function runEffect(
       [input.tenantId, input.opId, 'APPLIED', JSON.stringify({ result })],
     );
     return { opId: input.opId, outcome: 'APPLIED', result };
-  } catch (error) {
+  } catch (thrown) {
+    // IV002: the cell guard of the database refused the goods. Repeating the operation would never help.
+    const error =
+      (thrown as { code?: unknown } | null)?.code === 'IV002'
+        ? AppException.unprocessable((thrown as Error).message)
+        : thrown;
     if (!(error instanceof HttpException)) throw error;
     await sql.query('ROLLBACK TO SAVEPOINT sync_effect');
     const body = error.getResponse() as { code?: string; message?: string | string[] };

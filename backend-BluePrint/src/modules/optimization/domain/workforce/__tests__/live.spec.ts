@@ -92,6 +92,7 @@ describe('liveLoad', () => {
     expect(e.shift).toEqual({
       completed: 1,
       failed: 1,
+      timed: 1,
       factMinutes: 20,
       normMinutes: 10,
       speedPct: 50,

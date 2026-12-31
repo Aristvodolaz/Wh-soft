@@ -10,11 +10,18 @@
  *  - heavy-under-light: a box may rest only on a box at least as heavy; per-box max load above
  *  - LIFO along the route: nothing that is delivered LATER may stand between a box and the door
  *  - payload limit
- * Verified after packing, and used to choose between strategies:
- *  - centre of gravity inside the tolerance box
- *  - axle loads within limits (and front axle not unloaded)
+ * Verified after packing, and used to choose between strategies: centre of gravity and axle loads.
  *
- * Multi-start: split rule × ordering × balance weight; best feasible plan within the time budget.
+ * Which of those forbid the trip (`hard`) and which only ask for a decision (`warning`):
+ *  - axle over its limit, or under 20 % of the weight left on the steered front axle: hard;
+ *  - centre of gravity outside the tolerance: warning. It turns hard when the overturning moment exceeds the one
+ *    a full payload makes at the edge of the tolerance: weight × offset > max payload × tolerance. So 100 kg may
+ *    stand at a wall and a full load may not. Along the vehicle this rule gives way to the axle limits when they
+ *    are known: they are the physical limit it stands in for. Across the vehicle it always applies;
+ *  - more than 15 cm between the cargo and the front wall or the side: warning, the cargo must be blocked.
+ *
+ * Multi-start: stacking height × split rule × ordering × balance weight, and a layout with a hard violation is also
+ * tried moved as a whole towards the balance point; best plan within the time budget.
  */
 
 export interface CargoItem {
@@ -50,7 +57,7 @@ export interface Vehicle {
   /** Allowed COG offset as a fraction of length/width from the target. */
   cogToleranceX?: number;
   cogToleranceY?: number;
-  /** Target COG x as a fraction of length (default 0.5, or the mid-point between axles if set). */
+  /** Target COG x as a fraction of length. Default: where both axles reach their limits together, else 0.5. */
   cogTargetX?: number;
 }
 
@@ -77,6 +84,13 @@ export interface Placement {
 
 export type UnplacedReason = 'NO_SPACE' | 'PAYLOAD_EXCEEDED' | 'TOO_LARGE';
 
+export interface Violation {
+  code: string;
+  message: string;
+  /** `hard`: the vehicle must not leave like this. `warning`: a person decides. */
+  severity: 'hard' | 'warning';
+}
+
 export interface PackResult {
   placements: Placement[];
   unplaced: Array<{ id: string; reason: UnplacedReason }>;
@@ -90,7 +104,8 @@ export interface PackResult {
     frontAxleKg: number | null;
     rearAxleKg: number | null;
   };
-  violations: Array<{ code: string; message: string }>;
+  violations: Violation[];
+  /** Everything is in, with no violation and no warning. */
   feasible: boolean;
   computeMs: number;
   strategiesTried: number;
@@ -126,6 +141,8 @@ interface Strategy {
   ordering: Ordering;
   /** cm of COG-y deviation that is worth one cm of x-depth. */
   balance: number;
+  /** cm of x-depth that is worth one cm of height: a low layout reaches further from the front wall. */
+  height: number;
 }
 
 function orientations(it: CargoItem): Array<[number, number, number]> {
@@ -249,7 +266,7 @@ function runStrategy(
         const newCogY = (momentY + it.weightKg * cy) / (totalWeight + it.weightKg || 1);
         const waste = sp.dx * sp.dy * sp.dz - a * b * c;
         const score =
-          sp.x + sp.z * 0.5 + strat.balance * Math.abs(newCogY - targetY) + waste * 1e-9;
+          sp.x + sp.z * strat.height + strat.balance * Math.abs(newCogY - targetY) + waste * 1e-9;
         if (!best || score < best.score - 1e-9) best = { si, o, score };
       }
     }
@@ -341,10 +358,73 @@ function runStrategy(
 
 // ── Evaluation ──────────────────────────────────────────────────────────────────
 
+/** The steered axle keeps the vehicle on the road only while it carries a fair part of the weight. */
+const MIN_FRONT_SHARE = 0.2;
+/** Free space, cm, that still counts as cargo standing against the wall. */
+const MAX_GAP = 15;
+
+interface Axles {
+  front: number;
+  span: number;
+  tare: number;
+  tareX: number;
+  tareKnown: boolean;
+  /** Everything needed to say that a load is safe for the axles is in the catalogue. */
+  complete: boolean;
+}
+
+function axlesOf(v: Vehicle): Axles | null {
+  if (v.frontAxleX == null || v.rearAxleX == null || v.rearAxleX <= v.frontAxleX) return null;
+  const tareKnown = v.tareKg != null && v.tareCogX != null;
+  return {
+    front: v.frontAxleX,
+    span: v.rearAxleX - v.frontAxleX,
+    tare: v.tareKg ?? 0,
+    tareX: v.tareCogX ?? v.length / 2,
+    tareKnown,
+    complete: tareKnown && v.maxFrontAxleKg != null && v.maxRearAxleKg != null,
+  };
+}
+
+/**
+ * The best place for the centre of gravity: there the free capacity of both axles runs out together.
+ * The middle between the axles is not it: the front axle stands under the cab and the rear one carries more,
+ * so an evenly filled body would always look overloaded towards the doors.
+ */
+function cogTarget(v: Vehicle, axles: Axles | null): number {
+  if (v.cogTargetX != null) return v.length * v.cogTargetX;
+  if (axles?.complete) {
+    const tareRear = (axles.tare * (axles.tareX - axles.front)) / axles.span;
+    const freeRear = v.maxRearAxleKg! - tareRear;
+    const freeFront = v.maxFrontAxleKg! - (axles.tare - tareRear);
+    if (freeRear > 0 && freeFront > 0) {
+      const x = axles.front + (axles.span * freeRear) / (freeRear + freeFront);
+      return Math.min(Math.max(x, 0), v.length);
+    }
+  }
+  return v.length / 2;
+}
+
+/**
+ * Moves the whole layout so that its centre of gravity comes to the target, as far as the body allows.
+ * Supports, order of unloading and overlaps stay as they were.
+ */
+function balanced(placed: Placed[], v: Vehicle): Placed[] {
+  const weight = placed.reduce((s, p) => s + p.weightKg, 0);
+  const move = (at: 'x' | 'y', size: 'dx' | 'dy', body: number, target: number): number => {
+    const centre = placed.reduce((s, p) => s + p.weightKg * (p[at] + p[size] / 2), 0) / weight;
+    const free = body - Math.max(...placed.map((p) => p[at] + p[size]));
+    return Math.max(0, Math.min(free, target - centre));
+  };
+  const x = move('x', 'dx', v.length, cogTarget(v, axlesOf(v)));
+  const y = move('y', 'dy', v.width, v.width / 2);
+  return placed.map((p) => ({ ...p, x: p.x + x, y: p.y + y }));
+}
+
 function evaluate(
   v: Vehicle,
   placed: Placed[],
-): Pick<PackResult, 'metrics' | 'violations'> & { cogDev: number } {
+): Pick<PackResult, 'metrics' | 'violations'> & { cogDev: number; gap: number } {
   const W = placed.reduce((s, p) => s + p.weightKg, 0);
   let cx = v.length * (v.cogTargetX ?? 0.5);
   let cy = v.width / 2;
@@ -355,57 +435,90 @@ function evaluate(
     cz = placed.reduce((s, p) => s + p.weightKg * (p.z + p.dz / 2), 0) / W;
   }
 
-  const hasAxles = v.frontAxleX != null && v.rearAxleX != null && v.rearAxleX > v.frontAxleX;
-  const targetX =
-    v.length * (v.cogTargetX ?? (hasAxles ? (v.frontAxleX! + v.rearAxleX!) / 2 / v.length : 0.5));
+  const axles = axlesOf(v);
+  const targetX = cogTarget(v, axles);
   const tolX = (v.cogToleranceX ?? 0.15) * v.length;
   const tolY = (v.cogToleranceY ?? 0.1) * v.width;
 
-  const violations: Array<{ code: string; message: string }> = [];
+  const violations: Violation[] = [];
+  const add = (code: string, hard: boolean, message: string): void => {
+    violations.push({ code, message, severity: hard ? 'hard' : 'warning' });
+  };
   const offX = cx - targetX;
   const offY = cy - v.width / 2;
   if (W > 0 && Math.abs(offX) > tolX + EPS) {
-    violations.push({
-      code: 'COG_X_OUT_OF_TOLERANCE',
-      message: `Центр тяжести смещён на ${Math.abs(Math.round(offX))} см к ${offX < 0 ? 'передней стенке' : 'дверям'} (допуск ${Math.round(tolX)} см)`,
-    });
+    add(
+      'COG_X_OUT_OF_TOLERANCE',
+      !axles?.complete && W * Math.abs(offX) > v.maxPayloadKg * tolX + EPS,
+      `Центр тяжести смещён на ${Math.abs(Math.round(offX))} см к ${offX < 0 ? 'передней стенке' : 'дверям'} (допуск ${Math.round(tolX)} см)`,
+    );
   }
   if (W > 0 && Math.abs(offY) > tolY + EPS) {
-    violations.push({
-      code: 'COG_Y_OUT_OF_TOLERANCE',
-      message: `Центр тяжести смещён на ${Math.abs(Math.round(offY))} см к ${offY < 0 ? 'левому' : 'правому'} борту (допуск ${Math.round(tolY)} см)`,
-    });
+    add(
+      'COG_Y_OUT_OF_TOLERANCE',
+      W * Math.abs(offY) > v.maxPayloadKg * tolY + EPS,
+      `Центр тяжести смещён на ${Math.abs(Math.round(offY))} см к ${offY < 0 ? 'левому' : 'правому'} борту (допуск ${Math.round(tolY)} см)`,
+    );
   }
 
   let front: number | null = null;
   let rear: number | null = null;
-  if (hasAxles) {
-    const tare = v.tareKg ?? 0;
-    const tareX = v.tareCogX ?? v.length / 2;
-    const span = v.rearAxleX! - v.frontAxleX!;
-    rear = (W * (cx - v.frontAxleX!) + tare * (tareX - v.frontAxleX!)) / span;
-    front = W + tare - rear;
+  if (axles) {
+    rear = (W * (cx - axles.front) + axles.tare * (axles.tareX - axles.front)) / axles.span;
+    front = W + axles.tare - rear;
     if (v.maxFrontAxleKg != null && front > v.maxFrontAxleKg + EPS) {
-      violations.push({
-        code: 'FRONT_AXLE_OVERLOAD',
-        message: `Передняя ось перегружена: ${Math.round(front)} кг при допустимых ${v.maxFrontAxleKg} кг`,
-      });
+      add(
+        'FRONT_AXLE_OVERLOAD',
+        true,
+        `Передняя ось перегружена: ${Math.round(front)} кг при допустимых ${v.maxFrontAxleKg} кг`,
+      );
     }
     if (v.maxRearAxleKg != null && rear > v.maxRearAxleKg + EPS) {
-      violations.push({
-        code: 'REAR_AXLE_OVERLOAD',
-        message: `Задняя ось перегружена: ${Math.round(rear)} кг при допустимых ${v.maxRearAxleKg} кг`,
-      });
+      add(
+        'REAR_AXLE_OVERLOAD',
+        true,
+        `Задняя ось перегружена: ${Math.round(rear)} кг при допустимых ${v.maxRearAxleKg} кг`,
+      );
     }
-    if (front < 0) {
-      violations.push({ code: 'FRONT_AXLE_UNLOADED', message: 'Груз приподнимет переднюю ось' });
+    if (axles.tareKnown && front < MIN_FRONT_SHARE * (W + axles.tare) - EPS) {
+      const share = Math.round((front / (W + axles.tare)) * 100);
+      add(
+        'FRONT_AXLE_UNLOADED',
+        true,
+        front < 0
+          ? 'Груз приподнимет переднюю ось'
+          : `На передней оси останется ${share} % веса, нужно не меньше ${MIN_FRONT_SHARE * 100} %: машина плохо слушается руля`,
+      );
     }
+    if (W > 0 && !axles.tareKnown && (v.maxFrontAxleKg != null || v.maxRearAxleKg != null)) {
+      add(
+        'AXLE_DATA_INCOMPLETE',
+        false,
+        'Нагрузка на оси проверена не полностью: в справочнике не указан вес пустой машины или её центр тяжести',
+      );
+    }
+  }
+
+  // Layouts start at the front wall and the left side, so a gap there means the cargo was moved for balance.
+  const gapX = placed.length ? Math.min(...placed.map((p) => p.x)) : 0;
+  const gapY = placed.length ? Math.min(...placed.map((p) => p.y)) : 0;
+  if (gapX > MAX_GAP + EPS || gapY > MAX_GAP + EPS) {
+    const from = [
+      gapX > MAX_GAP && `от передней стенки ${Math.round(gapX)} см`,
+      gapY > MAX_GAP && `от левого борта ${Math.round(gapY)} см`,
+    ].filter(Boolean);
+    add(
+      'CARGO_NOT_AT_WALL',
+      false,
+      `Груз стоит не вплотную: ${from.join(', ')}. Закрепите его, чтобы он не сдвинулся в пути`,
+    );
   }
 
   const volume = placed.reduce((s, p) => s + p.dx * p.dy * p.dz, 0);
   const round = (n: number): number => Math.round(n * 100) / 100;
   return {
     cogDev: Math.abs(offX) / (v.length || 1) + Math.abs(offY) / (v.width || 1),
+    gap: Math.max(gapX, gapY) > MAX_GAP ? gapX + gapY : 0,
     violations,
     metrics: {
       volumeUtilizationPct: round((volume / (v.length * v.width * v.height)) * 100),
@@ -422,40 +535,54 @@ function evaluate(
 
 // ── Public API ──────────────────────────────────────────────────────────────────
 
-export function packVehicle(
+export async function packVehicle(
   items: CargoItem[],
   vehicle: Vehicle,
   options: PackOptions = {},
-): PackResult {
+): Promise<PackResult> {
   const t0 = performance.now();
   const deadline = t0 + (options.timeLimitMs ?? 5000);
 
   const strategies: Strategy[] = [];
-  for (const balance of [0, 0.5, 1, 2, 4]) {
-    for (const ordering of ['VOLUME', 'WEIGHT', 'FOOTPRINT'] as Ordering[]) {
-      for (const split of ['LONGER_FIRST', 'SHORTER_FIRST'] as SplitRule[]) {
-        strategies.push({ split, ordering, balance });
+  for (const height of [0.5, 3]) {
+    for (const balance of [0, 0.5, 1, 2, 4]) {
+      for (const ordering of ['VOLUME', 'WEIGHT', 'FOOTPRINT'] as Ordering[]) {
+        for (const split of ['LONGER_FIRST', 'SHORTER_FIRST'] as SplitRule[]) {
+          strategies.push({ split, ordering, balance, height });
+        }
       }
     }
   }
 
   let best: { out: RunOutcome; ev: ReturnType<typeof evaluate>; rank: number[] } | null = null;
-  let tried = 0;
-  for (const strat of strategies) {
-    const out = runStrategy(items, vehicle, strat, deadline, tried === 0);
-    if (out.aborted) break;
-    tried++;
+  const consider = (out: RunOutcome): number[] => {
     const ev = evaluate(vehicle, out.placed);
-    // feasibility first, then fewest unplaced, then COG closeness, then fullness
+    const hard = ev.violations.filter((v) => v.severity === 'hard').length;
+    // A trip that may go at all, then nothing left behind, then cargo against the wall, then balance.
     const rank = [
-      ev.violations.length > 0 ? 1 : 0,
+      hard > 0 ? 1 : 0,
       out.unplaced.length,
-      ev.violations.length,
+      hard,
+      ev.gap,
+      ev.violations.length - hard,
       ev.cogDev,
       -ev.metrics.volumeUtilizationPct,
     ];
     if (!best || lexLess(rank, best.rank)) best = { out, ev, rank };
-    if (rank[0] === 0 && rank[1] === 0 && ev.cogDev < 0.02) break; // good enough
+    return rank;
+  };
+
+  let tried = 0;
+  for (const strat of strategies) {
+    // All strategies for 500 boxes take over half a second of CPU: let other requests in between.
+    if (tried > 0) await new Promise((resolve) => setImmediate(resolve));
+    const out = runStrategy(items, vehicle, strat, deadline, tried === 0);
+    if (out.aborted) break;
+    tried++;
+    const rank = consider(out);
+    if (rank.slice(0, 5).every((r) => r === 0) && rank[5] < 0.02) break; // good enough
+    // Away from the wall the cargo has to be blocked, so a layout is moved only when it could not go otherwise.
+    if (rank[0] > 0) consider({ ...out, placed: balanced(out.placed, vehicle) });
   }
 
   const b = best!;

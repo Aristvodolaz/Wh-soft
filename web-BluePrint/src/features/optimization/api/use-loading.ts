@@ -62,6 +62,13 @@ export interface LoadingResult {
   unplaced: Array<{ name: string; sku: string; order: string; reason: string }>
   computeMs: number
   taskId: string | null
+  /** Why this load must not leave; the server makes no task of it. */
+  blockers: string[]
+  /** Ways out that the server has calculated: each one works by itself. */
+  alternatives: {
+    vehicles: Array<{ id: string; name: string; plate: string | null }>
+    orders: Array<{ id: string; orderNumber: string }>
+  }
 }
 
 export interface UnmeasuredProduct {

@@ -16,6 +16,7 @@ import { AuthGuard } from '@nestjs/passport';
 import { Throttle } from '@nestjs/throttler';
 import { CurrentUser, JwtPayload } from '../../../shared/decorators/current-user.decorator';
 import { Public } from '../../../shared/decorators/public.decorator';
+import { LicenseService } from '../application/license.service';
 import { PlatformAdminsService } from '../application/platform-admins.service';
 import { ProvisioningService } from '../application/provisioning.service';
 import { SubscriptionAdminService } from '../application/subscription-admin.service';
@@ -27,6 +28,7 @@ import {
 } from '../domain/platform-permissions';
 import {
   AcceptInvitationDto,
+  ActivateLicenseDto,
   ActivateOrganizationDto,
   AssignPlanDto,
   ChangeSubscriptionDto,
@@ -49,6 +51,7 @@ export class PlatformController {
     private readonly provisioning: ProvisioningService,
     private readonly platformAdmins: PlatformAdminsService,
     private readonly subscriptions: SubscriptionAdminService,
+    private readonly licenses: LicenseService,
   ) {}
 
   /** The caller's platform role and its permissions. Any active platform grant may read it. */
@@ -112,6 +115,24 @@ export class PlatformController {
       reason: dto.reason,
       key: dto.idempotencyKey,
     });
+  }
+
+  @Get('organizations/:id/license')
+  @RequirePlatformPermission(PlatformPermission.SUBSCRIPTIONS_VIEW)
+  license(@Param('id', ParseUUIDPipe) id: string) {
+    return this.licenses.status(id);
+  }
+
+  /** Installs or renews the signed licence. A repeat of the same licence changes nothing. */
+  @Post('organizations/:id/license')
+  @HttpCode(HttpStatus.OK)
+  @RequirePlatformPermission(PlatformPermission.SUBSCRIPTIONS_MANAGE)
+  activateLicense(
+    @CurrentUser() actor: JwtPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ActivateLicenseDto,
+  ) {
+    return this.licenses.activate(actor.sub, id, dto.license, dto.reason);
   }
 
   @Post('organizations/:id/subscription/resume')

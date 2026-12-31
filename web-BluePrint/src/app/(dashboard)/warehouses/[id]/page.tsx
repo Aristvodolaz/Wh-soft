@@ -5,6 +5,7 @@ import { useState, useEffect, useRef } from 'react'
 import toast from 'react-hot-toast'
 import {
   useWarehouse, useZones, useCellMap, useCreateZone, useBulkCreateCells, useCells,
+  useUpdateCellLimits,
 } from '@/features/warehouses/api/use-warehouses'
 import { escapeHtml } from '@/shared/lib/escape-html'
 import { Badge } from '@/shared/ui/badge'
@@ -21,13 +22,14 @@ import type { Zone, Cell } from '@/entities/warehouse/types'
 import { useHasRole } from '@/shared/hooks/use-permissions'
 import { Role } from '@/entities/auth/types'
 import Link from 'next/link'
-import { MapPin, Globe, Plus, Layers, QrCode, Printer, Barcode, CheckSquare, Square } from 'lucide-react'
+import { MapPin, Globe, Plus, Layers, QrCode, Printer, Barcode, Ruler, CheckSquare, Square } from 'lucide-react'
 import { BarcodeLabel } from '@/widgets/inventory/barcode-label'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { bulkCellsSchema } from './form-schema'
+import { bulkCellsSchema, cellSpecs } from './form-schema'
 import QRCode from 'qrcode'
+import { CellLimitsForm } from '@/widgets/warehouse/cell-limits-form'
 import { ZoneHeatmap } from '@/widgets/warehouse/zone-heatmap'
 import { zoneOccupancy } from '@/widgets/warehouse/zone-occupancy'
 import { CellMap } from '@/widgets/warehouse/cell-map'
@@ -289,27 +291,33 @@ function CellPrintModal({ cells, zoneName, onClose }: PrintModalProps) {
   )
 }
 
-// ─── Zone Print Button ─────────────────────────────────────────────────────────
+// ─── Zone Cells Button ─────────────────────────────────────────────────────────
 
-function ZonePrintButton({
+function ZoneCellsButton({
   warehouseId,
   zone,
-  onPrint,
+  label,
+  title,
+  icon,
+  onLoaded,
 }: {
   warehouseId: string
   zone: Zone
-  onPrint: (cells: Cell[]) => void
+  label: string
+  title: string
+  icon: React.ReactNode
+  onLoaded: (cells: Cell[]) => void
 }) {
   const [enabled, setEnabled] = useState(false)
   const { data: cells, isFetching, refetch } = useCells(warehouseId, zone.id)
 
   const handleClick = async () => {
-    if (cells?.length) return onPrint(cells)
+    if (cells?.length) return onLoaded(cells)
     setEnabled(true)
     const loaded = await refetch()
     setEnabled(false)
-    if (loaded.data?.length) onPrint(loaded.data)
-    else toast.error(loaded.isError ? 'Не удалось загрузить ячейки. Нажмите «ШК» ещё раз' : 'В этой зоне нет ячеек')
+    if (loaded.data?.length) onLoaded(loaded.data)
+    else toast.error(loaded.isError ? `Не удалось загрузить ячейки. Нажмите «${label}» ещё раз` : 'В этой зоне нет ячеек')
   }
 
   return (
@@ -318,10 +326,10 @@ function ZonePrintButton({
       variant="secondary"
       onClick={handleClick}
       loading={isFetching && enabled}
-      title="Печать EAN-13 штрихкодов ячеек"
+      title={title}
     >
-      <Barcode className="h-3 w-3" />
-      ШК
+      {icon}
+      {label}
     </Button>
   )
 }
@@ -338,9 +346,11 @@ export default function WarehousePage() {
   const canEdit = useHasRole(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN)
   const createZone = useCreateZone()
   const bulkCreateCells = useBulkCreateCells()
+  const updateLimits = useUpdateCellLimits()
 
   const [zoneOpen, setZoneOpen] = useState(false)
   const [cellsOpen, setCellsOpen] = useState<Zone | null>(null)
+  const [limitsOf, setLimitsOf] = useState<{ zone: Zone; cells: Cell[] } | null>(null)
   const [qrZone, setQrZone] = useState<Zone | null>(null)
   const [printState, setPrintState] = useState<{ cells: Cell[]; zoneName: string } | null>(null)
 
@@ -362,18 +372,7 @@ export default function WarehousePage() {
 
   const onBulkCells = (data: BulkCellsForm) => {
     if (!cellsOpen) return
-    const cells: { code: string }[] = []
-    for (let row = 1; row <= data.rows; row++) {
-      for (let rack = 1; rack <= data.racks; rack++) {
-        for (let shelf = 1; shelf <= data.shelves; shelf++) {
-          const code = data.template
-            .replace('{row}', String(row).padStart(2, '0'))
-            .replace('{rack}', String(rack).padStart(2, '0'))
-            .replace('{shelf}', String(shelf).padStart(2, '0'))
-          cells.push({ code })
-        }
-      }
-    }
+    const cells = cellSpecs(data)
     const zoneName = cellsOpen.name
     bulkCreateCells.mutate(
       { warehouseId: id, zoneId: cellsOpen.id, cells },
@@ -485,11 +484,24 @@ export default function WarehousePage() {
                     <QrCode className="h-3 w-3" />
                     QR
                   </Button>
-                  <ZonePrintButton
+                  <ZoneCellsButton
                     warehouseId={id}
                     zone={zone}
-                    onPrint={(cells) => setPrintState({ cells, zoneName: zone.name })}
+                    label="ШК"
+                    title="Печать EAN-13 штрихкодов ячеек"
+                    icon={<Barcode className="h-3 w-3" />}
+                    onLoaded={(cells) => setPrintState({ cells, zoneName: zone.name })}
                   />
+                  {canEdit && (
+                    <ZoneCellsButton
+                      warehouseId={id}
+                      zone={zone}
+                      label="Размеры"
+                      title="Размеры и пределы ячеек"
+                      icon={<Ruler className="h-3 w-3" />}
+                      onLoaded={(cells) => setLimitsOf({ zone, cells })}
+                    />
+                  )}
                 </div>
               </Card>
             ))}
@@ -594,6 +606,16 @@ export default function WarehousePage() {
           </div>
         </form>
       </Modal>
+
+      {limitsOf && (
+        <CellLimitsForm
+          zoneName={limitsOf.zone.name}
+          cells={limitsOf.cells}
+          busy={updateLimits.isPending}
+          onSave={(limits) => updateLimits.mutateAsync({ warehouseId: id, zoneId: limitsOf.zone.id, ...limits })}
+          onClose={() => setLimitsOf(null)}
+        />
+      )}
 
       {/* EAN-13 Print Modal */}
       {printState && (

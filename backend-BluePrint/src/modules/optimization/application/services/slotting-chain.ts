@@ -1,3 +1,5 @@
+import { ruMessage } from '../../../../shared/exceptions/ru-message';
+import { cellRefusal } from '../../../inventory/application/services/cell-capacity';
 import { Sql } from '../../../inventory/application/services/stock-move';
 
 /** One relocation of everything a product has in a cell. A swap goes through a free buffer cell. */
@@ -7,6 +9,8 @@ export interface SlottingStep {
   toCellId: string;
   /** Travel saved by the whole relocation; 0 on the way to a buffer. */
   savedTravelM: number;
+  /** Pick lines in the window of the plan; compared with the fact later. */
+  picks?: number;
 }
 
 export interface SlottingChain {
@@ -80,6 +84,14 @@ export async function createNextStep(sql: Sql, chain: SlottingChain): Promise<st
     if (!target?.active) return 'Следующее перемещение не создано: ячейка отключена.';
     if (target.taken) return 'Следующее перемещение не создано: ячейка занята другим товаром.';
 
+    const refusal = await cellRefusal(sql, {
+      tenantId: chain.tenantId,
+      cellId: step.toCellId,
+      productId: step.productId,
+      quantity: rows.reduce((sum, row) => sum + Number(row.quantity), 0),
+    });
+    if (refusal) return `Следующее перемещение не создано. ${ruMessage(refusal)}.`;
+
     const rest = chain.steps.slice(index);
     await sql.query(
       `INSERT INTO tasks (tenant_id, warehouse_id, type, priority, title, description, product_id, quantity,
@@ -130,6 +142,14 @@ export async function continueSlotting(
     [input.tenantId, input.taskId],
   )) as Array<Omit<SlottingChain, 'tenantId'>>;
   if (!task) return;
+  // Part of the goods is still in the old cell: the saving is counted by the task that takes the last of them.
+  await sql.query(
+    `UPDATE tasks t SET metadata = t.metadata || '{"savedTravelM": 0}'
+     WHERE t.id = $2 AND t.tenant_id = $1 AND EXISTS (
+       SELECT 1 FROM inventory_items i WHERE i.tenant_id = $1 AND i.product_id = t.product_id
+         AND i.cell_id = t.from_cell_id AND i.quantity > 0)`,
+    [input.tenantId, input.taskId],
+  );
   const stopped = await createNextStep(sql, { ...task, tenantId: input.tenantId });
   if (stopped) {
     await sql.query(

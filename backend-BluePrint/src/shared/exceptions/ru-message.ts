@@ -187,6 +187,7 @@ const TEXTS: Record<string, string> = {
   'The same command is still being processed. Retry shortly.':
     'Эта операция ещё выполняется. Повторите чуть позже',
   'Organisation not found': 'Организация не найдена',
+  'Organization not found': 'Организация не найдена',
   'organisation not found': 'Организация не найдена',
   'Platform administration requires a platform administrator':
     'Консоль платформы доступна только администратору платформы',

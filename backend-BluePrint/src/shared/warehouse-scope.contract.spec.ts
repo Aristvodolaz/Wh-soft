@@ -14,6 +14,7 @@ import { ALLOW_WHEN_READ_ONLY_KEY } from './subscription/subscription.decorators
 const CLOSED: string[] = [
   'DELETE integration-keys/:id', // a key works for the whole organization
   'GET integration-keys',
+  'GET integration-keys/log', // the journal covers the whole organization
   'POST integration-keys',
 ];
 

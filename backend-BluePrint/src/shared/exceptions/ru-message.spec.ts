@@ -37,7 +37,9 @@ describe('ruMessage', () => {
       ),
     );
     expect(found.length).toBeGreaterThan(100);
-    expect([...new Set(found)].filter((text) => !/[а-яё]/i.test(ruMessage(text)))).toEqual([]);
+    // A text made only of values (`${a}. ${b}`) has no words of its own to translate.
+    const english = found.filter((text) => /[a-z]/i.test(text) && !/[а-яё]/i.test(ruMessage(text)));
+    expect([...new Set(english)]).toEqual([]);
   });
 
   it('keeps the numbers and codes, hides internal ids', () => {

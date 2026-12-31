@@ -55,6 +55,31 @@ export function useUpdateProduct() {
   })
 }
 
+interface ProductSizeInput {
+  id: string
+  weight: number
+  dimensions: { length: number; width: number; height: number }
+  thisSideUp: boolean
+}
+
+export function useSaveProductSize() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ id, weight, dimensions, thisSideUp }: ProductSizeInput) => {
+      // PATCH replaces all attributes, so the other ones are sent back as they are.
+      const { attributes } = await inventoryApi.getProduct(id)
+      return inventoryApi.updateProduct({ id, weight, attributes: { ...attributes, dimensions, thisSideUp } })
+    },
+    onSuccess: (_, { id }) => {
+      qc.invalidateQueries({ queryKey: inventoryKeys.products })
+      qc.invalidateQueries({ queryKey: inventoryKeys.product(id) })
+      qc.invalidateQueries({ queryKey: ['optimization'] })
+      toast.success('Размер сохранён')
+    },
+    onError: () => toast.error('Не удалось сохранить размер'),
+  })
+}
+
 export function useInventory(warehouseId: string) {
   return useQuery({
     queryKey: inventoryKeys.inventory(warehouseId),

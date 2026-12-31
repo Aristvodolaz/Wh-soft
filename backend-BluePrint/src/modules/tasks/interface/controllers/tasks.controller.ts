@@ -24,6 +24,7 @@ import {
 import { CurrentUser, JwtPayload } from '../../../../shared/decorators/current-user.decorator';
 import { Roles } from '../../../../shared/decorators/roles.decorator';
 import { WarehouseSelfScoped } from '../../../../shared/decorators/warehouse-self-scoped.decorator';
+import { AppException } from '../../../../shared/exceptions/app.exception';
 import { RolesGuard } from '../../../../shared/guards/roles.guard';
 import { Role } from '../../../../shared/types/role.enum';
 import { TaskStatus, TaskType } from '../../domain/entities/task.entity';
@@ -147,6 +148,10 @@ export class TasksController {
     @CurrentUser() user: JwtPayload,
     @Body() dto: CreateTaskDto,
   ): Promise<TaskResponseDto> {
+    // A scheme reaches the worker only after the server has calculated and checked it.
+    if (dto.metadata?.loadingPlan) {
+      throw AppException.unprocessable('Схему погрузки составляют в разделе «Погрузка машины»');
+    }
     return this.tasksService.createTask(actorOf(user), dto);
   }
 

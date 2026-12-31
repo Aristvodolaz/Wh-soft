@@ -102,8 +102,23 @@ export function useBulkCreateCells() {
     onSuccess: (data, vars) => {
       qc.invalidateQueries({ queryKey: warehouseKeys.zones(vars.warehouseId) })
       qc.invalidateQueries({ queryKey: warehouseKeys.cellMap(vars.warehouseId) })
+      qc.invalidateQueries({ queryKey: warehouseKeys.cells(vars.warehouseId, vars.zoneId) })
       toast.success(`Создано ячеек: ${data.created}`)
     },
     onError: (error) => toast.error(errorMessage(error)),
+  })
+}
+
+export function useUpdateCellLimits() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: warehouseApi.updateCellLimits,
+    onSuccess: ({ updated }, vars) => {
+      qc.invalidateQueries({ queryKey: warehouseKeys.cells(vars.warehouseId, vars.zoneId) })
+      qc.invalidateQueries({ queryKey: warehouseKeys.cellMap(vars.warehouseId) })
+      qc.invalidateQueries({ queryKey: ['optimization'] })
+      toast.success(`Изменено ячеек: ${updated}`)
+    },
+    onError: (err) => toast.error(errorMessage(err)),
   })
 }

@@ -16,11 +16,35 @@ import { instantOf, LOCAL_TODAY } from '../../../../shared/database/local-day';
 export class AnalyticsService {
   private readonly logger = new Logger(AnalyticsService.name);
 
+  private readonly running = new Map<string, Promise<unknown>>();
+
   constructor(private readonly dataSource: DataSource) {}
+
+  /**
+   * One change event makes every open dashboard ask for the same numbers at once: they share one calculation.
+   * Only a calculation still in progress is shared, nothing is kept after it.
+   */
+  private shared<T>(key: string, calculate: () => Promise<T>): Promise<T> {
+    let result = this.running.get(key) as Promise<T> | undefined;
+    if (!result) {
+      result = calculate().finally(() => this.running.delete(key));
+      this.running.set(key, result);
+    }
+    return result;
+  }
 
   // ── Dashboard ─────────────────────────────────────────────────────────────────
 
-  async getDashboard(tenantId: string, warehouseId: string): Promise<DashboardResponseDto> {
+  getDashboard(tenantId: string, warehouseId: string): Promise<DashboardResponseDto> {
+    return this.shared(`dashboard|${tenantId}|${warehouseId}`, () =>
+      this.loadDashboard(tenantId, warehouseId),
+    );
+  }
+
+  private async loadDashboard(
+    tenantId: string,
+    warehouseId: string,
+  ): Promise<DashboardResponseDto> {
     const [orders, inventory, tasks, utilization] = await Promise.all([
       this.getOrdersSummary(tenantId, warehouseId),
       this.getInventorySummary(tenantId, warehouseId),
@@ -177,7 +201,13 @@ export class AnalyticsService {
   // ── Performance ───────────────────────────────────────────────────────────────
 
   /** Warehouse KPIs and what the three optimization modules delivered in the last 30 days. */
-  async getPerformance(tenantId: string, warehouseId: string): Promise<PerformanceDto> {
+  getPerformance(tenantId: string, warehouseId: string): Promise<PerformanceDto> {
+    return this.shared(`performance|${tenantId}|${warehouseId}`, () =>
+      this.loadPerformance(tenantId, warehouseId),
+    );
+  }
+
+  private async loadPerformance(tenantId: string, warehouseId: string): Promise<PerformanceDto> {
     const [[orders], groups] = await Promise.all([
       this.dataSource.query(
         `
@@ -191,7 +221,8 @@ export class AnalyticsService {
         `,
         [tenantId, warehouseId],
       ),
-      // A failed task has no completed_at: its last change is the failure.
+      // A failed task has no completed_at: its last change is the failure. Two branches, one index each
+      // (migration 110): with an OR the whole history of tasks was read.
       this.dataSource.query(
         `
         SELECT type,
@@ -201,12 +232,16 @@ export class AnalyticsService {
                AVG(EXTRACT(EPOCH FROM completed_at - started_at) / 60) FILTER (WHERE status = 'COMPLETED') AS minutes,
                SUM((metadata->>'savedTravelM')::numeric) FILTER (WHERE status = 'COMPLETED') AS saved,
                AVG((metadata->'loadingPlan'->>'volumePct')::numeric) FILTER (WHERE status = 'COMPLETED') AS volume
-        FROM tasks
-        WHERE tenant_id = $1 AND warehouse_id = $2
-          AND (type IN ('PICK','REPLENISH','LOAD')
-               OR (type = 'TRANSFER' AND metadata->>'source' = 'dynamic-slotting'))
-          AND (status IN ('PENDING','ASSIGNED','IN_PROGRESS')
-               OR COALESCE(completed_at, updated_at) >= NOW() - INTERVAL '30 days')
+        FROM (
+          SELECT type, status, started_at, completed_at, metadata FROM tasks
+          WHERE tenant_id = $1 AND warehouse_id = $2 AND completed_at >= NOW() - INTERVAL '30 days'
+          UNION ALL
+          SELECT type, status, started_at, completed_at, metadata FROM tasks
+          WHERE tenant_id = $1 AND warehouse_id = $2 AND completed_at IS NULL
+            AND (status IN ('PENDING','ASSIGNED','IN_PROGRESS') OR updated_at >= NOW() - INTERVAL '30 days')
+        ) recent
+        WHERE type IN ('PICK','REPLENISH','LOAD')
+           OR (type = 'TRANSFER' AND metadata->>'source' = 'dynamic-slotting')
         GROUP BY type
         `,
         [tenantId, warehouseId],

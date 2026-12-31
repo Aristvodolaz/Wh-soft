@@ -5,7 +5,7 @@ import type { Task } from '@/entities/task/types'
 import { apiClient } from '@/shared/api/client'
 import { AssignTaskForm } from '../assign-task-form'
 
-const task = { id: 't1', warehouseId: 'w1', title: 'Приёмка' } as Task
+const task = { id: 't1', warehouseId: 'w1', title: 'Приёмка', type: 'COUNT' } as Task
 const original = apiClient.defaults.adapter
 afterEach(() => {
   apiClient.defaults.adapter = original
@@ -21,7 +21,11 @@ const server = (workforce: number): AxiosAdapter => async (config) => {
   }
   if (config.url?.includes('/workforce/live')) {
     if (workforce !== 200) throw new AxiosError('refused', undefined, config, null, reply(workforce, {}))
-    return reply(200, { staff: [{ userId: 'u1', name: 'Анна Иванова' }] })
+    return reply(200, { staff: [
+      { userId: 'u3', name: 'Олег Рабочий', shiftEnd: '2026-12-31T20:00:00Z', loadPct: 0, tasks: 0, allowedTypes: ['PICK'] },
+      { userId: 'u4', name: 'Вера Дома', shiftEnd: null, loadPct: null, tasks: 1, allowedTypes: ['COUNT'] },
+      { userId: 'u1', name: 'Анна Иванова', shiftEnd: '2026-12-31T20:00:00Z', loadPct: 45, tasks: 3, allowedTypes: ['COUNT'] },
+    ] })
   }
   return reply(200, {
     items: [
@@ -36,7 +40,9 @@ it('lists the warehouse staff and assigns the chosen person', async () => {
   apiClient.defaults.adapter = server(200)
   const onClose = jest.fn()
   render(<AssignTaskForm task={task} onClose={onClose} />)
-  await screen.findByRole('option', { name: 'Анна Иванова' })
+  await screen.findByRole('option', { name: 'Анна Иванова — на смене, загрузка 45%, задач: 3' })
+  expect(screen.getByRole('option', { name: 'Вера Дома — вне смены, задач: 1' })).toBeEnabled()
+  expect(screen.getByRole('option', { name: 'Олег Рабочий — нет права на это задание' })).toBeDisabled()
   expect(screen.queryByRole('option', { name: 'Пётр Сидоров' })).toBeNull()
   expect(screen.getByRole('button', { name: 'Назначить' })).toBeDisabled()
   fireEvent.change(screen.getByRole('combobox'), { target: { value: 'u1' } })

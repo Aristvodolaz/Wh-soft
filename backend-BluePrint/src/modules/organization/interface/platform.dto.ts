@@ -118,6 +118,12 @@ export class AssignPlanDto {
   @IsOptional() @IsString() @Matches(idempotencyKey) idempotencyKey?: string;
 }
 
+/** Text of the licence file. */
+export class ActivateLicenseDto {
+  @IsString() @Length(20, 8000) license!: string;
+  @IsString() @Length(3, 500) reason!: string;
+}
+
 /** Either a preset or an explicit end date, never both (checked by the service). */
 export class ExtendTrialDto {
   @IsOptional() @IsIn([...TRIAL_EXTENSION_PRESETS]) preset?: TrialExtensionPreset;

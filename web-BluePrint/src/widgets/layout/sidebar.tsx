@@ -19,6 +19,7 @@ import {
   ClipboardCheck,
   UserCheck,
   FileDown,
+  LineChart,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { usePermissions, useRole, type Permissions } from '@/shared/hooks/use-permissions'
@@ -103,6 +104,7 @@ export function Sidebar() {
     { href: '/tasks',              label: 'Задачи',          icon: <ClipboardList className="h-5 w-5" />,   permKey: 'tasks' as NavKey },
     { href: '/tasks/my',           label: 'Мои задачи',      icon: <UserCheck className="h-5 w-5" />,       permKey: 'myTasks' as NavKey },
     { href: '/employees',          label: 'Сотрудники',      icon: <Users className="h-5 w-5" />,           permKey: 'employees' as NavKey },
+    { href: '/employees/forecast', label: 'Прогноз персонала', icon: <LineChart className="h-5 w-5" />,       permKey: 'employees' as NavKey },
     { href: '/analytics',          label: 'Аналитика',       icon: <BarChart3 className="h-5 w-5" />,       permKey: 'analytics' as NavKey },
     { href: '/analytics/recommendations', label: 'Рекомендации', icon: <BarChart3 className="h-5 w-5" />, permKey: 'analytics' as NavKey },
     { href: '/analytics/reports',  label: 'Отчёты',          icon: <FileDown className="h-5 w-5" />,        permKey: 'analytics' as NavKey },
@@ -113,6 +115,7 @@ export function Sidebar() {
 
   const isActive = (href: string) => {
     if (href === '/dashboard' || href === '/analytics') return pathname === href
+    if (href === '/employees' && pathname.startsWith('/employees/forecast')) return false
     return pathname.startsWith(href)
   }
 

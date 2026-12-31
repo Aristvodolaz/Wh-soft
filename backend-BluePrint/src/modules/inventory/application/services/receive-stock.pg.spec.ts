@@ -71,10 +71,11 @@ describePg('postgres inbound receipt', () => {
     await db.query('SET search_path TO bp10');
     await db.query(`CREATE TABLE products (
       id uuid PRIMARY KEY, tenant_id uuid NOT NULL, is_active boolean NOT NULL,
-      weight numeric, volume numeric)`);
+      weight numeric, volume numeric, attributes jsonb)`);
     await db.query(`CREATE TABLE cells (
       id uuid PRIMARY KEY, tenant_id uuid NOT NULL, warehouse_id uuid NOT NULL,
-      is_active boolean NOT NULL, is_occupied boolean NOT NULL DEFAULT false, max_weight numeric, max_volume numeric)`);
+      is_active boolean NOT NULL, is_occupied boolean NOT NULL DEFAULT false, max_weight numeric, max_volume numeric,
+      code varchar, length_cm numeric, width_cm numeric, height_cm numeric)`);
     await db.query(`CREATE TABLE orders (
       id uuid PRIMARY KEY, tenant_id uuid NOT NULL, warehouse_id uuid NOT NULL,
       type varchar NOT NULL, status varchar NOT NULL)`);

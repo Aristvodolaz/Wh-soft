@@ -3,6 +3,7 @@
 import { useState, useRef } from 'react'
 import { useProducts, useCreateProduct, useUpdateProduct, inventoryKeys } from '@/features/inventory/api/use-inventory'
 import { inventoryApi } from '@/features/inventory/api/inventory-api'
+import { ProductSizeForm } from '@/widgets/inventory/product-size-form'
 import { ProductTable } from '@/widgets/inventory/product-table'
 import { Button, buttonVariants } from '@/shared/ui/button'
 import { Modal } from '@/shared/ui/modal'
@@ -87,13 +88,20 @@ export default function ProductsPage() {
   const onSubmit = (data: CreateForm) => {
     // An empty barcode is «no barcode»: two products with '' would collide.
     const dto = { ...data, barcode: data.barcode?.trim() || undefined }
-    const onSuccess = () => setFormOpen(false)
     if (editing) {
       // An emptied field is cleared, not left as it was.
       const cleared = { barcode: null, weight: null, maxStockLevel: null, minStockLevel: 0 }
       const filled = Object.fromEntries(Object.entries(dto).filter(([, value]) => value !== undefined))
-      updateProduct.mutate({ id: editing.id, ...cleared, ...filled }, { onSuccess })
-    } else createProduct.mutate(dto, { onSuccess })
+      updateProduct.mutate({ id: editing.id, ...cleared, ...filled }, { onSuccess: () => setFormOpen(false) })
+    } else {
+      createProduct.mutate(dto, {
+        onSuccess: (created) => {
+          setFormOpen(false)
+          // The size is typed in the card of the new product.
+          setSelected(created)
+        },
+      })
+    }
   }
 
   const onFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -372,6 +380,7 @@ export default function ProductsPage() {
               <p className="text-xs text-neutral-400">Создан</p>
               <p className="text-sm">{formatDate(selected.createdAt)}</p>
             </div>
+            {canEdit && <ProductSizeForm key={selected.id} product={selected} onSaved={setSelected} />}
           </div>
         )}
       </Drawer>
