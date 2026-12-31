@@ -226,8 +226,13 @@ describe('Vehicle loading (e2e)', () => {
     expect(early.body.message).toContain('Заказ ещё грузят');
     expect((await send('post', `orders/${near}/cancel`, 'MANAGER')).status).toBe(409);
 
-    const finish = (quantity: number): [string, object] => ['TASK_COMPLETE', { taskId, quantity }];
+    const finish = (quantity?: number): [string, object] => ['TASK_COMPLETE', { taskId, quantity }];
     expect(await push(['TASK_START', { taskId }], finish(38))).toEqual(['APPLIED', 'REJECTED']);
+    // A terminal that could not read the scheme sends no count, and neither does the web page.
+    expect(await push(finish())).toEqual(['REJECTED']);
+    const web = await send('post', `tasks/${taskId}/complete`, 'MANAGER');
+    expect(web.status).toBe(422);
+    expect(web.body.message).toContain('рассчитайте погрузку заново');
     expect(await push(finish(39))).toEqual(['APPLIED']);
 
     expect(await ok('post', `orders/${near}/ship`, 'MANAGER', ship)).toMatchObject({

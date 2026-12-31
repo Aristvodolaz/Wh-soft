@@ -110,6 +110,7 @@ fun TaskExecutionScreen(
 
     val loadingPlan = remember(task.metadata) { loadingPlanOf(task) }
     val context = LocalContext.current
+    val planProblem = remember(task.metadata) { loadingPlanProblem(task) }
     val loadingProgress = remember { LoadingProgress(context) }
     var loadedBoxes by remember(task.id) { mutableIntStateOf(loadingProgress.read(task.id)) }
 
@@ -123,7 +124,7 @@ fun TaskExecutionScreen(
     var showFailurePanel by rememberSaveable(task.id) { mutableStateOf(false) }
     var selectedFailureReason by rememberSaveable(task.id) { mutableStateOf(failureReasonsFor(task.type).first()) }
     var failureDetails by rememberSaveable(task.id) { mutableStateOf("") }
-    var localError by rememberSaveable(task.id) { mutableStateOf(loadingPlanProblem(task)) }
+    var localError by rememberSaveable(task.id) { mutableStateOf<String?>(null) }
 
     val launchCameraScan = rememberBarcodeAndQrScanner(
         beepOnRead = false,
@@ -155,7 +156,7 @@ fun TaskExecutionScreen(
         }
     }
 
-    val displayedError = localError ?: error
+    val displayedError = localError ?: error ?: planProblem
     LaunchedEffect(displayedError) {
         if (displayedError.isNullOrBlank()) return@LaunchedEffect
         feedback.error()
@@ -233,6 +234,7 @@ fun TaskExecutionScreen(
                     lastScanOutcome?.takeIf { displayedError == null }?.let { ScanAnswer(it) }
                     CompleteBar(
                         remaining = when {
+                            planProblem != null -> "Схема погрузки не читается"
                             remainingSteps == 0 -> null
                             loadingPlan != null -> "Осталось загрузить мест: $remainingSteps"
                             else -> "Осталось шагов: $remainingSteps"

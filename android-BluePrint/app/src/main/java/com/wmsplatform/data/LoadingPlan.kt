@@ -41,7 +41,7 @@ data class LoadingPlan(
     val warnings: List<String>,
 )
 
-/** The scheme of a LOAD task; null when there is none or it cannot be read, then the plain checklist is used. */
+/** The scheme of a LOAD task; null when there is none or it cannot be read, see [loadingPlanProblem]. */
 fun loadingPlanOf(task: WorkerTask): LoadingPlan? {
     val text = task.metadata[LOADING_PLAN_KEY] ?: return null
     return runCatching {
@@ -75,10 +75,10 @@ fun loadingPlanOf(task: WorkerTask): LoadingPlan? {
     }.getOrNull()
 }
 
-/** The server did send a scheme, but it cannot be shown: the worker must know before loading by the plain checklist. */
+/** The server did send a scheme, but it cannot be shown. Such a load cannot be finished: nobody can tell that every box is in. */
 fun loadingPlanProblem(task: WorkerTask): String? =
     if (LOADING_PLAN_KEY in task.metadata && loadingPlanOf(task) == null) {
-        "Схема погрузки не читается. Не грузите по памяти: нажмите «Обновить», а если не поможет, позовите руководителя"
+        "Схема погрузки не читается. Не грузите по памяти: нажмите «Обновить». Если не поможет, руководитель должен отменить задание и рассчитать погрузку заново"
     } else {
         null
     }
