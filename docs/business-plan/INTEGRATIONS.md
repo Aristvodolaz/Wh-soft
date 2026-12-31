@@ -85,7 +85,7 @@ Content-Type: application/json
 Ответ `422`:
 
 ```json
-{"success": false, "statusCode": 422, "code": "UNPROCESSABLE_ENTITY", "message": "Unknown or inactive SKU: NOPE"}
+{"success": false, "statusCode": 422, "code": "UNPROCESSABLE_ENTITY", "message": "Артикул не найден или отключён: NOPE"}
 ```
 
 Загрузите товар (`PUT /products`) и повторите тот же заказ. Ответ `201`:

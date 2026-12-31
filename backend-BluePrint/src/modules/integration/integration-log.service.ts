@@ -34,10 +34,10 @@ export class IntegrationLogService {
   ): Promise<void> {
     const failed = status >= 400;
     if (request.method === 'GET' && !failed) return;
-    const { reference, items } = describe(request);
-    const operation = `${request.method} ${path(request)}`.slice(0, 32);
-    const { code, message } = (failed ? answer : {}) as { code?: unknown; message?: unknown };
     try {
+      const { reference, items } = describe(request);
+      const operation = `${request.method} ${path(request)}`.slice(0, 32);
+      const { code, message } = (failed ? answer : {}) as { code?: unknown; message?: unknown };
       await runAsTenant(access.tenant_id, async () => {
         await this.db.query(
           `INSERT INTO integration_log (tenant_id, key_id, operation, reference, items, status, code, message, duration_ms)
@@ -102,11 +102,7 @@ function describe({ body, params }: LoggedRequest): {
   if (order) return { reference: order, items: list?.length ?? null };
   if (!list) return { reference: null, items: null };
   const skus = list
-    .map((i) =>
-      String(i?.sku ?? '')
-        .trim()
-        .toUpperCase(),
-    )
+    .map((i) => (typeof i?.sku === 'string' ? i.sku.trim().toUpperCase() : ''))
     .sort();
   const print = createHash('sha256').update(JSON.stringify(skus)).digest('hex').slice(0, 12);
   return { reference: `goods-${print}`, items: list.length };

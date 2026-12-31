@@ -139,6 +139,19 @@ import { IntegrationKeysService } from './integration-keys.service';
       );
     });
 
+    it('a body of any shape is refused and journaled; it never leaves an unhandled rejection', async () => {
+      const lost: unknown[] = [];
+      const write = jest.spyOn(app.get(IntegrationLogService), 'write');
+      // `String()` throws on such a value, and an unhandled rejection ends the API process.
+      const items = [{ sku: { toString: 1, valueOf: 1 } }, null, 5] as never;
+      expect((await put(items, readA)).status).toBe(403);
+      expect((await put(items)).status).toBeGreaterThanOrEqual(400);
+      expect(write).toHaveBeenCalledTimes(2);
+      for (const call of write.mock.results) await call.value.catch((e: unknown) => lost.push(e));
+      write.mockRestore();
+      expect(lost).toEqual([]);
+    });
+
     it('PUT products creates, then updates; fields that are not sent stay', async () => {
       const first = await put([
         { sku: 'a-1', name: 'Болт', barcode: '4600000000011', unit: 'BOX', weight: 0.5 },
@@ -202,7 +215,7 @@ import { IntegrationKeysService } from './integration-keys.service';
       );
       expect([unknown.status, unknown.body.message]).toEqual([
         422,
-        'Unknown or inactive SKU: NOPE',
+        'Артикул не найден или отключён: NOPE',
       ]);
       expect(
         (await post(order({ number: 'ERP-102', items: [{ sku: 'A-1', quantity: 0 }] }))).status,
