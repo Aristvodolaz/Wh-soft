@@ -275,6 +275,7 @@ describe('Vehicle loading (e2e)', () => {
       const res = await send('get', url, 'MANAGER');
       expect([url, res.status]).toEqual([url, 422]);
     }
+    expect((await send('post', 'orders', 'MANAGER', [])).status).toBe(400);
     expect(await loadTasks()).toBe(before);
   }, 60_000);
 

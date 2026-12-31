@@ -1,5 +1,11 @@
 import './load-env';
-import { INestApplication, ValidationPipe, VersioningType } from '@nestjs/common';
+import {
+  ArgumentMetadata,
+  BadRequestException,
+  INestApplication,
+  ValidationPipe,
+  VersioningType,
+} from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { json, NextFunction, Request, Response } from 'express';
 import helmet from 'helmet';
@@ -78,6 +84,15 @@ export function configureApp(app: INestApplication): void {
     defaultVersion: '1',
   });
   app.useGlobalPipes(
+    {
+      // ValidationPipe lets an empty array through as a checked body. No route takes an array.
+      transform(value: unknown, { type }: ArgumentMetadata) {
+        if (type === 'body' && Array.isArray(value)) {
+          throw new BadRequestException('Тело запроса должно быть объектом');
+        }
+        return value;
+      },
+    },
     new ValidationPipe({
       whitelist: true,
       transform: true,
