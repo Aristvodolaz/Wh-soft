@@ -2,8 +2,7 @@
 # Clean on-premise installation with docker compose, as a client does it: build, HTTPS, login, data, copy, restore.
 # Refuses to touch an installed system: run it only on a machine without backend-BluePrint/.env (CI).
 set -euo pipefail
-# The reason is visible in the summary of the run, without opening the log.
-trap 'echo "::error::line $LINENO: $BASH_COMMAND" >&2' ERR
+. "$(dirname "$0")/docker-why.sh"
 cd "$(dirname "$0")/.."
 [ ! -e .env ] || { echo '.env exists: this looks like a real installation' >&2; exit 1; }
 
@@ -52,7 +51,7 @@ mv .env.keep .env
 sh deploy/wms.sh check || true # the free space of this machine is not the subject
 
 step 'Start'
-docker compose up -d --build --wait --wait-timeout 300
+start
 docker compose cp proxy:/data/caddy/pki/authorities/local/root.crt root.crt
 expect 'every service is checked and healthy' "$(docker compose ps -q | xargs docker inspect -f '{{.State.Health.Status}}' | sort | uniq -c | xargs)" '6 healthy'
 

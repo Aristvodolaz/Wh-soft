@@ -2,13 +2,7 @@
 # Upgrade of a working installation by the steps of docs/development/ONPREM_UPGRADE.md, then the way back.
 # Refuses to touch an installed system: run it only on a machine without backend-BluePrint/.env (CI).
 set -euo pipefail
-# The reason is visible in the summary of the run, without opening the log.
-why() { # <line> <command>
-  echo "::error::line $1: $2" >&2
-  { docker compose ps -a --format '{{.Service}} {{.Status}}'; docker compose logs --no-color --tail 12 migrate api; } 2>&1 |
-    cut -c1-300 | tail -40 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}' | sed 's/^/::error::/; s/$/\n/' >&2 || true
-}
-trap 'why "$LINENO" "$BASH_COMMAND"' ERR
+. "$(dirname "$0")/docker-why.sh"
 cd "$(dirname "$0")/.."
 [ ! -e .env ] || { echo '.env exists: this looks like a real installation' >&2; exit 1; }
 
@@ -84,7 +78,7 @@ sed -i -e "s|^DB_USER=.*|DB_USER=wms_api|" -e "s|^DB_PASSWORD=.*|DB_PASSWORD=$(s
   -e "s|^REDIS_PASSWORD=.*|REDIS_PASSWORD=$(secret)|" -e "s|^APP_CORS_ORIGIN=.*|APP_CORS_ORIGIN=https://localhost|" .env
 printf '%s\n' DB_OWNER_USER=wms_user DB_OWNER_PASSWORD=wms_password WMS_DOMAIN=localhost WMS_TLS=internal >> .env
 expect 'the old PIN setting is noticed' "$(sh deploy/wms.sh check | grep -c 'MOBILE_PIN_EXPIRES_IN=8h')" 1
-docker compose up -d --build --wait --wait-timeout 300
+start
 docker compose logs migrate | grep 'role wms_api is ready'
 docker compose cp proxy:/data/caddy/pki/authorities/local/root.crt root.crt
 
