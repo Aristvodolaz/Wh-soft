@@ -92,7 +92,7 @@ fun TaskExecutionScreen(
     onClaim: () -> Unit,
     onStart: () -> Unit,
     onScanCode: (raw: String, format: ScanCodeFormat) -> Unit,
-    /** quantity: counted value for COUNT, otherwise the planned task quantity. */
+    /** quantity: counted value for COUNT, loaded boxes for LOAD, otherwise the planned task quantity. */
     onComplete: (notes: String?, quantity: Int?) -> Unit,
     onFail: (reason: String) -> Unit,
     takeNextTask: TakeNextTask = rememberTakeNextTask(),
@@ -189,7 +189,9 @@ fun TaskExecutionScreen(
             else -> null
         }
         if (localError == null) {
-            onComplete(completionNotes.trim().ifBlank { null }, quantity.takeIf { task.type in QUANTITY_TASK_TYPES })
+            // For a load the server checks that every box is in.
+            val done = if (loadingPlan != null) loadedBoxes else quantity.takeIf { task.type in QUANTITY_TASK_TYPES }
+            onComplete(completionNotes.trim().ifBlank { null }, done)
         }
     }
 
