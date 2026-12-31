@@ -8,7 +8,7 @@ import { useAuthStore } from '@/features/auth/store/auth-store'
 import { useWorkload } from '@/features/employees/api/use-workload'
 import {
   unmeasuredProducts, useArchiveVehicle, useLoadableOrders, useLoadingTask, useSaveMeasures, useSaveVehicle, useVehicles,
-  type LoadingResult as Result, type UnmeasuredProduct,
+  type LoadingRequest, type LoadingResult as Result, type UnmeasuredProduct,
 } from '@/features/optimization/api/use-loading'
 import { useWarehouses } from '@/features/warehouses/api/use-warehouses'
 import { useHasRole } from '@/shared/hooks/use-permissions'
@@ -57,7 +57,7 @@ export default function LoadingPage() {
     .map((o) => ({ orderId: o.id, stop: Math.floor(Number(stops[o.id])) }))
   const failed = [warehouses, vehicles, orders].find((q) => q.isError)
 
-  const run = async (options: { assignedTo?: string; acceptWarnings?: boolean; dryRun?: boolean }) => {
+  const run = async (options: Partial<LoadingRequest>) => {
     try {
       const next = await calculate.mutateAsync({ vehicleId: pickedVehicle, orders: route, ...options })
       if (next.taskId) setStops({})
@@ -65,6 +65,16 @@ export default function LoadingPage() {
     } catch (err) {
       setUnmeasured(unmeasuredProducts(err))
     }
+  }
+
+  const tryChange = ({ vehicleId, withoutOrderId }: { vehicleId?: string; withoutOrderId?: string }) => {
+    if (vehicleId) setPickedVehicle(vehicleId)
+    if (withoutOrderId) setStops({ ...stops, [withoutOrderId]: '' })
+    void run({
+      dryRun: true,
+      vehicleId: vehicleId ?? pickedVehicle,
+      orders: route.filter((o) => o.orderId !== withoutOrderId),
+    })
   }
 
   const columns = [
@@ -191,6 +201,7 @@ export default function LoadingPage() {
               staff={staff}
               busy={calculate.isPending}
               onSend={run}
+              onTry={tryChange}
             />
           )}
         </>

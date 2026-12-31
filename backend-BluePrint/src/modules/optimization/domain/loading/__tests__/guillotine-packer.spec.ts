@@ -161,7 +161,8 @@ describe('packVehicle', () => {
   });
 
   it('reports an axle violation when cargo is too concentrated to balance', async () => {
-    const v: Vehicle = { ...VAN }; // 1500 kg at the front wall pushes the front axle far past 1800 kg
+    // The empty van leaves 459 + 441 kg free on these axles: 1500 kg overload one of them wherever they stand.
+    const v: Vehicle = { ...VAN, maxFrontAxleKg: 1600, maxRearAxleKg: 1500 };
     const items: CargoItem[] = [{ id: 'dense', l: 100, w: 100, h: 100, weightKg: 1500, stop: 1 }];
     const res = await packVehicle(items, v);
     expect(res.placements).toHaveLength(1);

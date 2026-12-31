@@ -1,10 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import { DataSource, EntityManager } from 'typeorm';
 import { AppException } from '../../../../shared/exceptions/app.exception';
 import {
   CargoItem,
   PackResult,
   packVehicle,
+  Vehicle,
   verifyPlan,
 } from '../../domain/loading/guillotine-packer';
 import { BoxInfo, LoadStep, loadSteps } from '../../domain/loading/scheme';
@@ -12,9 +13,11 @@ import { systemActor } from '../../../tasks/application/policies/task-access.pol
 import { TasksService } from '../../../tasks/application/services/tasks.service';
 import { TaskType } from '../../../tasks/domain/entities/task.entity';
 import { LoadingPlanDto, LoadingTaskDto } from '../dto/optimization.dto';
-import { VehiclesService } from './vehicles.service';
+import { VehiclesService, VehicleView } from './vehicles.service';
 
 const MAX_UNITS = 500;
+/** The search for a way out waits on the same screen as the scheme: a few answers, quickly. */
+const ALTERNATIVES = { count: 3, totalMs: 1500, eachMs: 300 };
 /** Orders that no longer have, or do not have yet, goods to load. */
 const NOT_LOADABLE = ['DRAFT', 'SHIPPED', 'DELIVERED', 'CANCELLED', 'RETURNED'];
 
@@ -41,9 +44,20 @@ export interface LoadingTaskResult {
   unplaced: Array<BoxInfo & { reason: string }>;
   computeMs: number;
   taskId: string | null;
+  /** Why this load must not leave. Such a scheme is never made into a task, whatever the caller accepts. */
+  blockers: string[];
+  /** Ways out of the blockers that were calculated and work. Empty when there are no blockers. */
+  alternatives: LoadingAlternatives;
 }
 
-type Box = CargoItem & BoxInfo;
+export interface LoadingAlternatives {
+  /** Catalogue vehicles that take the same cargo. */
+  vehicles: Array<{ id: string; name: string; plate: string | null }>;
+  /** Orders, each of which makes the load possible when it alone is left out. */
+  orders: Array<{ id: string; orderNumber: string }>;
+}
+
+type Box = CargoItem & BoxInfo & { orderId: string };
 
 @Injectable()
 export class LoadingService {
@@ -91,13 +105,14 @@ export class LoadingService {
     const orderIds = [...new Set(dto.orders.map((o) => o.orderId))];
     if (orderIds.length !== dto.orders.length)
       throw AppException.unprocessable('Заказ указан дважды');
-    await this.assertLoadable(tenantId, warehouseId, orderIds);
+    await this.assertLoadable(this.dataSource.manager, tenantId, warehouseId, orderIds);
 
     const boxes = await this.cargoFromOrders(tenantId, dto.orders);
-    const { name, plate, axles, length, width, height, maxPayloadKg } = vehicle;
-    const body = { length, width, height, maxPayloadKg };
+    const loadedBefore = await this.loadedBefore(tenantId, warehouseId, orderIds);
+    const { name, plate } = vehicle;
+    const body = bodyOf(vehicle);
     // A person waits for this answer, so the budget is below the 5 s the plan allows.
-    const res = await packVehicle(boxes, { ...body, ...axles }, { timeLimitMs: 2000 });
+    const res = await packVehicle(boxes, body, { timeLimitMs: 2000 });
     const byId = new Map(boxes.map((b) => [b.id, b]));
     const info = (id: string): BoxInfo => {
       const b = byId.get(id)!;
@@ -110,16 +125,30 @@ export class LoadingService {
       payloadPct: res.metrics.payloadUtilizationPct,
       weightKg: res.metrics.loadedWeightKg,
       cog: { x: Math.round(res.metrics.cog.x), y: Math.round(res.metrics.cog.y) },
-      warnings: res.violations.map((v) => v.message),
+      warnings: res.violations.filter((v) => v.severity === 'warning').map((v) => v.message),
     };
+    if (loadedBefore.length)
+      scheme.warnings.push(`Уже есть завершённая погрузка: ${loadedBefore.join(', ')}`);
     const unplaced = res.unplaced.map((u) => ({ ...info(u.id), reason: u.reason }));
-    const result = { scheme, unplaced, computeMs: res.computeMs, taskId: null };
+    const blockers = blockersOf(boxes, body, res);
+    const alternatives = blockers.length
+      ? await this.alternatives(tenantId, vehicle, boxes)
+      : { vehicles: [], orders: [] };
+    const result = {
+      scheme,
+      unplaced,
+      computeMs: res.computeMs,
+      taskId: null,
+      blockers,
+      alternatives,
+    };
     if (dto.dryRun) return result;
 
-    if (unplaced.length) {
-      throw AppException.unprocessable(
-        `Не помещается мест: ${unplaced.length}. Уберите заказ или выберите другую машину`,
-      );
+    if (blockers.length) {
+      throw AppException.unprocessable(`${blockers.join('. ')}. ${adviceOf(alternatives)}`, {
+        blockers,
+        alternatives,
+      });
     }
     if (scheme.warnings.length && !dto.acceptWarnings) {
       throw AppException.unprocessable(`Нужно подтверждение: ${scheme.warnings.join('; ')}`);
@@ -133,6 +162,8 @@ export class LoadingService {
       );
       if (!free)
         throw AppException.conflict('Другое задание на погрузку создаётся прямо сейчас. Повторите');
+      // Locked until the task exists: an order shipped or cancelled meanwhile would leave a task for goods that are gone.
+      await this.assertLoadable(manager, tenantId, warehouseId, orderIds, 'FOR NO KEY UPDATE');
       const busy = await manager.query(
         `SELECT 1 FROM tasks WHERE tenant_id = $1 AND type = 'LOAD' AND status IN ('PENDING','ASSIGNED','IN_PROGRESS')
            AND jsonb_exists_any(metadata->'orderIds', $2::text[]) LIMIT 1`,
@@ -153,17 +184,83 @@ export class LoadingService {
     });
   }
 
-  private async assertLoadable(
+  /** Orders whose earlier loading was finished though they have not left yet: loading them again is a person's decision. */
+  private async loadedBefore(
     tenantId: string,
     warehouseId: string,
     orderIds: string[],
+  ): Promise<string[]> {
+    const rows: Array<{ order_number: string }> = await this.dataSource.query(
+      `SELECT o.order_number FROM orders o
+       WHERE o.tenant_id = $1 AND o.id = ANY($3::uuid[]) AND EXISTS (
+         SELECT 1 FROM tasks t WHERE t.tenant_id = $1 AND t.warehouse_id = $2 AND t.type = 'LOAD'
+           AND t.status = 'COMPLETED' AND jsonb_exists(t.metadata->'orderIds', o.id::text))
+       ORDER BY o.order_number`,
+      [tenantId, warehouseId, orderIds],
+    );
+    return rows.map((r) => r.order_number);
+  }
+
+  /** Tries the other vehicles, the smallest first, and then the load without one of the orders, the lightest first. */
+  private async alternatives(
+    tenantId: string,
+    current: VehicleView,
+    boxes: Box[],
+  ): Promise<LoadingAlternatives> {
+    const deadline = performance.now() + ALTERNATIVES.totalMs;
+    const fits = async (cargo: Box[], vehicle: VehicleView): Promise<boolean> => {
+      const body = bodyOf(vehicle);
+      const volume = cargo.reduce((s, b) => s + b.l * b.w * b.h, 0);
+      if (weightOf(cargo) > body.maxPayloadKg || volume > volumeOf(vehicle)) return false;
+      const res = await packVehicle(cargo, body, { timeLimitMs: ALTERNATIVES.eachMs });
+      return blockersOf(cargo, body, res).length === 0;
+    };
+    const search = async <T>(options: T[], works: (option: T) => Promise<boolean>) => {
+      const found: T[] = [];
+      for (const option of options) {
+        if (found.length >= ALTERNATIVES.count || performance.now() > deadline) break;
+        if (await works(option)) found.push(option);
+      }
+      return found;
+    };
+
+    const others = (await this.vehicles.list(tenantId))
+      .filter((v) => v.id !== current.id)
+      .sort((a, b) => volumeOf(a) - volumeOf(b));
+    const orders = [...new Map(boxes.map((b) => [b.orderId, b.order]))]
+      .map(([id, orderNumber]) => ({ id, orderNumber }))
+      .sort((a, b) => weightOf(boxes, a.id) - weightOf(boxes, b.id));
+    return {
+      vehicles: (await search(others, (v) => fits(boxes, v))).map(({ id, name, plate }) => ({
+        id,
+        name,
+        plate,
+      })),
+      orders:
+        orders.length > 1
+          ? await search(orders, (o) =>
+              fits(
+                boxes.filter((b) => b.orderId !== o.id),
+                current,
+              ),
+            )
+          : [],
+    };
+  }
+
+  private async assertLoadable(
+    manager: EntityManager,
+    tenantId: string,
+    warehouseId: string,
+    orderIds: string[],
+    lock = '',
   ): Promise<void> {
-    const rows: Array<{ order_number: string; type: string; status: string }> =
-      await this.dataSource.query(
-        `SELECT order_number, type, status FROM orders
-       WHERE tenant_id = $1 AND warehouse_id = $2 AND id = ANY($3::uuid[])`,
-        [tenantId, warehouseId, orderIds],
-      );
+    const rows: Array<{ order_number: string; type: string; status: string }> = await manager.query(
+      `SELECT order_number, type, status FROM orders
+       WHERE tenant_id = $1 AND warehouse_id = $2 AND id = ANY($3::uuid[])
+       ORDER BY id ${lock}`,
+      [tenantId, warehouseId, orderIds],
+    );
     if (rows.length !== orderIds.length)
       throw AppException.unprocessable('Заказ не найден на этом складе');
     const wrong = rows.filter(
@@ -197,10 +294,15 @@ export class LoadingService {
     }> = await this.dataSource.query(
       `
       SELECT oi.order_id, o.order_number, p.id AS product_id, p.sku, p.name,
-             SUM(oi.requested_quantity)::int AS qty, p.weight, p.volume, p.attributes
+             SUM(oi.requested_quantity - COALESCE(gone.quantity, 0))::int AS qty, p.weight, p.volume, p.attributes
       FROM order_items oi
       JOIN orders o ON o.id = oi.order_id
       JOIN products p ON p.id = oi.product_id
+      -- A part of the order that has already left is not loaded again.
+      LEFT JOIN (
+        SELECT order_item_id, SUM(shipped_quantity) AS quantity FROM order_picks
+        WHERE tenant_id = $1 AND order_id = ANY($2::uuid[]) GROUP BY order_item_id
+      ) gone ON gone.order_item_id = oi.id
       WHERE oi.tenant_id = $1 AND oi.order_id = ANY($2::uuid[])
       GROUP BY oi.order_id, o.order_number, p.id
       ORDER BY o.order_number, p.sku
@@ -232,6 +334,7 @@ export class LoadingService {
           name: r.name,
           sku: r.sku,
           order: r.order_number,
+          orderId: r.order_id,
           ...dims,
           weightKg: Number(r.weight),
           stop: stopByOrder.get(r.order_id)!,
@@ -269,4 +372,41 @@ export class LoadingService {
     }
     return null;
   }
+}
+
+function bodyOf({ length, width, height, maxPayloadKg, axles }: VehicleView): Vehicle {
+  return { length, width, height, maxPayloadKg, ...axles };
+}
+
+const volumeOf = (v: VehicleView): number => v.length * v.width * v.height;
+
+const weightOf = (boxes: Box[], orderId?: string): number =>
+  boxes.reduce((s, b) => s + (!orderId || b.orderId === orderId ? b.weightKg : 0), 0);
+
+/** Everything that forbids the load, in words for the person who plans it. */
+function blockersOf(boxes: Box[], vehicle: Vehicle, res: PackResult): string[] {
+  const left = (reason: string): number => res.unplaced.filter((u) => u.reason === reason).length;
+  const kg = Math.round(weightOf(boxes));
+  return [
+    left('PAYLOAD_EXCEEDED') &&
+      `Перегруз: груз весит ${kg} кг, машина берёт ${vehicle.maxPayloadKg} кг`,
+    left('TOO_LARGE') && `Не проходят в кузов по размеру мест: ${left('TOO_LARGE')}`,
+    left('NO_SPACE') && `Не помещается мест: ${left('NO_SPACE')}`,
+    ...res.violations.filter((v) => v.severity === 'hard').map((v) => v.message),
+    // The packer keeps these rules itself; a scheme that breaks one must not reach the worker.
+    verifyPlan(boxes, vehicle, res.placements).length &&
+      'Схема не прошла проверку опоры, пересечений и порядка выгрузки',
+  ].filter((text): text is string => !!text);
+}
+
+function adviceOf({ vehicles, orders }: LoadingAlternatives): string {
+  const ways = [
+    vehicles.length &&
+      `выберите другую машину: ${vehicles.map((v) => [v.name, v.plate].filter(Boolean).join(', ')).join('; ')}`,
+    orders.length &&
+      `уберите из рейса один из заказов: ${orders.map((o) => o.orderNumber).join(', ')}`,
+  ].filter(Boolean);
+  return ways.length
+    ? `Можно так: ${ways.join(' или ')}`
+    : 'Уберите часть заказов или выберите другую машину';
 }

@@ -34,6 +34,7 @@
     "migration:show": "npm run typeorm -- migration:show",
     "db:seed": "ts-node -r tsconfig-paths/register src/infrastructure/database/seeds/seed.ts",
     "forecast:backtest": "ts-node -r tsconfig-paths/register src/modules/optimization/cli/forecast-backtest.ts",
+    "loading:bench": "ts-node -r tsconfig-paths/register src/modules/optimization/cli/loading-bench.ts",
     "reservations:reconcile": "ts-node -r tsconfig-paths/register src/infrastructure/database/scripts/reconcile-reservations.ts"
   },
   "dependencies": {

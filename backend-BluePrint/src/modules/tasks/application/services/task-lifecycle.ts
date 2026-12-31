@@ -19,6 +19,7 @@ import {
 } from '../../../../shared/authz/stock-permissions';
 import { applyPick, applyShip } from '../../../orders/application/services/fulfill-stock';
 import {
+  assertNotBeingLoaded,
   createPutAwayTask,
   createRemainderTask,
   lockItemTasks,
@@ -242,6 +243,7 @@ export async function completeTask(
   }
   if (task.type === 'SHIP') {
     if (!task.order_id) throw AppException.unprocessable('В задании на отгрузку не указан заказ');
+    await assertNotBeingLoaded(sql, input.tenantId, task.order_id);
     // Same right as POST /orders/:id/ship: a shipment writes stock off.
     await assertStockPermission(
       sql,
