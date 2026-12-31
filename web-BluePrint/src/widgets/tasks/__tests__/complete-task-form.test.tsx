@@ -149,3 +149,11 @@ it('a load with a scheme is finished on the terminal, not here', () => {
   expect(screen.getByText(/завершают на терминале.*рассчитайте погрузку заново/)).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: /^Завершить/ })).toBeNull()
 })
+
+it('a move of a known stock row without a destination says why it cannot be finished', () => {
+  const task = { ...manual(TaskType.TRANSFER), quantity: 4, metadata: { inventoryItemId: 'i1' } } as Task
+  expect(needsScan(task)).toBe(true)
+  render(<CompleteTaskForm task={task} onClose={jest.fn()} />)
+  expect(screen.getByText(/не указана ячейка, куда переместить/)).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /^(Завершить|Переместить)/ })).toBeNull()
+})
