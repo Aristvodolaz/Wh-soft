@@ -27,6 +27,9 @@ export const employeesApi = {
   setWarehouseAccess: async (id: string, warehouseIds: string[] | null) => {
     await apiClient.put(`/employees/${id}/warehouse-access`, { warehouseIds })
   },
+  setPin: async (id: string, pin: string) => {
+    await apiClient.post(`/employees/${id}/pin`, { pin })
+  },
   deactivate: async (id: string) => {
     const { data } = await apiClient.post(`/employees/${id}/deactivate`)
     return data
