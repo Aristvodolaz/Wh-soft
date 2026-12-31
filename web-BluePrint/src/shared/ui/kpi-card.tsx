@@ -33,7 +33,7 @@ export function KpiCard({ title, value, trend, icon, accent = 'none', className,
   return (
     <Card accent={accent} className={cn('p-5', className)}>
       <div className="flex items-start justify-between gap-2 mb-3">
-        <p className="min-w-0 hyphens-auto break-words text-sm text-[color:var(--ds-color-text-secondary)]">{title}</p>
+        <p className="min-w-0 hyphens-auto text-sm text-[color:var(--ds-color-text-secondary)]">{title}</p>
         {icon && <div className="shrink-0 text-neutral-400">{icon}</div>}
       </div>
       <p className="text-4xl font-bold text-[color:var(--ds-color-text-primary)] mb-1">{value}</p>
