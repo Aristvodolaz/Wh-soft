@@ -74,7 +74,8 @@ describePg('postgres pick and ship', () => {
       id uuid PRIMARY KEY, tenant_id uuid NOT NULL, sku varchar NOT NULL, barcode varchar, is_active boolean NOT NULL)`);
     await db.query(`CREATE TABLE inventory_items (
       id uuid PRIMARY KEY, tenant_id uuid NOT NULL, warehouse_id uuid NOT NULL, product_id uuid NOT NULL,
-      cell_id uuid, quantity int NOT NULL, reserved_quantity int NOT NULL DEFAULT 0, lot_number varchar)`);
+      cell_id uuid, quantity int NOT NULL, reserved_quantity int NOT NULL DEFAULT 0, lot_number varchar,
+      serial_number varchar, expiry_date date)`);
     await db.query(`CREATE TABLE orders (
       id uuid PRIMARY KEY, tenant_id uuid NOT NULL, warehouse_id uuid NOT NULL,
       type varchar NOT NULL, status varchar NOT NULL, shipped_at timestamptz)`);
@@ -94,7 +95,8 @@ describePg('postgres pick and ship', () => {
     await db.query(`CREATE TABLE inventory_movements (
       id uuid PRIMARY KEY, tenant_id uuid NOT NULL, warehouse_id uuid NOT NULL, product_id uuid NOT NULL,
       inventory_item_id uuid NOT NULL, from_cell_id uuid, type varchar NOT NULL, status varchar NOT NULL,
-      quantity int NOT NULL, performed_by uuid, completed_at timestamptz)`);
+      quantity int NOT NULL, performed_by uuid, completed_at timestamptz,
+      lot_number varchar, serial_number varchar, expiry_date date)`);
     await db.query(
       `INSERT INTO products (id, tenant_id, sku, barcode, is_active) VALUES ($1,$2,'SKU-1','EAN-1',true)`,
       [PRODUCT, TENANT],

@@ -62,8 +62,6 @@ export async function syncOrderTasks(
     orderId: string;
     performedBy: string | null;
     inventoryItemId?: string | null;
-    /** Supply line that gets nothing more, although less than ordered was received. */
-    closedLineId?: string | null;
   },
 ): Promise<void> {
   const [order] = (await sql.query(`SELECT status FROM orders WHERE id = $1 AND tenant_id = $2`, [
@@ -83,14 +81,14 @@ export async function syncOrderTasks(
   }
 
   const supply = (await sql.query(
-    `SELECT oi.id, CASE WHEN oi.id = $3::uuid THEN 0 ELSE GREATEST(oi.requested_quantity - COALESCE(SUM(r.accepted), 0), 0) END::int AS left_to_receive
+    `SELECT oi.id, CASE WHEN bool_or(r.closes_line) THEN 0 ELSE GREATEST(oi.requested_quantity - COALESCE(SUM(r.accepted), 0), 0) END::int AS left_to_receive
      FROM order_items oi
      LEFT JOIN inbound_receipts r ON r.order_item_id = oi.id AND r.tenant_id = oi.tenant_id
      WHERE oi.tenant_id = $1 AND oi.order_id = $2 AND EXISTS (
        SELECT 1 FROM tasks t WHERE t.tenant_id = $1 AND t.order_id = $2 AND t.type = 'RECEIVE'
          AND t.status IN ${OPEN} AND t.metadata->>'orderItemId' = oi.id::text)
      GROUP BY oi.id ORDER BY oi.id`,
-    [input.tenantId, input.orderId, input.closedLineId ?? null],
+    [input.tenantId, input.orderId],
   )) as Array<{ id: string; left_to_receive: number }>;
   for (const line of supply) {
     const receipts = await openTasks(
@@ -176,6 +174,18 @@ export async function lockItemTasks(
     tenantId,
     inventoryItemId,
   ]);
+}
+
+/**
+ * The same for a command on a whole order: the order row, its tasks, and only then the stock rows.
+ * NO KEY: a second update of a task in one transaction re-checks its order_id and takes KEY SHARE on the order.
+ */
+export async function lockOrderTasks(sql: Sql, tenantId: string, orderId: string): Promise<void> {
+  await sql.query(`SELECT id FROM orders WHERE id = $1 AND tenant_id = $2 FOR NO KEY UPDATE`, [
+    orderId,
+    tenantId,
+  ]);
+  await openTasks(sql, `order_id = $2`, [tenantId, orderId]);
 }
 
 /** After stock moved: put-away tasks keep only what is still on the dock, pick tasks follow the lot to its cell. */

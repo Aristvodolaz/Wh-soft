@@ -257,7 +257,7 @@ export async function applyPlannedRelease(
   });
   const current = await loadCandidates(sql, tenantId, [planned.reservationId]);
   const lotId = current[0]?.lotId ?? planned.lotId;
-  await sql.query('SELECT id FROM orders WHERE id = $1 AND tenant_id = $2 FOR UPDATE', [
+  await sql.query('SELECT id FROM orders WHERE id = $1 AND tenant_id = $2 FOR NO KEY UPDATE', [
     planned.orderId,
     tenantId,
   ]);

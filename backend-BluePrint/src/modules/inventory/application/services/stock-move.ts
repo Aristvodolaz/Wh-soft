@@ -70,8 +70,33 @@ const MOVEMENT_COLUMNS = `id, tenant_id, warehouse_id, product_id, inventory_ite
   type, status, quantity, reference, notes, performed_by, completed_at, created_at, updated_at,
   lot_number, serial_number, expiry_date`;
 
-/** Move stock inside an open transaction. Locks cells by id, then the source and matching destination by id. */
+/**
+ * Locks a stock row together with the row it would join in the destination cell, by id. Every stock command locks
+ * rows first (by id) and cells after them: two workers moving goods towards each other must not wait in a circle.
+ */
+export async function lockMoveRows(
+  sql: Sql,
+  input: { tenantId: string; inventoryItemId: string; toCellId: string },
+): Promise<void> {
+  await sql.query(
+    `SELECT id FROM inventory_items WHERE id IN (
+       SELECT $1::uuid
+       UNION ALL
+       SELECT t.id FROM inventory_items s
+       JOIN inventory_items t ON t.tenant_id = s.tenant_id AND t.warehouse_id = s.warehouse_id
+         AND t.product_id = s.product_id AND t.cell_id = $3
+         AND t.lot_number IS NOT DISTINCT FROM s.lot_number
+         AND t.serial_number IS NOT DISTINCT FROM s.serial_number
+         AND t.expiry_date IS NOT DISTINCT FROM s.expiry_date
+       WHERE s.id = $1 AND s.tenant_id = $2)
+     AND tenant_id = $2 ORDER BY id FOR UPDATE`,
+    [input.inventoryItemId, input.tenantId, input.toCellId],
+  );
+}
+
+/** Move stock inside an open transaction. */
 export async function applyStockMove(sql: Sql, input: StockMoveInput): Promise<SavedMovement> {
+  if (input.toCellId) await lockMoveRows(sql, { ...input, toCellId: input.toCellId });
   const source = await lockSource(sql, input.tenantId, input.inventoryItemId);
   if (input.commandId) {
     const done = await one<Record<string, unknown>>(
@@ -169,7 +194,7 @@ async function lockCells(
   const rows = (await sql.query(
     `SELECT id, is_active, max_weight, max_volume FROM cells
      WHERE tenant_id = $1 AND warehouse_id = $2 AND id = ANY($3::uuid[])
-     ORDER BY id FOR UPDATE`,
+     ORDER BY id FOR NO KEY UPDATE`,
     [tenantId, warehouseId, ids],
   )) as CellRow[];
   if (rows.length !== ids.length) throw AppException.notFound('Cell');
