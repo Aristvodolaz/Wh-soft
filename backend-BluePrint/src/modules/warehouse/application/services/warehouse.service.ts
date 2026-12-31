@@ -8,7 +8,7 @@ import { WarehouseRepository } from '../../infrastructure/repositories/warehouse
 import { ZoneRepository } from '../../infrastructure/repositories/zone.repository';
 import { BulkCreateCellsDto, UpdateCellLimitsDto } from '../dto/bulk-create-cells.dto';
 import { CreateWarehouseDto } from '../dto/create-warehouse.dto';
-import { CreateZoneDto } from '../dto/create-zone.dto';
+import { CreateZoneDto, UpdateZoneDto } from '../dto/create-zone.dto';
 import { UpdateWarehouseDto } from '../dto/update-warehouse.dto';
 import {
   BulkCreateCellsResponseDto,
@@ -146,6 +146,30 @@ export class WarehouseService {
     const saved = await this.zoneRepository.save(zone);
     this.logger.log(`Zone "${saved.code}" created in warehouse ${warehouseId}`);
     return this.toZoneResponse(saved);
+  }
+
+  async updateZone(
+    tenantId: string,
+    warehouseId: string,
+    zoneId: string,
+    { name, type }: UpdateZoneDto,
+  ): Promise<ZoneResponseDto> {
+    const zone = await this.zoneRepository.findByIdAndWarehouse(zoneId, warehouseId, tenantId);
+    if (!zone) throw AppException.notFound('Zone', zoneId);
+    if (name) zone.name = name;
+    if (type) zone.type = type;
+    return this.toZoneResponse(await this.zoneRepository.save(zone));
+  }
+
+  async deleteZone(tenantId: string, warehouseId: string, zoneId: string): Promise<void> {
+    const result = await this.zoneRepository.deleteUnused(zoneId, warehouseId, tenantId);
+    if (result === 'missing') throw AppException.notFound('Zone', zoneId);
+    if (result === 'used') {
+      throw AppException.conflict(
+        'Зону нельзя удалить: в её ячейках есть остатки, движения, задания или пересчёты. Удаляется только зона, в которой ещё не работали',
+      );
+    }
+    this.logger.log(`Zone ${zoneId} deleted from warehouse ${warehouseId}`);
   }
 
   // ── Bulk cell creation ──────────────────────────────────────────────────────

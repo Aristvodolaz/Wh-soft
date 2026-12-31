@@ -86,6 +86,33 @@ export function useCreateZone() {
   })
 }
 
+export function useUpdateZone() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: warehouseApi.updateZone,
+    onSuccess: (_, vars) => {
+      qc.invalidateQueries({ queryKey: warehouseKeys.zones(vars.warehouseId) })
+      // Slotting and replenishment choose cells by the zone type.
+      qc.invalidateQueries({ queryKey: ['optimization'] })
+      toast.success('Зона изменена')
+    },
+    onError: (error) => toast.error(errorMessage(error)),
+  })
+}
+
+export function useDeleteZone() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: warehouseApi.deleteZone,
+    onSuccess: (_, vars) => {
+      qc.invalidateQueries({ queryKey: warehouseKeys.zones(vars.warehouseId) })
+      qc.invalidateQueries({ queryKey: warehouseKeys.cellMap(vars.warehouseId) })
+      toast.success('Зона удалена')
+    },
+    onError: (error) => toast.error(errorMessage(error)),
+  })
+}
+
 export function useCells(warehouseId: string, zoneId: string) {
   return useQuery({
     queryKey: warehouseKeys.cells(warehouseId, zoneId),

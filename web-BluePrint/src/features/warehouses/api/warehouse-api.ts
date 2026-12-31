@@ -5,6 +5,7 @@ import type {
   UpdateWarehouseDto,
   Zone,
   CreateZoneDto,
+  UpdateZoneDto,
   Cell,
   CellLimits,
   BulkCreateCellsDto,
@@ -61,6 +62,19 @@ export const warehouseApi = {
   }: CreateZoneDto & { warehouseId: string }): Promise<Zone> => {
     const { data } = await apiClient.post<Zone>(`/warehouses/${warehouseId}/zones`, dto)
     return data
+  },
+
+  updateZone: async ({
+    warehouseId,
+    zoneId,
+    ...dto
+  }: UpdateZoneDto & { warehouseId: string; zoneId: string }): Promise<Zone> => {
+    const { data } = await apiClient.patch<Zone>(`/warehouses/${warehouseId}/zones/${zoneId}`, dto)
+    return data
+  },
+
+  deleteZone: async ({ warehouseId, zoneId }: { warehouseId: string; zoneId: string }): Promise<void> => {
+    await apiClient.delete(`/warehouses/${warehouseId}/zones/${zoneId}`)
   },
 
   // Cells

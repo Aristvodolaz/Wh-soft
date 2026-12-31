@@ -1,4 +1,4 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, PartialType, PickType } from '@nestjs/swagger';
 import { IsEnum, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
 import { ZoneType } from '../../domain/entities/zone.entity';
 
@@ -33,3 +33,8 @@ export class CreateZoneDto {
   @MaxLength(2000)
   description?: string;
 }
+
+/** The code is printed on labels and stays. */
+export class UpdateZoneDto extends PartialType(
+  PickType(CreateZoneDto, ['name', 'type'] as const),
+) {}

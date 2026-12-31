@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
@@ -33,7 +34,7 @@ import {
   UpdateCellLimitsDto,
 } from '../../application/dto/bulk-create-cells.dto';
 import { CreateWarehouseDto } from '../../application/dto/create-warehouse.dto';
-import { CreateZoneDto } from '../../application/dto/create-zone.dto';
+import { CreateZoneDto, UpdateZoneDto } from '../../application/dto/create-zone.dto';
 import { UpdateWarehouseDto } from '../../application/dto/update-warehouse.dto';
 import {
   BulkCreateCellsResponseDto,
@@ -140,6 +141,38 @@ export class WarehouseController {
     @Body() dto: CreateZoneDto,
   ): Promise<ZoneResponseDto> {
     return this.warehouseService.createZone(user.tenantId, warehouseId, dto);
+  }
+
+  @Patch(':warehouseId/zones/:zoneId')
+  @Roles(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN)
+  @ApiOperation({ summary: 'Изменить название и тип зоны' })
+  @ApiParam({ name: 'warehouseId', type: String, format: 'uuid' })
+  @ApiParam({ name: 'zoneId', type: String, format: 'uuid' })
+  @ApiOkResponse({ type: ZoneResponseDto })
+  updateZone(
+    @CurrentUser() user: JwtPayload,
+    @Param('warehouseId', ParseUUIDPipe) warehouseId: string,
+    @Param('zoneId', ParseUUIDPipe) zoneId: string,
+    @Body() dto: UpdateZoneDto,
+  ): Promise<ZoneResponseDto> {
+    return this.warehouseService.updateZone(user.tenantId, warehouseId, zoneId, dto);
+  }
+
+  @Delete(':warehouseId/zones/:zoneId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Roles(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN)
+  @ApiOperation({
+    summary: 'Удалить пустую зону вместе с её ячейками',
+    description: 'Отказ 409, если у ячеек зоны есть остатки, движения, задания или пересчёты.',
+  })
+  @ApiParam({ name: 'warehouseId', type: String, format: 'uuid' })
+  @ApiParam({ name: 'zoneId', type: String, format: 'uuid' })
+  deleteZone(
+    @CurrentUser() user: JwtPayload,
+    @Param('warehouseId', ParseUUIDPipe) warehouseId: string,
+    @Param('zoneId', ParseUUIDPipe) zoneId: string,
+  ): Promise<void> {
+    return this.warehouseService.deleteZone(user.tenantId, warehouseId, zoneId);
   }
 
   // ── Cells (bulk) ─────────────────────────────────────────────────────────────
