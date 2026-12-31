@@ -13,6 +13,9 @@ export const refreshClient = axios.create({
   headers: { 'Content-Type': 'application/json', 'X-Client': 'web' },
   withCredentials: true,
   timeout: 15000,
+  // A reload must not drop the answer: the server has already replaced the cookie by then.
+  adapter: ['fetch', 'xhr', 'http'],
+  fetchOptions: { keepalive: true },
 })
 
 function isAuthPath(url?: string): boolean {
@@ -47,23 +50,28 @@ function webLocks(): LockManagerLike | null {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
+const RACE_PAUSES_MS = [300, 700, 1500]
+
 /**
  * Exchange the refresh cookie for a new access token.
  * Tabs share one cookie, so two tabs refreshing at once would present the same token and one would lose
- * the rotation race. A Web Lock makes refreshes run one after another across tabs; without Web Locks,
- * one retry after the winner's Set-Cookie has landed covers the race (REFRESH_RACE_GRACE_MS on the server).
+ * the rotation race. A Web Lock makes refreshes run one after another across tabs. Without it, and after a reload in
+ * the middle of a refresh, the request waits for the winner's Set-Cookie and goes again. The pauses together must stay
+ * below REFRESH_RACE_GRACE_MS of the server: later the old token counts as stolen.
  */
 export async function postRefresh(client: AxiosInstance = refreshClient): Promise<string> {
-  const call = async () => unwrapAccessToken((await client.post('/auth/refresh', {})).data)
-  const locks = webLocks()
-  if (locks) return locks.request('wms-auth-refresh', call)
-  try {
-    return await call()
-  } catch (error) {
-    if ((error as { response?: { status?: number } }).response?.status !== 401) throw error
-    await sleep(300)
-    return call()
+  const call = async (attempt = 0): Promise<string> => {
+    try {
+      return unwrapAccessToken((await client.post('/auth/refresh', {})).data)
+    } catch (error) {
+      const code = (error as { response?: { data?: { code?: string } } }).response?.data?.code
+      if (code !== 'REFRESH_ROTATED' || attempt >= RACE_PAUSES_MS.length) throw error
+      await sleep(RACE_PAUSES_MS[attempt])
+      return call(attempt + 1)
+    }
   }
+  const locks = webLocks()
+  return locks ? locks.request('wms-auth-refresh', () => call()) : call()
 }
 
 /** The one refresh path of this tab: startup, 401 retry and cross-tab sign-in all go through it. */
