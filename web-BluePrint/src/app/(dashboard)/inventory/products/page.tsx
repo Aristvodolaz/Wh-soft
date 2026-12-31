@@ -182,8 +182,8 @@ export default function ProductsPage() {
       {importOpen && (
         <CsvImportModal
           title="Импорт товаров из CSV"
-          headers={['sku', 'name', 'barcode', 'unit', 'minStockLevel', 'maxStockLevel', 'weight', 'length', 'width', 'height']}
-          hint="Обязательны sku и name, вес в килограммах, размеры в сантиметрах"
+          headers={['sku', 'name', 'barcode', 'unit', 'minStockLevel', 'maxStockLevel', 'weight', 'length', 'width', 'height', 'thisSideUp']}
+          hint="Обязательны sku и name, вес в килограммах, размеры в сантиметрах. thisSideUp: «да», если товар нельзя класть на бок. Товары, которые уже есть, не изменятся"
           preview={['sku', 'name', 'barcode', 'unit']}
           required={['sku', 'name']}
           importRow={async (row) => importProduct(row)}
