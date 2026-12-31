@@ -56,7 +56,7 @@ export function ProductTable({ products = [], loading, onEdit, onSelect }: Produ
           <p className="font-medium text-neutral-900 dark:text-neutral-100">{row.name}</p>
           <p className="text-xs font-mono-sku text-neutral-400">{row.sku}</p>
           {row.barcode && (
-            <p className="text-xs font-mono-sku text-neutral-300">{row.barcode}</p>
+            <p className="text-xs font-mono-sku text-neutral-400">{row.barcode}</p>
           )}
         </div>
       ),
@@ -77,7 +77,7 @@ export function ProductTable({ products = [], loading, onEdit, onSelect }: Produ
               <span>{row.minStockLevel}</span>
             </>
           )}
-          {row.minStockLevel == null && <span className="text-neutral-300">—</span>}
+          {row.minStockLevel == null && <span className="text-neutral-400">—</span>}
         </div>
       ),
     },

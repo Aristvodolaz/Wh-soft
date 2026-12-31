@@ -120,7 +120,7 @@ export default function AnalyticsPage() {
       </div>
 
       {/* KPI row */}
-      {kpiFailed ? <QueryError query={kpiFailed} /> : <div className="grid grid-cols-4 gap-4">
+      {kpiFailed ? <QueryError query={kpiFailed} /> : <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <KpiCard title="Всего SKU" value={inventory?.totalSkus ?? 0} loading={invLoading}
           icon={<TrendingUp className="h-5 w-5" />} />
         <KpiCard title="Единиц на складе" value={inventory?.totalUnits ?? 0} loading={invLoading} />
@@ -145,7 +145,7 @@ export default function AnalyticsPage() {
       />
 
       {/* Charts row */}
-      <div className="grid grid-cols-2 gap-6">
+      <div className="grid gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader>
             <h3 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">Заказы по статусам</h3>
@@ -204,7 +204,7 @@ export default function AnalyticsPage() {
       </div>
 
       {/* Funnel + Radar */}
-      <div className="grid grid-cols-2 gap-6">
+      <div className="grid gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader><h3 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">Воронка заказов</h3></CardHeader>
           <CardContent>
