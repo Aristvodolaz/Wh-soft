@@ -29,26 +29,34 @@ export function activeHref(pathname: string): string {
   return match.sort((a, b) => b.href.length - a.href.length)[0]?.href ?? '/micro'
 }
 
-/** Whole days left until the trial end (ceil), for the banner that appears in the last two weeks. */
-export function trialDaysLeft(trialEndsAt: string | null, now = Date.now()): number | undefined {
-  if (!trialEndsAt) return undefined
-  return Math.ceil((new Date(trialEndsAt).getTime() - now) / 86_400_000)
+/** Whole days left until the end of the trial or licence (ceil), for the banner that appears in the last two weeks. */
+export function daysLeft(endsAt: string | null | undefined, now = Date.now()): number | undefined {
+  if (!endsAt) return undefined
+  return Math.ceil((new Date(endsAt).getTime() - now) / 86_400_000)
 }
 
 /** Subscription state of the signed-in company: status with text and icon, trial end, and a notice when access is limited. */
-function SubscriptionNotice() {
+export function SubscriptionNotice({ bannerOnly = false }: { bannerOnly?: boolean }) {
   const caps = useCapabilities()
   // A suspended company cannot read capabilities either (403); the refusal itself carries the status.
   const status = (deniedStatus(caps.error) ?? caps.data?.subscriptionStatus) as SubscriptionState | undefined
   if (!status) return null
   const trialEndsAt = caps.data?.trialEndsAt ?? null
+  const banner = (
+    <SubscriptionBanner
+      status={status}
+      trialDaysLeft={daysLeft(trialEndsAt)}
+      licenseDaysLeft={daysLeft(caps.data?.licenseEndsAt)}
+    />
+  )
+  if (bannerOnly) return <div className="px-6 pt-4 empty:hidden">{banner}</div>
   return (
     <div className="mb-4 space-y-2">
       <p className="flex flex-wrap items-center gap-2 text-sm text-[color:var(--ds-color-text-secondary)]">
         <SubscriptionStatus status={status} />
         {status === 'TRIAL' && trialEndsAt && <span>до {formatDate(trialEndsAt)}</span>}
       </p>
-      <SubscriptionBanner status={status} trialDaysLeft={trialDaysLeft(trialEndsAt)} />
+      {banner}
     </div>
   )
 }

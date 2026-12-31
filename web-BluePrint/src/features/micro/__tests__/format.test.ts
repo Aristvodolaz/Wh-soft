@@ -1,4 +1,4 @@
-import { activeHref, deniedStatus, trialDaysLeft } from '../components/micro-shell'
+import { activeHref, deniedStatus, daysLeft } from '../components/micro-shell'
 import { errorMessage, operationLabel, parseWholeNumber, signedQuantity } from '../lib/format'
 
 describe('parseWholeNumber', () => {
@@ -51,8 +51,8 @@ describe('subscription notice helpers', () => {
 
   it('counts whole days left of the trial', () => {
     const now = Date.parse('2026-12-21T10:00:00Z')
-    expect(trialDaysLeft('2026-12-28T10:00:00Z', now)).toBe(7)
-    expect(trialDaysLeft('2026-12-21T12:00:00Z', now)).toBe(1)
-    expect(trialDaysLeft(null, now)).toBeUndefined()
+    expect(daysLeft('2026-12-28T10:00:00Z', now)).toBe(7)
+    expect(daysLeft('2026-12-21T12:00:00Z', now)).toBe(1)
+    expect(daysLeft(null, now)).toBeUndefined()
   })
 })

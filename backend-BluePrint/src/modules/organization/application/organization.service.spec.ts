@@ -12,6 +12,7 @@ type Row = {
   industryProfile: string;
   subscriptionStatus: string;
   trialEndsAt: Date | null;
+  licenseEndsAt?: Date | null;
   enabledCapabilities: string[];
 };
 
@@ -108,6 +109,13 @@ describe('buildCapabilityView (pure)', () => {
     expect(view.readOnly).toBe(true);
     // Output follows the Capability enum order.
     expect(view.capabilities).toEqual([Capability.INVENTORY_VIEW, Capability.DATA_EXPORT]);
+  });
+
+  it('shows the end of the licence before it comes', () => {
+    const end = new Date('2027-06-20T00:00:00Z');
+    const view = buildCapabilityView(row({ licenseEndsAt: end }), NOW);
+    expect([view.subscriptionStatus, view.licenseEndsAt]).toEqual(['ACTIVE', end.toISOString()]);
+    expect(buildCapabilityView(row({}), NOW).licenseEndsAt).toBeNull();
   });
 
   it('drops unknown stored capability values', () => {

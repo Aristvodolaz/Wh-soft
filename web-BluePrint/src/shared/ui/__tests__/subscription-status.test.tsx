@@ -22,6 +22,12 @@ describe('SubscriptionBanner', () => {
     render(<SubscriptionBanner status="TRIAL" trialDaysLeft={3} />)
     expect(screen.getByRole('status')).toHaveTextContent('через 3 дня')
   })
+  it('warns about the end of a licence only in the last two weeks', () => {
+    const { container, rerender } = render(<SubscriptionBanner status="ACTIVE" licenseDaysLeft={15} />)
+    expect(container).toBeEmptyDOMElement()
+    rerender(<SubscriptionBanner status="ACTIVE" licenseDaysLeft={14} />)
+    expect(screen.getByRole('status')).toHaveTextContent('Срок лицензии закончится через 14 дней')
+  })
   it('says EXPIRED keeps read access; SUSPENDED is an alert', () => {
     const { rerender } = render(<SubscriptionBanner status="EXPIRED" />)
     expect(screen.getByRole('status')).toHaveTextContent('Просмотр и экспорт доступны')

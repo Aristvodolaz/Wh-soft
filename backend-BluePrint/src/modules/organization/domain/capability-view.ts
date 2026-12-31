@@ -28,6 +28,8 @@ export interface CapabilityView {
   /** Effective status after time-driven trial expiry. */
   subscriptionStatus: SubscriptionStatus;
   trialEndsAt: string | null;
+  /** End of the licence; null when it has no end or the organisation has none. */
+  licenseEndsAt: string | null;
   readOnly: boolean;
   capabilities: Capability[];
   /** Optimisation modules this organisation may use now. */
@@ -62,6 +64,7 @@ export function buildCapabilityView(
     subscriptionPlan: profile.subscriptionPlan,
     subscriptionStatus: status,
     trialEndsAt: profile.trialEndsAt ? profile.trialEndsAt.toISOString() : null,
+    licenseEndsAt: profile.licenseEndsAt?.toISOString() ?? null,
     readOnly: !canMutate(status),
     capabilities: operationalProfile
       ? effectiveCapabilities({

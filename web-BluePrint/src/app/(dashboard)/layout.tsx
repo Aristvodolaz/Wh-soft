@@ -3,6 +3,7 @@
 import { useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { useAuthStore } from '@/features/auth/store/auth-store'
+import { SubscriptionNotice } from '@/features/micro/components/micro-shell'
 import { AppLayout } from '@/widgets/layout/app-layout'
 import { FullPageSpinner } from '@/shared/ui/spinner'
 
@@ -24,5 +25,10 @@ export default function DashboardLayout({
     return <FullPageSpinner />
   }
 
-  return <AppLayout>{children}</AppLayout>
+  return (
+    <AppLayout>
+      <SubscriptionNotice bannerOnly />
+      {children}
+    </AppLayout>
+  )
 }
