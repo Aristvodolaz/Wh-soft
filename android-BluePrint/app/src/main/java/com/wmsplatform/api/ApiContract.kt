@@ -286,8 +286,9 @@ fun mapTask(body: String): WorkerTask {
 internal fun parseWorkerTask(row: JsonObject): WorkerTask {
     val rawMetadata = row["metadata"] as? JsonObject
     val metadata = buildMap {
-        // The loading scheme is an object; it stays as text, which also survives the local cache.
-        (rawMetadata?.get("loadingPlan") as? JsonObject)?.let { put("loadingPlan", it.toString()) }
+        // The loading scheme stays as text, which also survives the local cache. A value of a wrong shape is kept too:
+        // without it the screen could not tell a damaged scheme from a load that has none.
+        rawMetadata?.get("loadingPlan")?.takeIf { it !is JsonNull }?.let { put("loadingPlan", it.toString()) }
         rawMetadata?.forEach { (key, value) ->
             val primitive = value as? JsonPrimitive ?: return@forEach
             if (primitive is JsonNull) return@forEach

@@ -6,6 +6,7 @@ import android.database.Cursor
 import android.database.DatabaseUtils
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import androidx.annotation.VisibleForTesting
 import com.wmsplatform.api.WorkerTask
 import com.wmsplatform.api.workerTaskFromJson
 import com.wmsplatform.api.workerTaskToJson
@@ -21,6 +22,15 @@ class SqliteLocalStore(context: Context, fileName: String = FILE_NAME) : LocalSt
     private val db: SQLiteDatabase get() = helper.writableDatabase
 
     private class Helper(context: Context, fileName: String) : SQLiteOpenHelper(context, fileName, null, SCHEMA_VERSION) {
+        /**
+         * An action shown as done must survive a battery pulled out a second later. Some Android versions switch to WAL
+         * with synchronous=NORMAL by themselves, and that mode may lose the last commits on a power cut.
+         */
+        override fun onConfigure(db: SQLiteDatabase) {
+            db.disableWriteAheadLogging()
+            db.execSQL("PRAGMA synchronous = FULL")
+        }
+
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL(
                 """
@@ -48,6 +58,9 @@ class SqliteLocalStore(context: Context, fileName: String = FILE_NAME) : LocalSt
             // Version 1 is the first schema; there is nothing to migrate yet.
         }
     }
+
+    @VisibleForTesting
+    internal fun pragma(name: String): String = DatabaseUtils.stringForQuery(db, "PRAGMA $name", null)
 
     override fun <T> transaction(block: () -> T): T {
         db.beginTransaction()

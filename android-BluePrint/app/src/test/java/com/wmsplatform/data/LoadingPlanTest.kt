@@ -38,6 +38,10 @@ class LoadingPlanTest {
         val broken = task(plan.replace("\"dx\":60,", ""))
         assertNull(loadingPlanOf(broken))
         assertNotNull("the worker is told that the scheme is lost", loadingPlanProblem(broken))
+        for (wrongShape in listOf("[1,2]", "\"\"", "\"text\"", "7")) {
+            val cached = workerTaskFromJson(workerTaskToJson(task(wrongShape)))
+            assertNotNull("a scheme that came as $wrongShape", loadingPlanProblem(cached))
+        }
         assertNull(loadingPlanProblem(task("null")))
         assertNull(loadingPlanProblem(task(plan)))
     }

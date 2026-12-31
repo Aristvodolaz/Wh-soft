@@ -6,6 +6,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.wmsplatform.api.WorkerTask
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -48,6 +49,15 @@ class SqliteLocalStoreInstrumentedTest {
         assertEquals("2026-12-21T10:05:00Z", reopened.cursor())
         assertEquals("IN_PROGRESS", reopened.tasks().single().status)
         assertTrue(reopened.taskIdsWithOpenOps().contains("t1"))
+    }
+
+    @Test
+    fun everyCommitReachesTheDiskBeforeItIsReported() {
+        val store = SqliteLocalStore(context, fileName)
+        store.setOwner("ivan")
+        fun pragma(name: String) = store.pragma(name).lowercase()
+        assertNotEquals("wal", pragma("journal_mode"))
+        assertEquals("FULL is 2", "2", pragma("synchronous"))
     }
 
     @Test

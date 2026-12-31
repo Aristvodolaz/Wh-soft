@@ -341,8 +341,12 @@ fun TaskExecutionScreen(
                             enabled = !actionLoading,
                             onLoadedChange = {
                                 loadedBoxes = it
-                                loadingProgress.write(task.id, it)
-                                localError = null
+                                localError = if (loadingProgress.write(task.id, it)) {
+                                    null
+                                } else {
+                                    "Место отмечено, но не сохранено: на терминале кончилась память. " +
+                                        "Не закрывайте приложение и позовите руководителя"
+                                }
                             },
                         )
                     } else {
