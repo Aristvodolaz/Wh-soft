@@ -222,7 +222,14 @@ export async function completeSupply(
      LIMIT 1`,
     [input.orderId, input.tenantId],
   );
-  if (open.length > 0) return false;
+  if (open.length > 0) {
+    // The exchange feed follows orders.updated_at.
+    await sql.query(`UPDATE orders SET updated_at = now() WHERE id = $1 AND tenant_id = $2`, [
+      input.orderId,
+      input.tenantId,
+    ]);
+    return false;
+  }
   await sql.query(
     `UPDATE orders SET status = 'DELIVERED', delivered_at = now()
      WHERE id = $1 AND tenant_id = $2 AND type = 'INBOUND' AND status = 'CONFIRMED'`,

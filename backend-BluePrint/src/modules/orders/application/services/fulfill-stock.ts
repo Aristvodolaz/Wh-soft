@@ -214,6 +214,12 @@ export async function applyPick(
       `UPDATE orders SET status = 'PICKED' WHERE id = $1 AND tenant_id = $2 AND status = 'IN_PICKING'`,
       [input.orderId, input.tenantId],
     );
+  } else {
+    // The exchange feed follows orders.updated_at.
+    await sql.query(`UPDATE orders SET updated_at = now() WHERE id = $1 AND tenant_id = $2`, [
+      input.orderId,
+      input.tenantId,
+    ]);
   }
   return {
     orderItemId: line.id,
@@ -407,7 +413,14 @@ export async function applyShip(
     `INSERT INTO order_shipments (id, tenant_id, order_id, deducted, partial) VALUES ($1,$2,$3,$4,$5)`,
     [input.commandId, input.tenantId, input.orderId, amount, !complete],
   );
-  if (!complete) return { deducted: amount, status: order.status };
+  if (!complete) {
+    // The exchange feed follows orders.updated_at.
+    await sql.query(`UPDATE orders SET updated_at = now() WHERE id = $1 AND tenant_id = $2`, [
+      input.orderId,
+      input.tenantId,
+    ]);
+    return { deducted: amount, status: order.status };
+  }
 
   const updated = list<{ id: string }>(
     await sql.query(

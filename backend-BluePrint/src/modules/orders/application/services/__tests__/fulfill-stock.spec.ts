@@ -190,6 +190,7 @@ function fakeDb(seed: { requested: number; reserved: number; stockQty: number; s
         { open: db.order_items.filter((i) => i.picked_quantity < i.requested_quantity).length },
       ];
     }
+    if (/UPDATE orders SET updated_at = now\(\)/.test(q)) return [];
     if (/UPDATE orders SET status = 'PICKED'/.test(q)) {
       if (o.status === 'IN_PICKING') o.status = 'PICKED';
       return [];
