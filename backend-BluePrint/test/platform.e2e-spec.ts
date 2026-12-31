@@ -64,11 +64,16 @@ describe('Platform administration (e2e)', () => {
     await app.close();
   });
 
+  // One sign-in per account: the sign-in limit counts every test of a full run from one address.
+  const tokens = new Map<string, string>();
   async function login(email: string): Promise<string> {
+    const known = tokens.get(email);
+    if (known) return known;
     const res = await request(app.getHttpServer())
       .post('/api/v1/auth/login')
       .send({ email, password, tenantSlug: `synthetic-e2e-p-${tag}` })
       .expect(200);
+    tokens.set(email, res.body.data.accessToken);
     return res.body.data.accessToken as string;
   }
 
