@@ -17,7 +17,9 @@ export const createSchema = z.object({
   weight: optionalNumber,
 })
 
-const side = z.preprocess(emptyIsUnset, z.coerce.number().min(0.1).max(10_000).optional())
+/** Excel with Russian settings writes a fraction as «1,5». */
+const decimalComma = (value: unknown) => emptyIsUnset(typeof value === 'string' ? value.trim().replace(',', '.') : value)
+const side = z.preprocess(decimalComma, z.coerce.number().min(0.1).max(10_000).optional())
 
 /** «This side up»: such goods are never laid on their side in a cell or a vehicle. */
 const yesNo = z.preprocess(
@@ -30,7 +32,7 @@ const yesNo = z.preprocess(
 
 /** A row of the CSV file: the product and its size in centimetres, all three sides or none. */
 export const importSchema = createSchema
-  .extend({ length: side, width: side, height: side, thisSideUp: yesNo })
+  .extend({ weight: z.preprocess(decimalComma, z.coerce.number().min(0).optional()), length: side, width: side, height: side, thisSideUp: yesNo })
   .superRefine(({ length, width, height }, ctx) => {
     const known = [length, width, height].filter((value) => value !== undefined).length
     if (known % 3) ctx.addIssue({ code: 'custom', path: ['length, width, height'], message: 'Укажите все три размера или ни одного' })
