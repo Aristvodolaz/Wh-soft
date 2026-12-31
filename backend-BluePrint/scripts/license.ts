@@ -3,9 +3,16 @@
  *   npm run license -- keygen --key D:/secure/inventum-license.pem
  *   npm run license -- issue --key D:/secure/inventum-license.pem --organization-id <uuid> --organization "ООО Клиент"
  *       --plan STARTER --modules SLOTTING,LOADING --expires 2028-01-31 --out client.lic
+ *   npm run license -- check [--key D:/secure/inventum-license.pem]   before a delivery: fails without a working key
  * The key file must be outside the repository. Instructions: docs/business-plan/LICENSING.md
  */
-import { createPrivateKey, createPublicKey, generateKeyPairSync, randomUUID } from 'crypto';
+import {
+  createPrivateKey,
+  createPublicKey,
+  generateKeyPairSync,
+  KeyObject,
+  randomUUID,
+} from 'crypto';
 import { appendFileSync, readFileSync, realpathSync, writeFileSync } from 'fs';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'path';
 import { parseArgs } from 'util';
@@ -15,6 +22,7 @@ import {
   readLicense,
   signLicense,
 } from '../src/modules/organization/domain/license';
+import { LICENSE_PUBLIC_KEYS } from '../src/modules/organization/domain/license-keys';
 import {
   ASSIGNABLE_PLANS,
   AssignablePlan,
@@ -49,6 +57,33 @@ function endOf(day: string | undefined): string | null {
   return new Date(date.getTime() + 86_400_000).toISOString();
 }
 
+const publicPem = (key: KeyObject) => key.export({ type: 'spki', format: 'pem' }).toString();
+
+/** Whether this delivery can accept a licence; with the seller's key, whether it accepts the licences signed by it. */
+export function assertDeliveryReady(pems: readonly string[], keyFile?: string): void {
+  if (!pems.length)
+    throw new Error(
+      'рабочего ключа нет: LICENSE_PUBLIC_KEYS пуст, эта поставка не примет ни одной лицензии. Порядок выпуска: docs/business-plan/LICENSING.md, раздел 3',
+    );
+  const keys = pems.map((pem, i) => {
+    // createPublicKey also takes a private key and derives the public one from it.
+    if (!pem.trim().startsWith('-----BEGIN PUBLIC KEY-----'))
+      throw new Error(`ключ ${i + 1} в license-keys.ts: это не открытый ключ`);
+    try {
+      const key = createPublicKey(pem);
+      if (key.asymmetricKeyType === 'ed25519') return publicPem(key);
+    } catch {
+      // Not a key at all: the same answer.
+    }
+    throw new Error(`ключ ${i + 1} в license-keys.ts повреждён или не Ed25519`);
+  });
+  if (!keyFile) return;
+  if (!keys.includes(publicPem(createPublicKey(createPrivateKey(readFileSync(keyFile))))))
+    throw new Error(
+      'рабочего ключа нет: открытая часть вашего закрытого ключа не добавлена в license-keys.ts',
+    );
+}
+
 export function run(argv: string[], print: (line: string) => void = console.log): void {
   const [command, ...rest] = argv;
   const option = { type: 'string' } as const;
@@ -76,10 +111,19 @@ export function run(argv: string[], print: (line: string) => void = console.log)
     });
     print(`Закрытый ключ записан: ${path}. Сделайте две копии на отдельных носителях.`);
     print('Открытый ключ, добавьте его в src/modules/organization/domain/license-keys.ts:');
-    print(pair.publicKey.export({ type: 'spki', format: 'pem' }).toString());
+    print(publicPem(pair.publicKey));
     return;
   }
-  if (command !== 'issue') throw new Error('команды: keygen, issue');
+  if (command === 'check') {
+    assertDeliveryReady(LICENSE_PUBLIC_KEYS, o.key && keyPath(o.key));
+    print(
+      o.key
+        ? 'Ключ проверки на месте и подходит к вашему закрытому ключу.'
+        : `Ключей проверки: ${LICENSE_PUBLIC_KEYS.length}. Что они ваши, проверит только --key <закрытый ключ>.`,
+    );
+    return;
+  }
+  if (command !== 'issue') throw new Error('команды: keygen, issue, check');
 
   const path = keyPath(o.key);
   if (!ASSIGNABLE_PLANS.includes(o.plan as AssignablePlan))
@@ -105,7 +149,7 @@ export function run(argv: string[], print: (line: string) => void = console.log)
   };
   const key = createPrivateKey(readFileSync(path));
   const text = signLicense(license, key);
-  readLicense(text, [createPublicKey(key).export({ type: 'spki', format: 'pem' }).toString()]);
+  readLicense(text, [publicPem(createPublicKey(key))]);
   writeFileSync(resolve(o.out), `${text}\n`, { flag: 'wx' });
   // The seller's register of issued licences stays next to the key.
   appendFileSync(`${path}.issued.jsonl`, `${JSON.stringify(license)}\n`);
