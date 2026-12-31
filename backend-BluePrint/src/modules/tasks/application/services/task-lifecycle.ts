@@ -1,12 +1,17 @@
 import { AppException } from '../../../../shared/exceptions/app.exception';
 import { recordInbound } from '../../../inventory/application/services/inbound-stock';
-import { applyStockMove, Sql } from '../../../inventory/application/services/stock-move';
+import {
+  applyStockMove,
+  lockMoveRows,
+  Sql,
+} from '../../../inventory/application/services/stock-move';
 import { applyStockAdjustment } from '../../../inventory/application/services/stock-adjust';
 import {
   applyPlace,
   applyReceipt,
   assertCellAccepts,
   assertSerialIsNew,
+  recordReceiptRefusal,
 } from '../../../inventory/application/services/receive-stock';
 import {
   assertStockPermission,
@@ -21,10 +26,69 @@ import {
   syncOrderTasks,
 } from './order-tasks';
 import { continueSlotting } from '../../../optimization/application/services/slotting-chain';
+import { Role } from '../../../../shared/types/role.enum';
+import { TaskType } from '../../domain/entities/task.entity';
+import { canPerformTask } from '../policies/task-access.policy';
 import { CompletionScan, planPosting, PostingPlan } from './task-posting';
 
 function list<T>(value: unknown): T[] {
   return Array.isArray(value) ? (value as T[]) : [];
+}
+
+/**
+ * May this employee do this task: role, own warehouses and a login that is not read-only. The role is the live
+ * one, and the lock keeps it until the assignment is saved. `byManager`: a manager gives work only to employees
+ * attached to the warehouse; a worker who is attached to no warehouse at all may still take work themselves.
+ */
+export async function assertCanTakeTask(
+  sql: Sql,
+  input: {
+    tenantId: string;
+    userId: string;
+    warehouseId: string;
+    /** Omitted for auto-assign, which filters the types itself. */
+    type?: TaskType;
+    byManager: boolean;
+  },
+): Promise<void> {
+  const [user] = list<{
+    role: string;
+    can_write: boolean | null;
+    open: boolean;
+    member: boolean;
+    attached: boolean;
+  }>(
+    await sql.query(
+      `SELECT role, can_write, (read_warehouse_ids IS NULL OR $3::uuid = ANY(read_warehouse_ids)) AS open,
+              EXISTS (SELECT 1 FROM employee_warehouses w
+                      WHERE w.tenant_id = u.tenant_id AND w.user_id = u.id AND w.warehouse_id = $3) AS member,
+              EXISTS (SELECT 1 FROM employee_warehouses w
+                      WHERE w.tenant_id = u.tenant_id AND w.user_id = u.id) AS attached
+       FROM users u WHERE id = $1 AND tenant_id = $2 FOR SHARE OF u`,
+      [input.userId, input.tenantId, input.warehouseId],
+    ),
+  );
+  if (!user) throw AppException.notFound('User', input.userId);
+  if (input.type && !canPerformTask(user.role, input.type)) {
+    throw input.byManager
+      ? AppException.unprocessable('Роль сотрудника не позволяет выполнить это задание')
+      : AppException.forbidden(
+          input.type === TaskType.SHIP
+            ? 'Отгрузку проводит руководитель или администратор склада'
+            : 'Это задание проводит руководитель или администратор склада',
+        );
+  }
+  const outside = input.byManager
+    ? !user.member
+    : user.role === Role.WORKER && user.attached && !user.member;
+  if (outside || !user.open) {
+    throw AppException.unprocessable('Employee is not assigned to this warehouse');
+  }
+  if (user.can_write === false) {
+    throw AppException.unprocessable(
+      'У сотрудника доступ только на просмотр: задание не выполнить',
+    );
+  }
 }
 
 /** One assignee wins. A second claim matches zero rows. */
@@ -202,6 +266,7 @@ export async function completeTask(
       toCellId: task.to_cell_id,
       quantity: task.quantity,
       inventoryItemId: itemId,
+      orderId: task.order_id,
     },
     input.scan ?? {},
   );
@@ -254,7 +319,7 @@ async function lockTaskParents(
     ),
   );
   if (task?.order_id) {
-    await sql.query(`SELECT id FROM orders WHERE id = $1 AND tenant_id = $2 FOR UPDATE`, [
+    await sql.query(`SELECT id FROM orders WHERE id = $1 AND tenant_id = $2 FOR NO KEY UPDATE`, [
       task.order_id,
       input.tenantId,
     ]);
@@ -287,6 +352,12 @@ async function findMoveSource(
   task: TaskRow,
   quantity: number,
 ): Promise<string> {
+  // All rows of the product by id, the destination included: see lockMoveRows.
+  await sql.query(
+    `SELECT id FROM inventory_items
+     WHERE tenant_id = $1 AND warehouse_id = $2 AND product_id = $3 ORDER BY id FOR UPDATE`,
+    [input.tenantId, task.warehouse_id, task.product_id],
+  );
   const rows = list<{ id: string; cell_id: string; named: boolean }>(
     await sql.query(
       `SELECT id, cell_id,
@@ -295,7 +366,7 @@ async function findMoveSource(
        WHERE tenant_id = $1 AND warehouse_id = $2 AND product_id = $3
          AND cell_id IS NOT NULL AND cell_id <> $4 AND ($5::uuid IS NULL OR cell_id = $5::uuid)
          AND quantity - reserved_quantity >= $6
-       ORDER BY id FOR UPDATE`,
+       ORDER BY id`,
       [
         input.tenantId,
         task.warehouse_id,
@@ -389,6 +460,7 @@ async function applyScanPlan(
       });
       return;
     case 'TRANSFER': {
+      await lockMoveRows(sql, { ...input, ...plan });
       const item = await readTaskItem(
         sql,
         input.tenantId,
@@ -429,13 +501,7 @@ async function applyScanPlan(
       // Same right as a manual adjustment: a count sets the stock, so a worker without it cannot post one.
       await assertStockPermission(sql, input.tenantId, input.performedBy, 'stock.adjust');
       const countCell = task.from_cell_id ?? task.to_cell_id;
-      const item = await readTaskItem(sql, input.tenantId, plan.inventoryItemId, task, countCell);
-      if (item.serial_number && plan.countedQuantity > 1) {
-        // A serial item is one unit: refuse here (4xx = REJECTED), not as a DB CHECK error (RETRY forever).
-        throw AppException.unprocessable(
-          'Серийный товар считается штуками: количество не больше 1',
-        );
-      }
+      await readTaskItem(sql, input.tenantId, plan.inventoryItemId, task, countCell);
       await applyStockAdjustment(sql, {
         tenantId: input.tenantId,
         warehouseId: task.warehouse_id,
@@ -481,8 +547,6 @@ async function receiveAgainstOrder(
     expiryDate: plan.expiryDate,
     performedBy: input.performedBy,
   });
-  // The line may be full already. Completing anyway would lose the goods the worker is holding.
-  if (receipt.accepted === 0) throw AppException.unprocessable('Строка заказа уже принята');
   await createPutAwayTask(sql, {
     tenantId: input.tenantId,
     inventoryItemId: receipt.inventoryItemId as string,
@@ -531,17 +595,15 @@ async function readTaskItem(
   warehouse_id: string;
   cell_id: string | null;
   quantity: number;
-  serial_number: string | null;
 }> {
   const rows = list<{
     product_id: string;
     warehouse_id: string;
     cell_id: string | null;
     quantity: number;
-    serial_number: string | null;
   }>(
     await sql.query(
-      `SELECT product_id, warehouse_id, cell_id, quantity, serial_number FROM inventory_items
+      `SELECT product_id, warehouse_id, cell_id, quantity FROM inventory_items
        WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
       [inventoryItemId, tenantId],
     ),
@@ -558,6 +620,33 @@ async function readTaskItem(
     throw AppException.unprocessable('Товар находится не в ячейке задания');
   }
   return item;
+}
+
+/** The worker could not do the task. Goods of a supply that were not received go to the receipt history. */
+export async function failTask(
+  sql: Sql,
+  input: { tenantId: string; taskId: string; performedBy: string; notes?: string | null },
+): Promise<void> {
+  await lockTaskParents(sql, input);
+  const [task] = list<TaskRow>(
+    await sql.query(
+      `UPDATE tasks SET status = 'FAILED', notes = COALESCE($3, notes)
+       WHERE id = $1 AND tenant_id = $2 AND status = 'IN_PROGRESS'
+       RETURNING type, order_id, product_id, metadata`,
+      [input.taskId, input.tenantId, input.notes ?? null],
+    ),
+  );
+  if (!task) throw AppException.conflict('Task changed since it was read');
+  if (task.type !== 'RECEIVE' || !task.order_id) return;
+  await recordReceiptRefusal(sql, {
+    id: input.taskId,
+    tenantId: input.tenantId,
+    orderId: task.order_id,
+    orderItemId: task.metadata?.orderItemId,
+    productId: task.product_id,
+    note: input.notes,
+    performedBy: input.performedBy,
+  });
 }
 
 /** A completed task stays completed until a compensating command. In-progress work can still be cancelled. */

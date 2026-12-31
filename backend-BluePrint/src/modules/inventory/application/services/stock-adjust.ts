@@ -62,6 +62,10 @@ export async function applyStockAdjustment(
   }
   const before = Number(row.quantity);
   const after = nextAdjustmentQuantity(before, Number(row.reserved_quantity), input);
+  // A serial item is one unit: refuse here, not as a CHECK error of the database, which the terminal repeats forever.
+  if (row.serial_number && after > 1) {
+    throw AppException.unprocessable('Серийный товар считается штуками: количество не больше 1');
+  }
   if (after === before) return { before, after };
   // The counted goods already lie there, so the cell capacity trigger must not refuse the fact.
   await sql.query(`SELECT set_config('app.stock_count', 'on', true)`);

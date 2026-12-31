@@ -3,9 +3,13 @@ import { resolve } from 'path';
 import { DataSource, EntityManager } from 'typeorm';
 import { JwtPayload } from '../../../../shared/decorators/current-user.decorator';
 import { rowsOf } from '../../../../shared/database/rows-of';
+import { AppException } from '../../../../shared/exceptions/app.exception';
 import { CommandScopeService } from '../../../../shared/tenant/command-scope.service';
 import { InventoryItem } from '../../../inventory/domain/entities/inventory-item.entity';
-import { InventoryMovement } from '../../../inventory/domain/entities/inventory-movement.entity';
+import {
+  InventoryMovement,
+  MovementType,
+} from '../../../inventory/domain/entities/inventory-movement.entity';
 import { Product } from '../../../inventory/domain/entities/product.entity';
 import { InventoryItemRepository } from '../../../inventory/infrastructure/repositories/inventory-item.repository';
 import { InventoryMovementRepository } from '../../../inventory/infrastructure/repositories/inventory-movement.repository';
@@ -17,7 +21,7 @@ import { SyncService } from '../../../sync/application/services/sync.service';
 import { TaskData } from '../../../sync/application/services/task-data';
 import { createOrderTasks } from '../../../tasks/application/services/order-tasks';
 import { TasksService } from '../../../tasks/application/services/tasks.service';
-import { Task } from '../../../tasks/domain/entities/task.entity';
+import { Task, TaskType } from '../../../tasks/domain/entities/task.entity';
 import { TaskRepository } from '../../../tasks/infrastructure/repositories/task.repository';
 import { CellMapService } from '../../../warehouse/application/services/cell-map.service';
 import { WarehouseService } from '../../../warehouse/application/services/warehouse.service';
@@ -1122,4 +1126,270 @@ describePg('warehouse flow (PostgreSQL, migrated schema)', () => {
     const restricted = { ...w.worker, read_warehouses: [randomUUID()] } as unknown as JwtPayload;
     expect((await pull(restricted)).cells).toEqual([]);
   });
+
+  it('a shortage, a surplus and a refusal all stay in the receipt history', async () => {
+    const w = await world();
+    const supply = await order(w, OrderType.INBOUND, [5, 5, 5]);
+    await confirm(w, supply);
+    const lines: Array<{ id: string }> = await ds.query(
+      `SELECT id FROM order_items WHERE order_id = $1 ORDER BY id`,
+      [supply],
+    );
+    const web = (lineId: string, actualQuantity: number, more: object = {}) =>
+      api.orders.receiveLine(w.tenantId, supply, lineId, {
+        commandId: randomUUID(),
+        warehouseId: w.warehouseId,
+        actualQuantity,
+        performedBy: w.manager.sub,
+        ...more,
+      });
+    const taskOf = async (lineId: string) =>
+      (await openTasks(w, 'RECEIVE')).find((t) => t.metadata.orderItemId === lineId)!;
+    const [short, over, refused] = lines.map((l) => l.id);
+
+    // Web: three came, the other two never will. The line takes nothing more, from any device.
+    const commandId = randomUUID();
+    const close = { commandId, closeLine: true, lotNumber: 'L1', expiryDate: '2099-01-31' };
+    expect(await web(short, 3, close)).toMatchObject({ accepted: 3, discrepancy: 2 });
+    expect(await web(short, 3, close)).toMatchObject({ accepted: 0, received: 3, discrepancy: 2 });
+    expect(await taskOf(short)).toBeUndefined();
+    await expect(web(short, 2)).rejects.toThrow(/закрыта с недостачей/);
+    await expect(web(over, 3, { commandId })).rejects.toThrow(/already used/);
+
+    // Terminal: seven came instead of five. The surplus is accepted once, with the line.
+    const surplus = { cellId: w.cells.DOCK, quantity: 7 };
+    expect(await scanTask(w.worker, (await taskOf(over)).id, surplus)).toMatchObject({
+      outcome: 'APPLIED',
+    });
+    await expect(web(over, 1)).rejects.toThrow(/уже принята/);
+
+    // Terminal: four came, then the worker refuses the rest.
+    expect(
+      await scanTask(w.worker, (await taskOf(refused)).id, { cellId: w.cells.DOCK, quantity: 4 }),
+    ).toMatchObject({ outcome: 'APPLIED' });
+    const rest = await taskOf(refused);
+    expect(rest.quantity).toBe(1);
+    await take(w.worker, rest.id);
+    const op = randomUUID();
+    const fail = { taskId: rest.id, notes: 'Недостача количества' };
+    expect(await push(w.worker, SyncOperationType.TASK_FAIL, fail, op)).toMatchObject({
+      outcome: 'APPLIED',
+    });
+    expect(await push(w.worker, SyncOperationType.TASK_FAIL, fail, op)).toMatchObject({
+      outcome: 'DUPLICATE',
+    });
+    expect(await openTasks(w, 'RECEIVE')).toEqual([]);
+
+    const history = await api.orders.listReceipts(w.tenantId, supply);
+    const row = (accepted: number, discrepancy: number, more: object = {}) =>
+      expect.objectContaining({ sku: 'MILK', expectedQuantity: 5, accepted, discrepancy, ...more });
+    expect(history).toEqual([
+      row(3, 2, {
+        closesLine: true,
+        lotNumber: 'L1',
+        expiryDate: '2099-01-31',
+        performedByName: 'MANAGER Test',
+        createdAt: expect.any(Date),
+      }),
+      row(7, -2, { closesLine: false, performedByName: 'WORKER Test' }),
+      row(4, 1),
+      row(0, 1, { note: 'Недостача количества', performedByName: 'WORKER Test', lotNumber: null }),
+    ]);
+    // A refusal may mean a full cell, not a shortage: a manager can still receive the unit.
+    expect(await web(refused, 1)).toMatchObject({ received: 5, discrepancy: 0 });
+    expect(await assertLedger(w)).toBe(15);
+
+    const other = await world();
+    await expect(api.orders.listReceipts(other.tenantId, supply)).rejects.toMatchObject({
+      status: 404,
+    });
+  });
+
+  it('nobody is given, offered or lets themselves take a task they could not finish', async () => {
+    const w = await world();
+    const attach = (user: JwtPayload, warehouseId: string) =>
+      ds.query(
+        `INSERT INTO employee_warehouses (tenant_id, user_id, warehouse_id) VALUES ($1,$2,$3)`,
+        [w.tenantId, user.sub, warehouseId],
+      );
+    const actor = (user: JwtPayload) => ({ id: user.sub, tenantId: w.tenantId, role: user.role });
+    const create = (type: TaskType, warehouseId = w.warehouseId, assignedTo?: string) =>
+      api.tasks.createTask(actor(w.manager), { warehouseId, type, title: type, assignedTo });
+    const assign = (taskId: string, user: JwtPayload) =>
+      api.tasks.assignTask(actor(w.manager), taskId, { userId: user.sub });
+    const claim = (taskId: string, user: JwtPayload) => api.tasks.claimTask(actor(user), taskId);
+    await attach(w.worker, w.warehouseId);
+    await attach(w.manager, w.warehouseId);
+
+    const count = await create(TaskType.COUNT);
+    const ship = await create(TaskType.SHIP);
+    for (const { id, type } of [count, ship]) {
+      await expect(assign(id, w.worker)).rejects.toThrow(/Роль сотрудника/);
+      await expect(create(type, w.warehouseId, w.worker.sub)).rejects.toThrow(/Роль сотрудника/);
+      await expect(claim(id, w.worker)).rejects.toMatchObject({ status: 403 });
+      await expect(api.tasks.getTask(actor(w.worker), id)).rejects.toMatchObject({ status: 403 });
+    }
+    // The queue has only those two, so there is nothing to offer to the worker.
+    await expect(api.tasks.autoAssign(actor(w.worker), w.warehouseId)).rejects.toMatchObject({
+      status: 404,
+    });
+    const pick = await create(TaskType.PICK);
+    expect(await api.tasks.autoAssign(actor(w.worker), w.warehouseId)).toMatchObject({
+      id: pick.id,
+    });
+    expect(await assign(count.id, w.manager)).toMatchObject({ status: 'ASSIGNED' });
+
+    // Another warehouse of the same organisation.
+    const second = await api.warehouses.createWarehouse(w.tenantId, { name: 'Two', code: 'W2' });
+    const far = await create(TaskType.PICK, second.id);
+    await expect(assign(far.id, w.worker)).rejects.toMatchObject({ status: 422 });
+    await expect(claim(far.id, w.worker)).rejects.toMatchObject({ status: 422 });
+    await expect(api.tasks.autoAssign(actor(w.worker), second.id)).rejects.toMatchObject({
+      status: 422,
+    });
+    await expect(create(TaskType.PICK, second.id, w.worker.sub)).rejects.toMatchObject({
+      status: 422,
+    });
+
+    // The live role decides, not the one in the token; a read-only login works on nothing.
+    await ds.query(`UPDATE users SET role = 'WORKER' WHERE id = $1`, [w.manager.sub]);
+    await expect(claim(ship.id, w.manager)).rejects.toMatchObject({ status: 403 });
+    await ds.query(`UPDATE users SET can_write = false WHERE id = $1`, [w.worker.sub]);
+    const free = await create(TaskType.PUT_AWAY);
+    await expect(claim(free.id, w.worker)).rejects.toThrow(/только на просмотр/);
+    await ds.query(`UPDATE users SET can_write = true WHERE id = $1`, [w.worker.sub]);
+
+    // A manager assigns what a worker claims at the same moment: one of them wins.
+    const results = await Promise.allSettled([
+      assign(free.id, w.manager),
+      claim(free.id, w.worker),
+    ]);
+    expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+  });
+
+  it('an order edited while it is being confirmed never gets a line without a reserve or two reserves', async () => {
+    const w = await world();
+    await receive(w, 100, {});
+    for (let round = 0; round < 6; round += 1) {
+      const sale = await order(w, OrderType.OUTBOUND, [2, 3]);
+      const [first] = await ds.query(`SELECT id FROM order_items WHERE order_id = $1 LIMIT 1`, [
+        sale,
+      ]);
+      await Promise.allSettled([
+        api.orders.updateOrder(w.tenantId, sale, { notes: 'edited' }),
+        api.orders.addItem(w.tenantId, sale, { productId: w.productId, requestedQuantity: 1 }),
+        confirm(w, sale),
+        api.orders.removeItem(w.tenantId, sale, first.id),
+      ]);
+      await confirm(w, sale).catch(() => undefined); // the edit may have made the first one retry
+      expect(await orderStatus(sale)).toBe('CONFIRMED');
+      const [sums] = await ds.query(
+        `SELECT (SELECT SUM(requested_quantity)::int FROM order_items WHERE order_id = $1) AS wanted,
+                (SELECT SUM(quantity)::int FROM order_reservations WHERE order_id = $1 AND NOT released) AS held`,
+        [sale],
+      );
+      expect(sums.held).toBe(sums.wanted);
+      await assertLedger(w);
+    }
+  }, 60000);
+
+  it('all writers of stock at once: the books balance and no reserve is taken away', async () => {
+    const w = await world();
+    const lots = [
+      await receive(w, 30, { lotNumber: 'A' }),
+      await receive(w, 30, { lotNumber: 'B' }, w.cells['A-2']),
+    ];
+    const sales = await Promise.all([10, 10].map((n) => order(w, OrderType.OUTBOUND, [n])));
+    for (const id of sales) await confirm(w, id);
+
+    const move = (inventoryItemId: string, type: MovementType, quantity: number, cell?: string) =>
+      api.inventory.move(w.tenantId, w.manager.sub, {
+        inventoryItemId,
+        warehouseId: w.warehouseId,
+        type,
+        quantity,
+        toCellId: cell && w.cells[cell],
+      });
+    const adjust = async (inventoryItemId: string, delta: number) => {
+      const [row] = await ds.query(`SELECT quantity FROM inventory_items WHERE id = $1`, [
+        inventoryItemId,
+      ]);
+      return api.inventory.adjust(w.tenantId, w.manager.sub, {
+        inventoryItemId,
+        warehouseId: w.warehouseId,
+        expectedQuantity: row.quantity,
+        delta,
+        reason: 'race',
+      });
+    };
+    const pick = (orderId: string) =>
+      api.orders.pickLine(w.tenantId, orderId, {
+        commandId: randomUUID(),
+        barcode: 'MILK',
+        quantity: 5,
+        performedBy: w.manager.sub,
+      });
+    const results = await Promise.allSettled([
+      ...lots.flatMap((lot) => [
+        move(lot, MovementType.OUTBOUND, 9), // the way MICRO issues goods
+        move(lot, MovementType.OUTBOUND, 9),
+        move(lot, MovementType.OUTBOUND, 9),
+        move(lot, MovementType.TRANSFER, 8, 'A-3'),
+        adjust(lot, -7),
+        adjust(lot, +2),
+      ]),
+      ...sales.map(pick),
+      api.orders.transitionStatus(w.tenantId, sales[1], OrderStatus.CANCELLED, w.manager.sub),
+      receive(w, 5, { lotNumber: 'A' }),
+    ]);
+    // A loser is refused by a rule, never by a deadlock or a CHECK of the database.
+    for (const r of results) {
+      if (r.status === 'rejected') expect(r.reason).toBeInstanceOf(AppException);
+    }
+    expect(await assertLedger(w)).toBeGreaterThanOrEqual(10);
+  }, 60000);
+
+  it('two workers moving the same goods towards each other do not block each other', async () => {
+    const w = await world();
+    const ends = [await receive(w, 40, {}), await receive(w, 40, {}, w.cells['A-2'])];
+    const results = await Promise.allSettled(
+      Array.from({ length: 24 }, (_, i) =>
+        api.inventory.move(w.tenantId, w.manager.sub, {
+          inventoryItemId: ends[i % 2],
+          warehouseId: w.warehouseId,
+          type: MovementType.TRANSFER,
+          quantity: 1,
+          toCellId: w.cells[i % 2 ? 'A-1' : 'A-2'],
+        }),
+      ),
+    );
+    expect(results.filter((r) => r.status === 'rejected')).toEqual([]);
+    expect(await assertLedger(w)).toBe(80);
+  }, 60000);
+
+  it('a worker starting one pick and a colleague finishing another of the same order do not block each other', async () => {
+    const w = await world();
+    for (const lotNumber of ['A', 'B']) await receive(w, 5, { lotNumber });
+    const id = await order(w, OrderType.OUTBOUND, [10]);
+    await confirm(w, id);
+    const [mine, theirs] = await openTasks(w, 'PICK');
+    await api.tasks.claimTask({ id: w.worker.sub, tenantId: w.tenantId, role: 'WORKER' }, mine.id);
+    await take(w.manager, theirs.id);
+
+    let finished: ReturnType<typeof push> | undefined;
+    await ds.transaction(async (manager) => {
+      const start = (at: string) =>
+        manager.query(`UPDATE tasks SET status = 'IN_PROGRESS', started_at = ${at} WHERE id = $1`, [
+          mine.id,
+        ]);
+      await start('now()');
+      finished = push(w.manager, SyncOperationType.TASK_COMPLETE, { taskId: theirs.id });
+      const waiting = `SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+      while (!(await ds.query(waiting)).length) await new Promise((r) => setTimeout(r, 20));
+      // The terminal's own start time is written second: PostgreSQL re-checks the order and product keys here.
+      await start(`now() - interval '1 minute'`);
+    });
+    expect(await finished).toMatchObject({ outcome: 'APPLIED' });
+    expect(await assertLedger(w)).toBe(10);
+  }, 30000);
 });
