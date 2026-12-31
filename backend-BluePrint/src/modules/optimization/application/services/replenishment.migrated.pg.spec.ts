@@ -268,6 +268,17 @@ describePg('replenishment (PostgreSQL, ordinary role, row-level security)', () =
     await small.generate();
     expect((await small.open())[0]).toMatchObject({ quantity: 12 });
 
+    const narrow = await world();
+    await owner.query(
+      `UPDATE cells SET length_cm = 50, width_cm = 50, height_cm = 50 WHERE id = $1`,
+      [narrow.pickCell],
+    );
+    await owner.query(`UPDATE products SET attributes = $2 WHERE id = $1`, [
+      narrow.productId,
+      { dimensions: { length: 200, width: 30, height: 30 } },
+    ]);
+    expect(await narrow.generate()).toMatchObject({ created: 0, skipped: 1 });
+
     const none = await world({ reserve: 0 });
     expect(await none.item()).toMatchObject({ needsReplenishment: true, reserveQty: 0 });
     expect(await none.generate()).toMatchObject({ created: 0, skipped: 1 });

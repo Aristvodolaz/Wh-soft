@@ -5,7 +5,10 @@ import { CommandScopeService } from '../../../../shared/tenant/command-scope.ser
 import { TasksService } from '../../../tasks/application/services/tasks.service';
 import { Task } from '../../../tasks/domain/entities/task.entity';
 import { TaskRepository } from '../../../tasks/infrastructure/repositories/task.repository';
-import { SlottingService } from './slotting.service';
+import { rowsOf } from '../../../../shared/database/rows-of';
+import { createNextStep } from './slotting-chain';
+import { DEFAULT_SLOTTING } from './slotting-settings';
+import { demandSql, SlottingService } from './slotting.service';
 
 /** Slotting plan → worker tasks → stock on the MIGRATED schema. Gate: RUN_STOCK_PG=1 and ORDERS_PG_*, a *_test database. */
 const describePg = process.env.RUN_STOCK_PG === '1' ? describe : describe.skip;
@@ -278,6 +281,177 @@ describePg('slotting (PostgreSQL, migrated schema)', () => {
       Array(2).fill(expect.stringContaining('ячейки для обмена нет')),
     );
     expect((await w.apply(plan.planId)).created).toBe(0);
+    expect(await w.open()).toEqual([]);
+  });
+
+  it('counts exactly 90 whole days of the organization, across a change to summer time', async () => {
+    const w = await world({ NEAR: { quantity: 1, picks: 0 } });
+    // Berlin turns the clock forward on 28 March 2027: the window starts at UTC+1 and ends at UTC+2.
+    await ds.query(`UPDATE tenants SET time_zone = 'Europe/Berlin' WHERE id = $1`, [w.tenantId]);
+    const ship = (at: string) =>
+      ds.query(
+        `INSERT INTO inventory_movements (tenant_id, warehouse_id, product_id, inventory_item_id, type, status, quantity, completed_at)
+         SELECT tenant_id, warehouse_id, product_id, id, 'OUTBOUND', 'COMPLETED', 1, $2::timestamptz
+         FROM inventory_items WHERE tenant_id = $1`,
+        [w.tenantId, at],
+      );
+    const weeks = async (at: string): Promise<number[]> => {
+      await ds.query(`DELETE FROM inventory_movements WHERE tenant_id = $1`, [w.tenantId]);
+      await ship(at);
+      const rows = await ds.query(demandSql(`DATE '2027-05-01'`), [w.tenantId, w.warehouseId]);
+      return rows.map((r: { week: number }) => r.week);
+    };
+    expect(await weeks('2027-05-01T00:00:00+02:00')).toEqual([]); // today is not over
+    expect(await weeks('2027-04-30T23:59:59+02:00')).toEqual([0]);
+    expect(await weeks('2027-04-24T00:00:00+02:00')).toEqual([0]);
+    expect(await weeks('2027-04-23T23:59:59+02:00')).toEqual([1]);
+    expect(await weeks('2027-01-31T00:00:00+01:00')).toEqual([12]); // day 90
+    expect(await weeks('2027-01-30T23:59:59+01:00')).toEqual([]); // day 91
+
+    // The same edges through the service, relative to the real today.
+    await ds.query(`DELETE FROM inventory_movements WHERE tenant_id = $1`, [w.tenantId]);
+    const [{ first, today }] = await ds.query(
+      `SELECT ((now() AT TIME ZONE 'Europe/Berlin')::date - 90)::timestamp AT TIME ZONE 'Europe/Berlin' AS first,
+              date_trunc('day', now() AT TIME ZONE 'Europe/Berlin') AT TIME ZONE 'Europe/Berlin' AS today`,
+    );
+    for (const edge of [first, today]) {
+      await ship(edge.toISOString());
+      await ship(new Date(edge.getTime() - 1000).toISOString());
+    }
+    expect((await w.plan()).classified[0].picks).toBe(2);
+  });
+
+  it('classifies and warns by the settings of the warehouse', async () => {
+    const w = await world({
+      NEAR: { quantity: 1, picks: 60 },
+      MID: { quantity: 1, picks: 30 },
+      FAR: { quantity: 1, picks: 0 },
+    });
+    const classes = async () =>
+      Object.fromEntries((await w.plan()).classified.map((c) => [c.sku, c.abc]));
+    expect(await slotting.settings(w.tenantId, w.warehouseId)).toEqual(DEFAULT_SLOTTING);
+    expect(await classes()).toEqual({ 'P-NEAR': 'A', 'P-MID': 'A', 'P-FAR': 'C' });
+
+    const save = (over: object) =>
+      slotting.saveSettings(w.tenantId, w.warehouseId, { ...DEFAULT_SLOTTING, ...over });
+    expect(await save({ abcAPct: 50, heavyKg: 0.5, maxHeavyLevel: 1 })).toMatchObject({
+      abcAPct: 50,
+      heavyKg: 0.5,
+    });
+    expect(await classes()).toEqual({ 'P-NEAR': 'A', 'P-MID': 'B', 'P-FAR': 'C' });
+    await ds.query(`UPDATE cells SET level = '2' WHERE id = $1`, [w.cells.MID]);
+    const mid = (await w.plan()).classified.find((c) => c.sku === 'P-MID');
+    expect(mid?.warnings.map((v) => v.code)).toContain('HEAVY_ABOVE_WAIST');
+
+    for (const wrong of [{ abcAPct: 95 }, { xyzXPct: 100 }, { goldenFrom: 4 }]) {
+      await expect(save(wrong)).rejects.toMatchObject({ status: 422 });
+    }
+    await expect(
+      slotting.saveSettings(w.tenantId, randomUUID(), DEFAULT_SLOTTING),
+    ).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('plans and creates only moves that the database accepts by size', async () => {
+    const w = await fullSwap();
+    const resize = (code: string, side: number) =>
+      ds.query(`UPDATE cells SET length_cm = $2, width_cm = $2, height_cm = $2 WHERE id = $1`, [
+        w.cells[code],
+        side,
+      ]);
+    await ds.query(`UPDATE products SET attributes = $2 WHERE tenant_id = $1`, [
+      w.tenantId,
+      { dimensions: { length: 80, width: 30, height: 30 } },
+    ]);
+    await resize('SPARE', 50); // the only buffer is too small
+    const held = await w.plan();
+    expect(held.applicable).toBe(0);
+    expect(held.moves[0].manualReason).toContain('ячейки для обмена нет');
+    await resize('SPARE', 100);
+    await w.apply((await w.plan()).planId);
+
+    // The next cell became smaller while the first task was open: no task that must fail.
+    await resize('FAR', 50);
+    await w.work((await w.open())[0].id);
+    expect(await w.open()).toEqual([]);
+    const [{ description }] = await ds.query(
+      `SELECT description FROM tasks WHERE tenant_id = $1 AND status = 'COMPLETED'`,
+      [w.tenantId],
+    );
+    expect(description).toContain('Товар 80×30×30 см не помещается в ячейку FAR: 50×50×50 см');
+  });
+
+  it('proposes nothing for a cell whose place is not known', async () => {
+    const w = await world({ FAR: { quantity: 5, picks: 400 }, MID: { quantity: 5, picks: 300 } });
+    await ds.query(`UPDATE cells SET aisle = NULL WHERE id = ANY($1::uuid[])`, [
+      [w.cells.NEAR, w.cells.MID],
+    ]);
+    const plan = await w.plan();
+    expect(plan.unaddressedCells).toBe(2);
+    expect(plan.moves.map((m) => m.toCode)).not.toContain('NEAR');
+    expect(plan.skippedSkus).toEqual([
+      expect.objectContaining({ sku: 'P-MID', reason: 'У ячейки не указаны ряд и стеллаж' }),
+    ]);
+  });
+
+  it('leaves goods that are switched off in the catalogue where they are', async () => {
+    const w = await world({ FAR: { quantity: 5, picks: 400 } });
+    await ds.query(`UPDATE products SET is_active = false WHERE id = $1`, [w.products.FAR]);
+    const plan = await w.plan();
+    expect(plan.moves).toEqual([]);
+    expect(plan.skippedSkus[0].reason).toBe('Товар отключён в каталоге');
+  });
+
+  it('compares the promised saving with the picks made since, once per relocation', async () => {
+    const w = await world({ FAR: { quantity: 50, picks: 360 } });
+    const effect = () => slotting.effect(w.tenantId, w.warehouseId);
+    expect(await effect()).toMatchObject({ relocations: 0, forecastM: 0, actualM: 0 });
+    const plan = await w.plan();
+    const [move] = plan.moves;
+    await w.apply(plan.planId);
+    await w.work((await w.open())[0].id, 20); // the rest comes as a second task
+    await w.work((await w.open())[0].id);
+    const saved = await ds.query(
+      `SELECT (metadata->>'savedTravelM')::float8 AS m FROM tasks WHERE tenant_id = $1 ORDER BY 1`,
+      [w.tenantId],
+    );
+    expect(saved).toEqual([{ m: 0 }, { m: move.savedTravelM }]);
+
+    await ds.query(
+      `UPDATE tasks SET completed_at = now() - CASE WHEN metadata->>'savedTravelM' = '0'
+         THEN interval '10 days' ELSE interval '9 days' END WHERE tenant_id = $1`,
+      [w.tenantId],
+    );
+    const ship = (cell: string, n: number, days: number) =>
+      ds.query(
+        `INSERT INTO inventory_movements (tenant_id, warehouse_id, product_id, inventory_item_id, type, status, quantity, from_cell_id, completed_at)
+         SELECT $1, $2, product_id, id, 'OUTBOUND', 'COMPLETED', 1, $3, now() - make_interval(days => $5)
+         FROM (SELECT * FROM inventory_items WHERE tenant_id = $1 LIMIT 1) i, generate_series(1, $4::int)`,
+        [w.tenantId, w.warehouseId, w.cells[cell], n, days],
+      );
+    await ship('NEAR', 18, 2);
+    await ship('NEAR', 5, 20); // before the relocation
+    await ship('FAR', 5, 2); // not from the new cell
+    const perPick = move.savedTravelM / move.picks;
+    const result = await effect();
+    expect(result).toMatchObject({ relocations: 1, windowDays: 90, actualPicks: 18 });
+    expect(result.forecastPicks).toBe(Math.round(move.picks / 10)); // 9 days of 90
+    expect(result.actualM).toBe(Math.round(perPick * 18));
+    expect(result.forecastM).toBeCloseTo((move.savedTravelM * 9) / 90, -1);
+  });
+
+  it('creates no task for goods heavier than the cell allows', async () => {
+    const w = await world({ FAR: { quantity: 5, picks: 400 } });
+    await ds.query(`UPDATE cells SET max_weight = 3 WHERE id = $1`, [w.cells.NEAR]);
+    const step = { productId: w.products.FAR, fromCellId: w.cells.FAR, toCellId: w.cells.NEAR };
+    const sql = { query: async (text: string, p?: unknown[]) => rowsOf(await ds.query(text, p)) };
+    expect(
+      await createNextStep(sql, {
+        tenantId: w.tenantId,
+        warehouseId: w.warehouseId,
+        planId: 'x',
+        steps: [{ ...step, savedTravelM: 1 }],
+      }),
+    ).toContain('превышен допустимый вес');
     expect(await w.open()).toEqual([]);
   });
 

@@ -483,6 +483,60 @@ describe('Warehouse cycle (e2e)', () => {
   );
 
   step(
+    'goods that are too big for a cell are refused with a reason, in the office and from a terminal',
+    both(async (org) => {
+      const zone = (await ok('get', `warehouses/${org.warehouseId}/zones`, org.admin)).find(
+        (z: any) => z.code === 'STO',
+      );
+      const limits = `warehouses/${org.warehouseId}/zones/${zone.id}/cells`;
+      const small = { codeContains: 'A-01-2', lengthCm: 50, widthCm: 50, heightCm: 50 };
+      expect((await send('patch', limits, org.workers[0], small)).status).toBe(403);
+      expect((await send('patch', limits, org.admin, { ...small, widthCm: 0 })).status).toBe(400);
+      expect((await send('patch', limits, org.admin, { codeContains: 'A' })).status).toBe(422);
+      expect(await ok('patch', limits, org.admin, small)).toEqual({ updated: 1 });
+
+      const phone = `inventory/products/${org.products.PHONE}`;
+      const dimensions = { length: 200, width: 30, height: 30 };
+      await ok('patch', phone, org.manager, { attributes: { dimensions } });
+      const item = (
+        await ok('get', `inventory?warehouseId=${org.warehouseId}`, org.manager)
+      ).items.find((i: any) => i.serialNumber === 'SN-1');
+      const move = {
+        inventoryItemId: item.id,
+        warehouseId: org.warehouseId,
+        type: 'TRANSFER',
+        quantity: 1,
+        fromCellId: org.cells['A-02-1'],
+        toCellId: org.cells['A-01-2'],
+      };
+      const message = 'Товар 200×30×30 см не помещается в ячейку A-01-2: 50×50×50 см';
+      const refused = await send('post', 'inventory/move', org.manager, move);
+      expect([refused.status, refused.body.message]).toEqual([422, message]);
+      const { results } = await ok('post', 'sync/push', org.manager, {
+        deviceId: 'tsd',
+        operations: [operation('INVENTORY_MOVE', move)],
+      });
+      expect(results[0]).toMatchObject({ outcome: 'REJECTED', error: { message } });
+      await assertBooks(org, 14);
+
+      const free = { lengthCm: null, widthCm: null, heightCm: null };
+      expect(await ok('patch', limits, org.admin, free)).toEqual({ updated: 3 });
+
+      const rules = `optimization/warehouses/${org.warehouseId}/slotting/settings`;
+      const saved = await ok('get', rules, org.manager);
+      const wrong = await send('put', rules, org.manager, { ...saved, abcAPct: 96 });
+      expect([wrong.status, wrong.body.message]).toEqual([
+        422,
+        'Порог класса A должен быть меньше порога класса B',
+      ]);
+      expect(await ok('put', rules, org.manager, { ...saved, abcAPct: 70 })).toMatchObject({
+        abcAPct: 70,
+      });
+      expect((await send('get', rules, org.workers[0])).status).toBe(403);
+    }),
+  );
+
+  step(
     'the server restarts in the middle of the day; people keep their sessions and work on',
     async () => {
       await app.close();

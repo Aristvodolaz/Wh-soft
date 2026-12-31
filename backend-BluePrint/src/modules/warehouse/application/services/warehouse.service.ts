@@ -6,7 +6,7 @@ import { Zone, ZoneType } from '../../domain/entities/zone.entity';
 import { CellRepository } from '../../infrastructure/repositories/cell.repository';
 import { WarehouseRepository } from '../../infrastructure/repositories/warehouse.repository';
 import { ZoneRepository } from '../../infrastructure/repositories/zone.repository';
-import { BulkCreateCellsDto } from '../dto/bulk-create-cells.dto';
+import { BulkCreateCellsDto, UpdateCellLimitsDto } from '../dto/bulk-create-cells.dto';
 import { CreateWarehouseDto } from '../dto/create-warehouse.dto';
 import { CreateZoneDto } from '../dto/create-zone.dto';
 import { UpdateWarehouseDto } from '../dto/update-warehouse.dto';
@@ -188,6 +188,9 @@ export class WarehouseService {
       position: spec.position ?? null,
       maxWeight: spec.maxWeight ?? null,
       maxVolume: spec.maxVolume ?? null,
+      lengthCm: spec.lengthCm ?? null,
+      widthCm: spec.widthCm ?? null,
+      heightCm: spec.heightCm ?? null,
       isActive: true,
       isOccupied: false,
     }));
@@ -204,6 +207,23 @@ export class WarehouseService {
     return {
       created: created.length,
       cells: created.map(this.toCellResponse),
+    };
+  }
+
+  /** Goods that no longer fit stay where they are and may leave; no more of them can be added. */
+  async updateCellLimits(
+    tenantId: string,
+    warehouseId: string,
+    zoneId: string,
+    { codeContains, ...limits }: UpdateCellLimitsDto,
+  ): Promise<{ updated: number }> {
+    const zone = await this.zoneRepository.findByIdAndWarehouse(zoneId, warehouseId, tenantId);
+    if (!zone) throw AppException.notFound('Zone', zoneId);
+    if (Object.values(limits).every((value) => value === undefined)) {
+      throw AppException.unprocessable('Укажите хотя бы один размер или предел');
+    }
+    return {
+      updated: await this.cellRepository.updateLimits(zoneId, tenantId, limits, codeContains),
     };
   }
 
@@ -277,6 +297,9 @@ export class WarehouseService {
       position: c.position,
       maxWeight: c.maxWeight,
       maxVolume: c.maxVolume,
+      lengthCm: c.lengthCm,
+      widthCm: c.widthCm,
+      heightCm: c.heightCm,
       isActive: c.isActive,
       isOccupied: c.isOccupied,
       createdAt: c.createdAt,

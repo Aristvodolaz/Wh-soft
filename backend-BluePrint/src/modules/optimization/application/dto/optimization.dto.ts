@@ -69,14 +69,6 @@ export class ReplenishmentSettingsDto {
 // ── Slotting ────────────────────────────────────────────────────────────────────
 
 export class SlottingQueryDto {
-  @ApiPropertyOptional({ default: 12, description: 'Rolling window, weeks.' })
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(4)
-  @Max(52)
-  windowWeeks?: number;
-
   @ApiPropertyOptional({
     default: 10,
     description: 'Min. travel saving (m / window) to relocate an X-class SKU.',
@@ -98,6 +90,56 @@ export class SlottingQueryDto {
   @Type(() => Number)
   @IsPositive()
   bayLength?: number;
+}
+
+export class SlottingSettingsDto {
+  @ApiProperty({ example: 80, description: 'Class A covers this share of picks, %.' })
+  @IsInt()
+  @Min(1)
+  @Max(98)
+  abcAPct: number;
+
+  @ApiProperty({ example: 95, description: 'Classes A and B cover this share of picks, %.' })
+  @IsInt()
+  @Min(2)
+  @Max(99)
+  abcBPct: number;
+
+  @ApiProperty({ example: 50, description: 'Class X: weekly demand varies up to this, %.' })
+  @IsInt()
+  @Min(1)
+  @Max(499)
+  xyzXPct: number;
+
+  @ApiProperty({ example: 100, description: 'Class Y: weekly demand varies up to this, %.' })
+  @IsInt()
+  @Min(2)
+  @Max(500)
+  xyzYPct: number;
+
+  @ApiProperty({ example: 15, description: 'A unit heavier than this is heavy, kg.' })
+  @IsNumber({ maxDecimalPlaces: 1 })
+  @Min(0.1)
+  @Max(10_000)
+  heavyKg: number;
+
+  @ApiProperty({ example: 2, description: 'The highest level for heavy goods.' })
+  @IsInt()
+  @Min(1)
+  @Max(50)
+  maxHeavyLevel: number;
+
+  @ApiProperty({ example: 2, description: 'Golden zone: from this level.' })
+  @IsInt()
+  @Min(1)
+  @Max(50)
+  goldenFrom: number;
+
+  @ApiProperty({ example: 3, description: 'Golden zone: up to this level.' })
+  @IsInt()
+  @Min(1)
+  @Max(50)
+  goldenTo: number;
 }
 
 export class ValidatePlacementDto {

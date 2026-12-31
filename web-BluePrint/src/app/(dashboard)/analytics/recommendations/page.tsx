@@ -7,7 +7,9 @@ import {
   useClearDemand, useCreateReplenishment, useDemandHistory, useForecastAccuracy, useImportDemand,
   useReplenishmentForecast, useReplenishmentSettings, useSaveReplenishmentSettings,
 } from '@/features/optimization/api/use-demand'
-import { useApplySlotting, useSlottingPlan } from '@/features/optimization/api/use-slotting'
+import {
+  useApplySlotting, useSaveSlottingSettings, useSlottingEffect, useSlottingPlan, useSlottingSettings,
+} from '@/features/optimization/api/use-slotting'
 import { useWarehouses } from '@/features/warehouses/api/use-warehouses'
 import { useHasRole } from '@/shared/hooks/use-permissions'
 import { Button } from '@/shared/ui/button'
@@ -16,10 +18,13 @@ import { ErrorState } from '@/shared/ui/error-state'
 import { QueryError } from '@/shared/ui/query-error'
 import { Select } from '@/shared/ui/select'
 import { Skeleton } from '@/shared/ui/skeleton'
+import { ClassMatrix } from '@/widgets/optimization/class-matrix'
 import { DemandHistory } from '@/widgets/optimization/demand-history'
 import { ForecastAccuracy } from '@/widgets/optimization/forecast-accuracy'
 import { PlanReview } from '@/widgets/optimization/plan-review'
 import { ReplenishmentSettings } from '@/widgets/optimization/replenishment-settings'
+import { SlottingEffect } from '@/widgets/optimization/slotting-effect'
+import { SlottingSettings } from '@/widgets/optimization/slotting-settings'
 import { StockForecast } from '@/widgets/optimization/stock-forecast'
 
 export default function RecommendationsPage() {
@@ -33,6 +38,9 @@ export default function RecommendationsPage() {
   const warehouseId = selectedWarehouseId ?? ''
   const plan = useSlottingPlan(warehouseId)
   const apply = useApplySlotting(warehouseId)
+  const rules = useSlottingSettings(warehouseId)
+  const saveRules = useSaveSlottingSettings(warehouseId)
+  const effect = useSlottingEffect(warehouseId)
   const history = useDemandHistory(warehouseId)
   const forecast = useReplenishmentForecast(warehouseId)
   const importDemand = useImportDemand(warehouseId)
@@ -65,6 +73,18 @@ export default function RecommendationsPage() {
       ) : (
         <Skeleton className="h-64 w-full" />
       )}
+      {plan.data && plan.data.classified.length > 0 && <ClassMatrix key={`classes-${warehouseId}`} items={plan.data.classified} />}
+      {rules.isLoadingError && <QueryError query={rules} title="Не удалось загрузить правила размещения" />}
+      {rules.data && (
+        <SlottingSettings
+          settings={rules.data}
+          canEdit={canApply}
+          saving={saveRules.isPending}
+          onSave={saveRules.mutateAsync}
+        />
+      )}
+      {effect.isLoadingError && <QueryError query={effect} title="Не удалось сравнить прогноз и факт" />}
+      {effect.data && <SlottingEffect effect={effect.data} />}
       {history.isLoadingError && <QueryError query={history} title="Не удалось загрузить историю спроса" />}
       {history.data && (
         <DemandHistory

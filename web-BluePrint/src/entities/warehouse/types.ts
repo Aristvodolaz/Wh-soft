@@ -75,6 +75,9 @@ export interface Cell {
   position?: string
   maxWeight?: number
   maxVolume?: number
+  lengthCm?: number | null
+  widthCm?: number | null
+  heightCm?: number | null
   isActive: boolean
   isOccupied: boolean
   createdAt: string
@@ -90,6 +93,17 @@ interface CellSpecDto {
   position?: string
   maxWeight?: number
   maxVolume?: number
+}
+
+/** Left out: stays as it is. Null: removes the limit. */
+export interface CellLimits {
+  maxWeight?: number | null
+  maxVolume?: number | null
+  lengthCm?: number | null
+  widthCm?: number | null
+  heightCm?: number | null
+  /** Only cells whose code contains this text. */
+  codeContains?: string
 }
 
 export interface BulkCreateCellsDto {

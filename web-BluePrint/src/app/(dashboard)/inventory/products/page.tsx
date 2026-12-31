@@ -2,6 +2,7 @@
 
 import { useState, useRef } from 'react'
 import { useProducts, useCreateProduct } from '@/features/inventory/api/use-inventory'
+import { ProductSizeForm } from '@/widgets/inventory/product-size-form'
 import { ProductTable } from '@/widgets/inventory/product-table'
 import { Button } from '@/shared/ui/button'
 import { Modal } from '@/shared/ui/modal'
@@ -17,6 +18,8 @@ import { createSchema } from './form-schema'
 import { Plus, Upload, FileText, AlertTriangle, Check } from 'lucide-react'
 import type { Product } from '@/entities/inventory/types'
 import { ProductUnit } from '@/entities/inventory/types'
+import { Role } from '@/entities/auth/types'
+import { useHasRole } from '@/shared/hooks/use-permissions'
 import { UNIT_LABEL } from '@/features/micro/lib/format'
 import { formatDate } from '@/shared/lib/format'
 import Papa from 'papaparse'
@@ -40,6 +43,7 @@ export default function ProductsPage() {
   const productsQuery = useProducts()
   const { data: products, isLoading } = productsQuery
   const createProduct = useCreateProduct()
+  const canEdit = useHasRole(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER)
   const [createOpen, setCreateOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
   const [selected, setSelected] = useState<Product | null>(null)
@@ -56,9 +60,11 @@ export default function ProductsPage() {
 
   const onSubmit = (data: CreateForm) => {
     createProduct.mutate(data, {
-      onSuccess: () => {
+      onSuccess: (created) => {
         setCreateOpen(false)
         reset()
+        // The size is typed in the card of the new product.
+        setSelected(created)
       },
     })
   }
@@ -328,6 +334,7 @@ export default function ProductsPage() {
               <p className="text-xs text-neutral-400">Создан</p>
               <p className="text-sm">{formatDate(selected.createdAt)}</p>
             </div>
+            {canEdit && <ProductSizeForm key={selected.id} product={selected} onSaved={setSelected} />}
           </div>
         )}
       </Drawer>
