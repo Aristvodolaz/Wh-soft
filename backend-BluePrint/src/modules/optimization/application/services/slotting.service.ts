@@ -77,8 +77,9 @@ function selectChains(plan: SlottingPlan, ctx: Context, limit = DEFAULT_LIMIT) {
   }));
   const targets = new Set(moves.map((m) => m.toCellId));
   const buffers = ctx.freeCells.filter((c) => !targets.has(c.cellId));
+  const skus = new Map(ctx.skus.map((s) => [s.productId, s]));
   const chains = buildChains(moves, (move) => {
-    const sku = ctx.skus.find((s) => s.productId === move.productId)!;
+    const sku = skus.get(move.productId)!;
     const at = buffers.findIndex((c) => validatePlacement(sku, c, move.abc, 1).hard.length === 0);
     return at < 0 ? null : buffers.splice(at, 1)[0].cellId;
   });

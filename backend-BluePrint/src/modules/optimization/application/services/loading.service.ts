@@ -61,7 +61,7 @@ export class LoadingService {
     if (cargo.length > MAX_UNITS)
       throw AppException.unprocessable(`Too many boxes (${cargo.length} > ${MAX_UNITS})`);
 
-    const res = packVehicle(cargo, dto.vehicle, {
+    const res = await packVehicle(cargo, dto.vehicle, {
       timeLimitMs: Math.min(dto.timeLimitMs ?? 5000, 5000),
     });
 
@@ -96,8 +96,8 @@ export class LoadingService {
     const boxes = await this.cargoFromOrders(tenantId, dto.orders);
     const { name, plate, axles, length, width, height, maxPayloadKg } = vehicle;
     const body = { length, width, height, maxPayloadKg };
-    // The packer blocks the event loop, so the budget is below the 5 s the plan allows.
-    const res = packVehicle(boxes, { ...body, ...axles }, { timeLimitMs: 2000 });
+    // A person waits for this answer, so the budget is below the 5 s the plan allows.
+    const res = await packVehicle(boxes, { ...body, ...axles }, { timeLimitMs: 2000 });
     const byId = new Map(boxes.map((b) => [b.id, b]));
     const info = (id: string): BoxInfo => {
       const b = byId.get(id)!;
