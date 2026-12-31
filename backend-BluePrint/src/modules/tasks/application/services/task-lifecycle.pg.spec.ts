@@ -76,7 +76,7 @@ describePg('postgres task claim and complete', () => {
       `CREATE TYPE movement_status_enum AS ENUM ('PENDING','IN_PROGRESS','COMPLETED','CANCELLED')`,
     );
     await db.query(`CREATE TABLE products (
-      id uuid PRIMARY KEY, tenant_id uuid NOT NULL, is_active boolean NOT NULL DEFAULT true, weight numeric, volume numeric)`);
+      id uuid PRIMARY KEY, tenant_id uuid NOT NULL, is_active boolean NOT NULL DEFAULT true, weight numeric, volume numeric, attributes jsonb)`);
     await db.query(
       `CREATE TABLE zones (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, type varchar NOT NULL)`,
     );
@@ -84,7 +84,8 @@ describePg('postgres task claim and complete', () => {
       code varchar, zone_id uuid,
       id uuid PRIMARY KEY, tenant_id uuid NOT NULL, warehouse_id uuid NOT NULL,
       is_active boolean NOT NULL DEFAULT true, is_occupied boolean NOT NULL DEFAULT false,
-      max_weight numeric, max_volume numeric)`);
+      max_weight numeric, max_volume numeric,
+      length_cm numeric, width_cm numeric, height_cm numeric)`);
     await db.query(`CREATE TABLE inventory_items (
       id uuid PRIMARY KEY, tenant_id uuid NOT NULL, warehouse_id uuid NOT NULL, product_id uuid NOT NULL,
       cell_id uuid, quantity int NOT NULL, reserved_quantity int NOT NULL DEFAULT 0,

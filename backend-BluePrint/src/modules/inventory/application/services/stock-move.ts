@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import { AppException } from '../../../../shared/exceptions/app.exception';
+import { cellRefusal } from './cell-capacity';
 import { assertMoveShape, assertSerialQuantity } from './stock-identity';
 
 export interface Sql {
@@ -40,8 +41,6 @@ interface ItemRow {
 interface CellRow {
   id: string;
   is_active: boolean;
-  max_weight: string | null;
-  max_volume: string | null;
 }
 
 export interface SavedMovement {
@@ -146,14 +145,22 @@ export async function applyStockMove(sql: Sql, input: StockMoveInput): Promise<S
     );
   }
 
-  const product = await one<{ is_active: boolean; weight: string | null; volume: string | null }>(
+  const product = await one<{ is_active: boolean }>(
     sql,
-    `SELECT is_active, weight, volume FROM products WHERE id = $1 AND tenant_id = $2`,
+    `SELECT is_active FROM products WHERE id = $1 AND tenant_id = $2`,
     [source.product_id, input.tenantId],
   );
   if (!product?.is_active) throw AppException.unprocessable('Product is inactive');
 
-  if (toCell) await assertCapacity(sql, input.tenantId, toCell, cells, product, input.quantity);
+  if (toCell) {
+    const refusal = await cellRefusal(sql, {
+      tenantId: input.tenantId,
+      cellId: toCell,
+      productId: source.product_id,
+      quantity: input.quantity,
+    });
+    if (refusal) throw AppException.unprocessable(refusal);
+  }
 
   if (source.serial_number) {
     await sql.query(
@@ -192,45 +199,13 @@ async function lockCells(
 ): Promise<CellRow[]> {
   if (!ids.length) return [];
   const rows = (await sql.query(
-    `SELECT id, is_active, max_weight, max_volume FROM cells
+    `SELECT id, is_active FROM cells
      WHERE tenant_id = $1 AND warehouse_id = $2 AND id = ANY($3::uuid[])
      ORDER BY id FOR NO KEY UPDATE`,
     [tenantId, warehouseId, ids],
   )) as CellRow[];
   if (rows.length !== ids.length) throw AppException.notFound('Cell');
   return rows;
-}
-
-async function assertCapacity(
-  sql: Sql,
-  tenantId: string,
-  cellId: string,
-  cells: CellRow[],
-  product: { weight: string | null; volume: string | null },
-  quantity: number,
-): Promise<void> {
-  const cell = cells.find((row) => row.id === cellId);
-  if (!cell) return;
-  const maxWeight = num(cell.max_weight);
-  const maxVolume = num(cell.max_volume);
-  if (maxWeight === null && maxVolume === null) return;
-  const totals = await one<{ weight: string; volume: string }>(
-    sql,
-    `SELECT COALESCE(SUM(i.quantity * COALESCE(p.weight, 0)), 0) AS weight,
-            COALESCE(SUM(i.quantity * COALESCE(p.volume, 0)), 0) AS volume
-     FROM inventory_items i
-     JOIN products p ON p.id = i.product_id AND p.tenant_id = i.tenant_id
-     WHERE i.cell_id = $1 AND i.tenant_id = $2 AND i.quantity > 0`,
-    [cellId, tenantId],
-  );
-  const nextWeight = Number(totals?.weight ?? 0) + quantity * (num(product.weight) ?? 0);
-  const nextVolume = Number(totals?.volume ?? 0) + quantity * (num(product.volume) ?? 0);
-  if (maxWeight !== null && nextWeight > maxWeight) {
-    throw AppException.unprocessable('Destination cell weight capacity exceeded');
-  }
-  if (maxVolume !== null && nextVolume > maxVolume) {
-    throw AppException.unprocessable('Destination cell volume capacity exceeded');
-  }
 }
 
 async function upsertDestination(
@@ -378,10 +353,4 @@ function toMovement(row: Record<string, unknown>): SavedMovement {
 async function one<T>(sql: Sql, text: string, params: unknown[]): Promise<T | null> {
   const rows = (await sql.query(text, params)) as T[];
   return rows[0] ?? null;
-}
-
-function num(value: string | null | undefined): number | null {
-  if (value === null || value === undefined || value === '') return null;
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : null;
 }

@@ -28,7 +28,10 @@ import { RolesGuard } from '../../../../shared/guards/roles.guard';
 import { Role } from '../../../../shared/types/role.enum';
 import { WarehouseService } from '../../application/services/warehouse.service';
 import { CellMapItem, CellMapService } from '../../application/services/cell-map.service';
-import { BulkCreateCellsDto } from '../../application/dto/bulk-create-cells.dto';
+import {
+  BulkCreateCellsDto,
+  UpdateCellLimitsDto,
+} from '../../application/dto/bulk-create-cells.dto';
 import { CreateWarehouseDto } from '../../application/dto/create-warehouse.dto';
 import { CreateZoneDto } from '../../application/dto/create-zone.dto';
 import { UpdateWarehouseDto } from '../../application/dto/update-warehouse.dto';
@@ -174,6 +177,23 @@ export class WarehouseController {
     @Param('zoneId', ParseUUIDPipe) zoneId: string,
   ): Promise<CellResponseDto[]> {
     return this.warehouseService.listCellsByZone(user.tenantId, warehouseId, zoneId);
+  }
+
+  @Patch(':warehouseId/zones/:zoneId/cells')
+  @Roles(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN)
+  @ApiOperation({
+    summary: 'Размеры и пределы ячеек зоны',
+    description: 'Меняет только переданные поля; null убирает ограничение.',
+  })
+  @ApiParam({ name: 'warehouseId', type: String, format: 'uuid' })
+  @ApiParam({ name: 'zoneId', type: String, format: 'uuid' })
+  updateCellLimits(
+    @CurrentUser() user: JwtPayload,
+    @Param('warehouseId', ParseUUIDPipe) warehouseId: string,
+    @Param('zoneId', ParseUUIDPipe) zoneId: string,
+    @Body() dto: UpdateCellLimitsDto,
+  ): Promise<{ updated: number }> {
+    return this.warehouseService.updateCellLimits(user.tenantId, warehouseId, zoneId, dto);
   }
 
   @Get(':warehouseId/cell-map')
