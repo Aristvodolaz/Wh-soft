@@ -14,14 +14,14 @@ const result: Result = {
     steps: [step(1), step(2, { z: 30, on: 1, place: 'На место № 1' })],
     volumePct: 12.4, payloadPct: 3, weightKg: 20, cog: { x: 40, y: 100 }, warnings: [],
   },
-  unplaced: [], computeMs: 5, taskId: null,
+  unplaced: [], computeMs: 5, taskId: null, blockers: [], alternatives: { vehicles: [], orders: [] },
 }
 const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(new RegExp(`^${label}`)), { target: { value } })
 
 describe('LoadingResult', () => {
   it('walks through the boxes and sends the task to the chosen worker', () => {
     const onSend = jest.fn()
-    render(<LoadingResult result={result} staff={[{ userId: 'u1', name: 'Анна' }]} busy={false} onSend={onSend} />)
+    render(<LoadingResult result={result} staff={[{ userId: 'u1', name: 'Анна' }]} busy={false} onSend={onSend} onTry={jest.fn()} />)
     expect(screen.getByText('На место № 1')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Предыдущее' }))
     expect(screen.getByText('Коробка 1')).toBeInTheDocument()
@@ -33,14 +33,29 @@ describe('LoadingResult', () => {
 
   it('asks to accept warnings and does not send a load that does not fit', () => {
     const scheme = { ...result.scheme, warnings: ['Задняя ось перегружена'] }
-    const { rerender } = render(<LoadingResult result={{ ...result, scheme }} staff={[]} busy={false} onSend={jest.fn()} />)
+    const { rerender } = render(
+      <LoadingResult result={{ ...result, scheme }} staff={[]} busy={false} onSend={jest.fn()} onTry={jest.fn()} />,
+    )
     expect(screen.getByRole('button', { name: 'Отправить на ТСД' })).toBeDisabled()
     fireEvent.click(screen.getByLabelText('Грузить с этими предупреждениями'))
     expect(screen.getByRole('button', { name: 'Отправить на ТСД' })).toBeEnabled()
     const unplaced = [{ name: 'Диван', sku: 'D', order: 'SO-9', reason: 'NO_SPACE' }]
-    rerender(<LoadingResult result={{ ...result, unplaced }} staff={[]} busy={false} onSend={jest.fn()} />)
-    expect(screen.getByText(/Не помещается мест: 1 \(заказы SO-9\)/)).toBeInTheDocument()
+    const onTry = jest.fn()
+    const blocked = {
+      ...result,
+      scheme,
+      unplaced,
+      blockers: ['Не помещается мест: 1'],
+      alternatives: { vehicles: [{ id: 'v2', name: 'Фура', plate: 'А1' }], orders: [{ id: 'o9', orderNumber: 'SO-9' }] },
+    }
+    rerender(<LoadingResult result={blocked} staff={[]} busy={false} onSend={jest.fn()} onTry={onTry} />)
+    expect(screen.getByText('Не помещается мест: 1')).toBeInTheDocument()
+    expect(screen.getByText('Не вошёл груз заказов: SO-9')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Отправить на ТСД' })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Грузить с этими предупреждениями')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Взять машину Фура, А1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Убрать заказ SO-9' }))
+    expect(onTry.mock.calls).toEqual([[{ vehicleId: 'v2' }], [{ withoutOrderId: 'o9' }]])
   })
 })
 
