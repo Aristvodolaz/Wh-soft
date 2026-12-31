@@ -3,10 +3,12 @@ import { addDays, DemandPoint, enoughHistory, mergeDemand, trainingDemand } from
 import {
   crostonSba,
   fitHoltWinters,
-  FitOptions,
   forecast,
+  isRare,
+  RARE_SHIFT,
   timeToDepletion,
   tsbRate,
+  Z_90,
 } from './holt-winters';
 
 /**
@@ -19,8 +21,12 @@ import {
  *   error = |p − f| / f, for the cases in which the real sales did empty the cell within the 7 days.
  * If they did not, f is unknown (censored): such a case has no error and is counted separately.
  * Demand: WAPE = Σ|forecast − fact| / Σ fact.
+ *
+ * `hybrid` is the live forecast with the experiment for rare sales switched on.
+ * Refills: a task is due when the cautious estimate is within DEADLINE_DAYS, as in the live forecast. `missed` are the
+ * cells the sales emptied within that time without a task.
  */
-export const METHODS = ['model', 'mean7', 'mean28', 'sba', 'tsb'] as const;
+export const METHODS = ['model', 'hybrid', 'mean7', 'mean28', 'sba', 'tsb'] as const;
 export type Method = (typeof METHODS)[number];
 export const TARGET_ERROR = 0.114;
 
@@ -29,6 +35,8 @@ const TEST_DAYS = 7;
 const COVER_DAYS = [2, 4, 6];
 /** A forecast that never empties the cell counts as this many days. */
 const HORIZON = 60;
+/** Default lead time and safety margin: 24 + 12 hours. */
+const DEADLINE_DAYS = 1.5;
 
 export interface BacktestInput {
   /** Shipments recorded by the system. */
@@ -42,8 +50,8 @@ export interface BacktestInput {
   maxWindows?: number;
   /** Real stock and movements of the cells. */
   cells?: CellMove[];
-  /** Other settings of the model, to compare them. */
-  fit?: FitOptions;
+  /** Limit of the hybrid, to compare its settings. */
+  rareShift?: number;
 }
 
 export interface MethodScore {
@@ -62,6 +70,9 @@ export interface MethodScore {
   /** Error of the demand of a whole week and of a single day. */
   wapeWeek: number | null;
   wapeDay: number | null;
+  /** Refill tasks, and cells emptied without one. Null: the method has no cautious estimate. */
+  tasks: number | null;
+  missed: number | null;
 }
 
 export interface Score {
@@ -74,6 +85,8 @@ export interface Score {
   /** Stock write-offs that reached zero within the 7 days, and those that did not. */
   depleted: number;
   censored: number;
+  /** Of the depleted ones, those emptied within the time of a refill. */
+  urgent: number;
   methods: Record<Method, MethodScore>;
 }
 
@@ -96,10 +109,20 @@ interface Tally {
   zeroDemand: number;
   depleted: number;
   censored: number;
+  urgent: number;
   fact: number;
   methods: Record<
     Method,
-    { errors: number[]; early: number; late: number; agreed: number; week: number; day: number }
+    {
+      errors: number[];
+      early: number;
+      late: number;
+      agreed: number;
+      week: number;
+      day: number;
+      tasks: number;
+      missed: number;
+    }
   >;
 }
 
@@ -109,11 +132,12 @@ const emptyTally = (): Tally => ({
   zeroDemand: 0,
   depleted: 0,
   censored: 0,
+  urgent: 0,
   fact: 0,
   methods: Object.fromEntries(
     METHODS.map((method) => [
       method,
-      { errors: [], early: 0, late: 0, agreed: 0, week: 0, day: 0 },
+      { errors: [], early: 0, late: 0, agreed: 0, week: 0, day: 0, tasks: 0, missed: 0 },
     ]),
   ) as unknown as Tally['methods'],
 });
@@ -128,6 +152,7 @@ function merge(into: Tally, from: Tally): void {
     'zeroDemand',
     'depleted',
     'censored',
+    'urgent',
     'fact',
   ] as const) {
     into[key] += from[key];
@@ -135,14 +160,16 @@ function merge(into: Tally, from: Tally): void {
   for (const method of METHODS) {
     const [a, b] = [into.methods[method], from.methods[method]];
     for (const error of b.errors) a.errors.push(error);
-    for (const key of ['early', 'late', 'agreed', 'week', 'day'] as const) a[key] += b[key];
+    for (const key of ['early', 'late', 'agreed', 'week', 'day', 'tasks', 'missed'] as const)
+      a[key] += b[key];
   }
 }
 
 function score(t: Tally): Score {
   const methods = Object.fromEntries(
     METHODS.map((method) => {
-      const { errors: signed, early, late, agreed, week, day } = t.methods[method];
+      const { errors: signed, early, late, agreed, week, day, tasks, missed } = t.methods[method];
+      const cautious = method === 'model' || method === 'hybrid';
       const errors = signed.map(Math.abs);
       const sorted = [...errors].sort((a, b) => a - b);
       const middle = sorted.length >> 1;
@@ -163,12 +190,14 @@ function score(t: Tally): Score {
           censoredAgreed: share(agreed, t.censored),
           wapeWeek: share(week, t.fact),
           wapeDay: share(day, t.fact),
+          tasks: cautious ? tasks : null,
+          missed: cautious ? missed : null,
         },
       ];
     }),
   ) as Record<Method, MethodScore>;
-  const { cases, insufficient, zeroDemand, depleted, censored } = t;
-  return { cases, insufficient, zeroDemand, depleted, censored, methods };
+  const { cases, insufficient, zeroDemand, depleted, censored, urgent } = t;
+  return { cases, insufficient, zeroDemand, depleted, censored, urgent, methods };
 }
 
 /** Group for a product without its own one: how often it is sold. */
@@ -183,7 +212,14 @@ export async function backtest(
   input: BacktestInput,
   pause: () => Promise<unknown> = async () => undefined,
 ): Promise<BacktestReport> {
-  const { own, loaded, products, stepDays = 7, maxWindows = Infinity } = input;
+  const {
+    own,
+    loaded,
+    products,
+    stepDays = 7,
+    maxWindows = Infinity,
+    rareShift = RARE_SHIFT,
+  } = input;
   const actual = new Map<string, Map<string, number>>();
   let first = '9999';
   let last = '';
@@ -226,11 +262,14 @@ export async function backtest(
       const mean = (n: number) =>
         sum(Array.from({ length: n }, (_, i) => days.get(addDays(origin, -1 - i)) ?? 0)) / n;
       const horizon = training.idle + HORIZON;
+      const model = fitHoltWinters(series, { window: TRAIN_DAYS });
+      // Only rare goods are fitted again: for all others the hybrid is the same forecast.
+      const hybrid = isRare(series, rareShift)
+        ? fitHoltWinters(series, { window: TRAIN_DAYS, rareShift })
+        : model;
       const daily: Record<Method, number[]> = {
-        model: forecast(
-          fitHoltWinters(series, { ...input.fit, window: TRAIN_DAYS }),
-          horizon,
-        ).slice(training.idle),
+        model: forecast(model, horizon).slice(training.idle),
+        hybrid: forecast(hybrid, horizon).slice(training.idle),
         mean7: new Array<number>(HORIZON).fill(mean(7)),
         mean28: new Array<number>(HORIZON).fill(mean(28)),
         sba: new Array<number>(HORIZON).fill(crostonSba(series)),
@@ -263,6 +302,16 @@ export async function backtest(
         const real = timeToDepletion(stock, sales);
         if (real === null) tally.censored += 1;
         else tally.depleted += 1;
+        const urgent = real !== null && real <= DEADLINE_DAYS;
+        if (urgent) tally.urgent += 1;
+        for (const [method, fit] of [
+          ['model', model],
+          ['hybrid', hybrid],
+        ] as const) {
+          const safe = timeToDepletion(stock, daily[method], fit.residualStd, Z_90);
+          if (safe !== null && safe <= DEADLINE_DAYS) tally.methods[method].tasks += 1;
+          else if (urgent) tally.methods[method].missed += 1;
+        }
         for (const method of METHODS) {
           const expected = timeToDepletion(stock, daily[method]) ?? HORIZON;
           const m = tally.methods[method];

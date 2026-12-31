@@ -84,11 +84,12 @@ export class CellStock {
   };
 
   constructor(moves: CellMove[]) {
-    const cells = new Map<string, Map<number, CellDay>>();
+    const byProduct = new Map<string, Map<string, Map<number, CellDay>>>();
     for (const move of moves) {
-      const key = `${move.productId}|${move.cell}`;
-      const cell = cells.get(key) ?? new Map<number, CellDay>();
-      cells.set(key, cell);
+      const cells = byProduct.get(move.productId) ?? new Map<string, Map<number, CellDay>>();
+      byProduct.set(move.productId, cells);
+      const cell = cells.get(move.cell) ?? new Map<number, CellDay>();
+      cells.set(move.cell, cell);
       const day = dayNumber(move.day);
       const entry = cell.get(day) ?? {
         day,
@@ -104,15 +105,14 @@ export class CellStock {
       entry[move.kind] = (entry[move.kind] || 0) + move.qty;
       cell.set(day, entry);
     }
-    for (const [key, days] of cells) {
-      const cell = [...days.values()].sort((a, b) => a.day - b.day);
-      this.replay(cell);
-      const productId = key.slice(0, key.indexOf('|'));
-      const list = this.products.get(productId);
-      if (list) list.push(cell);
-      else this.products.set(productId, [cell]);
+    for (const [productId, cells] of byProduct) {
+      const list = [...cells.values()].map((days) =>
+        [...days.values()].sort((a, b) => a.day - b.day),
+      );
+      for (const cell of list) this.replay(cell);
+      this.products.set(productId, list);
+      this.findStockouts(productId, list);
     }
-    for (const [productId, list] of this.products) this.findStockouts(productId, list);
   }
 
   private replay(cell: CellDay[]): void {

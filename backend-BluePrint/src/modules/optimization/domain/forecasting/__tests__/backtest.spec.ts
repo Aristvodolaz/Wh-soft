@@ -30,6 +30,15 @@ describe('backtest', () => {
     expect(total.methods.mean28).toMatchObject({ withinTarget: 0, wapeWeek: 0.5, wapeDay: 0.5 });
   });
 
+  it('counts cells emptied within 36 hours without a refill task, for the live forecast and the hybrid', async () => {
+    // 20, 40 and 60 units; 30 a day empties the first in 16 hours, but the steady history promised two days.
+    const { total } = await run(points([...flat(90), ...flat(7, 30)]));
+    expect(total.urgent).toBe(2);
+    expect(total.methods.model).toMatchObject({ tasks: 0, missed: 2 });
+    expect(total.methods.hybrid).toMatchObject({ tasks: 0, missed: 2 });
+    expect(total.methods.mean28).toMatchObject({ tasks: null, missed: null });
+  });
+
   it('keeps cases without a fact out of the error: no sales, and a cell that lasted longer', async () => {
     const none = (await run(points([...flat(90), ...flat(6, 0), 0]))).total;
     expect(none).toMatchObject({ cases: 1, zeroDemand: 1, depleted: 0, censored: 3 });

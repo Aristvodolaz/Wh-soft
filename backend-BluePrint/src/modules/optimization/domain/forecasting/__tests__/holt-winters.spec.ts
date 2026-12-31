@@ -3,6 +3,7 @@ import {
   fitHoltWinters,
   forecast,
   observedPeriod,
+  RARE_SHIFT,
   timeToDepletion,
   crostonSba,
 } from '../holt-winters';
@@ -169,27 +170,52 @@ describe('observedPeriod', () => {
   });
 });
 
-describe('rare sales', () => {
+describe('the live forecast', () => {
+  it('is plain smoothing for rare sales too: the numbers of the version before the experiment', () => {
+    const day = (n: number, qty: (t: number) => number) =>
+      Array.from({ length: n }, (_, t) => qty(t));
+    const old: Array<[number[], number, number, number]> = [
+      [day(90, (t) => ((t * 7) % 10 < 2 ? 5 : 0)), 0.02, 1.0193344377096514, 1.9608694779592444],
+      [day(84, (t) => (t % 7 === 2 ? 20 : 0)), 0.05, 2.8571428571428554, 0],
+      [day(90, (t) => (t >= 83 ? 10 : t % 8 ? 0 : 5)), 0.41, 9.769158636976965, 2.305525731665819],
+      [
+        day(90, (t) => ((t * t) % 11 < 3 ? 1 + (t % 5) : 0)),
+        0.85,
+        4.817375003304855,
+        1.5368818002675848,
+      ],
+    ];
+    for (const [y, alpha, level, sigma] of old) {
+      const fit = fitHoltWinters(y);
+      expect(fit.alpha).toBe(alpha);
+      expect(fit.level).toBeCloseTo(level, 10);
+      expect(fit.residualStd).toBeCloseTo(sigma, 10);
+    }
+  });
+});
+
+describe('rare sales (experiment)', () => {
+  const rareFit = (y: number[]) => fitHoltWinters(y, { rareShift: RARE_SHIFT });
   const rare = (n: number, from = 0, to = n) =>
     Array.from({ length: n }, (_, t) => (t >= from && t < to && (t * 7) % 10 < 2 ? 5 : 0));
 
   it('forecasts the share of days with a sale times its usual size, whatever the last days were', () => {
     const y = rare(90); // 5 units on two days of ten
-    expect(forecast(fitHoltWinters(y), 1)[0]).toBeGreaterThan(0.6);
-    expect(forecast(fitHoltWinters(y), 1)[0]).toBeLessThan(1.5);
-    expect(fitHoltWinters(y).residualStd).toBeGreaterThan(1.5); // the risk stays in the conservative estimate
+    expect(forecast(rareFit(y), 1)[0]).toBeGreaterThan(0.6);
+    expect(forecast(rareFit(y), 1)[0]).toBeLessThan(1.5);
+    expect(rareFit(y).residualStd).toBeGreaterThan(1.5); // the risk stays in the conservative estimate
   });
 
   it('fades when the sales stop, while Croston does not notice', () => {
     const stopped = rare(90, 0, 50);
-    expect(forecast(fitHoltWinters(stopped), 1)[0]).toBeLessThan(0.25);
+    expect(forecast(rareFit(stopped), 1)[0]).toBeLessThan(0.25);
     expect(crostonSba(stopped)).toBeGreaterThan(0.7);
     expect(crostonSba([0, 0])).toBe(0);
   });
 
   /** The answer must be the one of plain smoothing: the slow rate is only for sales that have not changed. */
   const both = (y: number[]) =>
-    [undefined, 0].map((rareShift) => {
+    [RARE_SHIFT, 0].map((rareShift) => {
       const fit = fitHoltWinters(y, { rareShift });
       return { perDay: forecast(fit, 1)[0], sigma: fit.residualStd };
     });
@@ -224,6 +250,6 @@ describe('rare sales', () => {
 
   it('does not take a new product sold every day for a rare one', () => {
     const fresh = [...Array<number>(70).fill(0), ...Array<number>(20).fill(10)];
-    expect(forecast(fitHoltWinters(fresh), 1)[0]).toBeCloseTo(10, 0);
+    expect(forecast(rareFit(fresh), 1)[0]).toBeCloseTo(10, 0);
   });
 });

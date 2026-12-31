@@ -15,6 +15,7 @@ import {
   forecast,
   HoltWintersFit,
   timeToDepletion,
+  Z_90,
 } from '../../domain/forecasting/holt-winters';
 import { Sql } from '../../../inventory/application/services/stock-move';
 import {
@@ -46,9 +47,7 @@ export interface ReplenishmentItem {
   /** Free stock in other storage cells, from which the pick cell can be refilled. */
   reserveQty: number;
   model: {
-    /** Tuned for the product; for rare sales a constant. */
     alpha: number;
-    rare: boolean;
     gamma: number | null;
     rmse: number;
     seasonalityUsed: boolean;
@@ -77,12 +76,11 @@ export interface ReplenishmentForecast {
   warehouseId: string;
   generatedAt: string;
   windowDays: number;
-  /** Median of the per-SKU tuned α, without rare sales, whose α is not tuned — shows how this warehouse's demand behaves. */
+  /** Median of the per-SKU tuned α — shows how this warehouse's demand behaves. */
   medianAlpha: number | null;
   items: ReplenishmentItem[];
 }
 
-const Z_90 = 1.2816;
 /** Goods in these zones are in transit, not a stock to pick or refill from. */
 const NOT_STORAGE = `('RECEIVING','SHIPPING','STAGING','RETURNS')`;
 
@@ -474,7 +472,6 @@ export class ReplenishmentService {
         reserveQty: Number(s.reserve_qty ?? 0),
         model: {
           alpha: fit.alpha,
-          rare: fit.rare,
           gamma: fit.gamma,
           rmse: Math.round(fit.rmse * 100) / 100,
           seasonalityUsed: fit.seasonalityUsed,
@@ -517,7 +514,7 @@ export class ReplenishmentService {
       (a, b) => (a.hoursToZeroConservative ?? Infinity) - (b.hoursToZeroConservative ?? Infinity),
     );
     const alphas = items
-      .filter((i) => !i.model.rare && i.model.observations > 0 && i.avgDailyDemand > 0)
+      .filter((i) => i.model.observations > 0 && i.avgDailyDemand > 0)
       .map((i) => i.model.alpha)
       .sort((a, b) => a - b);
 

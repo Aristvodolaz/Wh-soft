@@ -16,6 +16,7 @@ export interface ReportSource {
 
 const NAMES: Record<Method, string> = {
   model: 'Прогноз «Инвентума»',
+  hybrid: 'Гибрид с TSB (опыт)',
   mean7: 'Среднее за 7 дней',
   mean28: 'Среднее за 28 дней',
   sba: 'Croston-SBA',
@@ -93,6 +94,19 @@ export function toMarkdown(report: BacktestReport, source: ReportSource): string
       const m = total.methods[method];
       return `| ${NAMES[method]} | ${pct(m.depletionError)} | ${pct(m.depletionErrorMedian)} | ${pct(m.withinTarget)} | ${pct(m.early)} / ${pct(m.late)} | ${pct(m.depletionBias)} | ${pct(m.censoredAgreed)} | ${pct(m.wapeWeek)} | ${pct(m.wapeDay)} |`;
     }),
+    '',
+    '## Включать ли гибрид',
+    '',
+    `Гибрид отличается от прогноза только для редкого спроса и в работе выключен. Задание нужно, если по осторожной оценке ячейка опустеет за 36 ч. За это время опустело ячеек: ${total.urgent}.`,
+    '',
+    '| Способ | Ошибка срока, средняя | Заданий | Опустела без задания |',
+    '|---|---:|---:|---:|',
+    ...(['model', 'hybrid'] as const).map((method) => {
+      const m = total.methods[method];
+      return `| ${NAMES[method]} | ${pct(m.depletionError)} | ${m.tasks} | ${m.missed} |`;
+    }),
+    '',
+    'Включать гибрид стоит, только если на истории клиента у него меньше и ошибка срока, и число ячеек, опустевших без задания.',
     '',
     '## По группам',
     '',
