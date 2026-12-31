@@ -17,7 +17,7 @@ import { Input } from '@/shared/ui/input'
 import { Select } from '@/shared/ui/select'
 import { FullPageSpinner } from '@/shared/ui/spinner'
 import { EmptyState } from '@/shared/ui/empty-state'
-import { ZoneType } from '@/entities/warehouse/types'
+import { ZONE_TYPE_LABELS, ZoneType } from '@/entities/warehouse/types'
 import type { Zone, Cell } from '@/entities/warehouse/types'
 import { useHasRole } from '@/shared/hooks/use-permissions'
 import { Role } from '@/entities/auth/types'
@@ -36,15 +36,6 @@ import { CellMap } from '@/widgets/warehouse/cell-map'
 import { Warehouse3D } from '@/widgets/warehouse/warehouse-3d'
 import { ErrorState } from '@/shared/ui/error-state'
 import { QueryError } from '@/shared/ui/query-error'
-
-const ZONE_TYPE_LABELS: Record<ZoneType, string> = {
-  [ZoneType.STORAGE]: 'Хранение',
-  [ZoneType.RECEIVING]: 'Приёмка',
-  [ZoneType.SHIPPING]: 'Отгрузка',
-  [ZoneType.QUARANTINE]: 'Карантин',
-  [ZoneType.PICKING]: 'Сборка',
-  [ZoneType.PACKING]: 'Упаковка',
-}
 
 const createZoneSchema = z.object({
   name: z.string().min(1, 'Обязательное поле'),

@@ -1,7 +1,7 @@
 'use client'
 
 import type { Zone } from '@/entities/warehouse/types'
-import { ZoneType } from '@/entities/warehouse/types'
+import { ZONE_TYPE_LABELS } from '@/entities/warehouse/types'
 import { cn } from '@/shared/lib/cn'
 import { Card, CardHeader, CardContent } from '@/shared/ui/card'
 import type { ZoneOccupancy } from './zone-occupancy'
@@ -24,15 +24,6 @@ function utilizationTextColor(pct: number): string {
   if (pct >= 70) return 'text-warning-800'
   if (pct >= 40) return 'text-success-800'
   return 'text-primary-700'
-}
-
-const ZONE_TYPE_LABELS: Record<ZoneType, string> = {
-  [ZoneType.STORAGE]: 'Хранение',
-  [ZoneType.RECEIVING]: 'Приёмка',
-  [ZoneType.SHIPPING]: 'Отгрузка',
-  [ZoneType.QUARANTINE]: 'Карантин',
-  [ZoneType.PICKING]: 'Сборка',
-  [ZoneType.PACKING]: 'Упаковка',
 }
 
 export function ZoneHeatmap({ zones, occupancy }: ZoneHeatmapProps) {

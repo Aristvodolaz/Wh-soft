@@ -1,10 +1,22 @@
+/** The same values as the server (zone.entity.ts): it refuses any other. */
 export enum ZoneType {
   STORAGE = 'STORAGE',
   RECEIVING = 'RECEIVING',
   SHIPPING = 'SHIPPING',
-  QUARANTINE = 'QUARANTINE',
-  PICKING = 'PICKING',
-  PACKING = 'PACKING',
+  STAGING = 'STAGING',
+  RETURNS = 'RETURNS',
+  HAZMAT = 'HAZMAT',
+  COLD = 'COLD',
+}
+
+export const ZONE_TYPE_LABELS: Record<ZoneType, string> = {
+  [ZoneType.STORAGE]: 'Хранение',
+  [ZoneType.RECEIVING]: 'Приёмка',
+  [ZoneType.SHIPPING]: 'Отгрузка',
+  [ZoneType.STAGING]: 'Буферная',
+  [ZoneType.RETURNS]: 'Возвраты',
+  [ZoneType.HAZMAT]: 'Опасные грузы',
+  [ZoneType.COLD]: 'Холодное хранение',
 }
 
 // --- Warehouse ---
