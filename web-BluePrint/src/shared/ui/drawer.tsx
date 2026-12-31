@@ -35,14 +35,14 @@ export function Drawer({ open, onClose, title, children, className }: DrawerProp
         aria-labelledby={title ? titleId : undefined}
         tabIndex={-1}
         className={cn(
-          'w-[480px] bg-white shadow-xl flex flex-col h-full',
+          'w-[480px] bg-white dark:bg-neutral-800 shadow-xl flex flex-col h-full',
           'translate-x-0 transition-transform duration-[280ms] cubic-bezier(0.32,0,0,1)',
           className
         )}
       >
         {title && (
-          <div className="flex items-center justify-between px-6 py-4 border-b border-neutral-100 shrink-0">
-            <h2 id={titleId} className="text-lg font-semibold text-neutral-900">{title}</h2>
+          <div className="flex items-center justify-between px-6 py-4 border-b border-neutral-100 dark:border-neutral-700 shrink-0">
+            <h2 id={titleId} className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">{title}</h2>
             <button
               type="button"
               onClick={onClose}

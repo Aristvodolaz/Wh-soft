@@ -1,6 +1,8 @@
 import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { inventoryApi, type MovementFilters } from './inventory-api'
 import type { UpdateProductDto, MoveInventoryDto } from '@/entities/inventory/types'
+import { errorMessage } from '@/features/micro/lib/format'
+import { allPages } from '@/shared/lib/all-pages'
 import toast from 'react-hot-toast'
 
 export const inventoryKeys = {
@@ -11,10 +13,11 @@ export const inventoryKeys = {
   movements: (warehouseId: string) => ['movements', warehouseId] as const,
 }
 
-export function useProducts() {
+export function useProducts(enabled = true) {
   return useQuery({
+    enabled,
     queryKey: inventoryKeys.products,
-    queryFn: () => inventoryApi.listProducts(),
+    queryFn: () => allPages(inventoryApi.listProducts),
     select: (page) => page.items,
   })
 }
@@ -35,7 +38,7 @@ export function useCreateProduct() {
       qc.invalidateQueries({ queryKey: inventoryKeys.products })
       toast.success('Товар создан')
     },
-    onError: () => toast.error('Ошибка создания товара'),
+    onError: (error) => toast.error(errorMessage(error)),
   })
 }
 
@@ -48,14 +51,14 @@ export function useUpdateProduct() {
       qc.invalidateQueries({ queryKey: inventoryKeys.product(vars.id!) })
       toast.success('Товар обновлён')
     },
-    onError: () => toast.error('Ошибка обновления'),
+    onError: (error) => toast.error(errorMessage(error)),
   })
 }
 
 export function useInventory(warehouseId: string) {
   return useQuery({
     queryKey: inventoryKeys.inventory(warehouseId),
-    queryFn: () => inventoryApi.listInventory(warehouseId),
+    queryFn: () => allPages((page) => inventoryApi.listInventory(warehouseId, page)),
     select: (page) => page.items,
     enabled: !!warehouseId,
   })
@@ -67,9 +70,10 @@ export function useMoveInventory() {
     mutationFn: (dto: MoveInventoryDto) => inventoryApi.move(dto),
     onSuccess: (_, vars) => {
       qc.invalidateQueries({ queryKey: inventoryKeys.inventory(vars.warehouseId) })
+      qc.invalidateQueries({ queryKey: inventoryKeys.movements(vars.warehouseId) })
       toast.success('Товар перемещён')
     },
-    onError: () => toast.error('Ошибка перемещения'),
+    onError: (error) => toast.error(errorMessage(error)),
   })
 }
 

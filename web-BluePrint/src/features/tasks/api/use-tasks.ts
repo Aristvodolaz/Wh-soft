@@ -7,25 +7,8 @@ import type {
   TaskStatus,
 } from '@/entities/task/types'
 import toast from 'react-hot-toast'
-import { isAxiosError } from 'axios'
-
-function assignTaskErrorMessage(err: unknown): string {
-  if (!isAxiosError(err)) return 'Ошибка назначения'
-  const status = err.response?.status
-  if (status === 422 && JSON.stringify(err.response?.data).includes('not assigned to this warehouse')) {
-    return 'Сотрудник не привязан к складу этой задачи.'
-  }
-  if (status === 422) {
-    return 'Задачу можно назначить только в статусе «Ожидает».'
-  }
-  // FK users.id — часто 500 при назначении на «сотрудника» без учётной записи в БД
-  if (status === 500 || status === 400) {
-    return 'Пользователь с таким ID не найден в системе. Назначайте только на зарегистрированных пользователей (тот же UUID, что при входе в WMS).'
-  }
-  return err.response?.data && typeof (err.response.data as { message?: string }).message === 'string'
-    ? String((err.response.data as { message: string }).message)
-    : 'Ошибка назначения'
-}
+import { errorMessage } from '@/features/micro/lib/format'
+import { allPages } from '@/shared/lib/all-pages'
 
 export const taskKeys = {
   all: ['tasks'] as const,
@@ -42,7 +25,7 @@ export function useTasks(params?: {
 }) {
   return useQuery({
     queryKey: taskKeys.list(params),
-    queryFn: () => tasksApi.list(params),
+    queryFn: () => allPages((page) => tasksApi.list({ ...params, ...page })),
     select: (page) => page.items,
   })
 }
@@ -50,7 +33,7 @@ export function useTasks(params?: {
 export function useMyTasks() {
   return useQuery({
     queryKey: taskKeys.my,
-    queryFn: () => tasksApi.myTasks(),
+    queryFn: () => allPages((page) => tasksApi.myTasks(page)),
     select: (page) => page.items,
   })
 }
@@ -58,7 +41,7 @@ export function useMyTasks() {
 export function useOverdueTasks(warehouseId?: string) {
   return useQuery({
     queryKey: taskKeys.overdue(warehouseId),
-    queryFn: () => tasksApi.overdue(warehouseId),
+    queryFn: () => allPages((page) => tasksApi.overdue(warehouseId, page)),
     select: (page) => page.items,
   })
 }
@@ -79,7 +62,7 @@ export function useCreateTask() {
       qc.invalidateQueries({ queryKey: taskKeys.all })
       toast.success('Задача создана')
     },
-    onError: () => toast.error('Ошибка создания задачи'),
+    onError: (error) => toast.error(errorMessage(error)),
   })
 }
 
@@ -92,7 +75,7 @@ export function useAssignTask() {
       qc.invalidateQueries({ queryKey: taskKeys.detail(vars.taskId) })
       toast.success('Задача назначена')
     },
-    onError: (err) => toast.error(assignTaskErrorMessage(err)),
+    onError: (error) => toast.error(errorMessage(error)),
   })
 }
 
@@ -107,25 +90,25 @@ export function useTaskTransition() {
   const start = useMutation({
     mutationFn: tasksApi.start,
     onSuccess: (_, id) => { invalidate(id); toast.success('Задача начата') },
-    onError: () => toast.error('Ошибка'),
+    onError: (error) => toast.error(errorMessage(error)),
   })
 
   const complete = useMutation({
     mutationFn: (dto: CompleteTaskDto & { id: string }) => tasksApi.complete(dto),
     onSuccess: (data) => { invalidate(data.id); toast.success('Задача выполнена') },
-    onError: () => toast.error('Ошибка'),
+    onError: (error) => toast.error(errorMessage(error)),
   })
 
   const fail = useMutation({
     mutationFn: (dto: CompleteTaskDto & { id: string }) => tasksApi.fail(dto),
-    onSuccess: (data) => { invalidate(data.id); toast('⚠ Задача помечена как провальная') },
-    onError: () => toast.error('Ошибка'),
+    onSuccess: (data) => { invalidate(data.id); toast('Задача помечена как невыполненная') },
+    onError: (error) => toast.error(errorMessage(error)),
   })
 
   const cancel = useMutation({
     mutationFn: tasksApi.cancel,
     onSuccess: (_, id) => { invalidate(id); toast.success('Задача отменена') },
-    onError: () => toast.error('Ошибка'),
+    onError: (error) => toast.error(errorMessage(error)),
   })
 
   return { start, complete, fail, cancel }
@@ -140,7 +123,7 @@ export function useAutoAssign() {
       qc.invalidateQueries({ queryKey: taskKeys.all })
       toast.success(`Задача назначена: ${task.title}`)
     },
-    onError: () => toast.error('Нет доступных задач'),
+    onError: (error) => toast.error(errorMessage(error)),
   })
 }
 
@@ -153,12 +136,6 @@ export function useClaimTask() {
       qc.invalidateQueries({ queryKey: taskKeys.detail(task.id) })
       toast.success(`Задача забронирована: ${task.title}`)
     },
-    onError: (err) => {
-      if (isAxiosError(err) && err.response?.status === 422) {
-        toast.error('Задачу можно забронировать только в статусе «Ожидает»')
-      } else {
-        toast.error('Ошибка бронирования задачи')
-      }
-    },
+    onError: (error) => toast.error(errorMessage(error)),
   })
 }

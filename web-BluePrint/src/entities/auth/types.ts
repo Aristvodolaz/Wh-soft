@@ -6,6 +6,14 @@ export enum Role {
   ANALYST = 'ANALYST',
 }
 
+export const ROLE_LABELS: Record<Role, string> = {
+  [Role.SUPER_ADMIN]: 'Главный администратор',
+  [Role.WAREHOUSE_ADMIN]: 'Администратор склада',
+  [Role.MANAGER]: 'Менеджер',
+  [Role.WORKER]: 'Рабочий',
+  [Role.ANALYST]: 'Аналитик',
+}
+
 export interface LoginDto {
   email: string
   password: string
