@@ -11,9 +11,9 @@ import { QueryError } from '@/shared/ui/query-error'
 import { Skeleton } from '@/shared/ui/skeleton'
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
-  PieChart, Pie, Cell,
+  PieChart, Pie, Cell, Legend,
   RadarChart, Radar, PolarGrid, PolarAngleAxis, PolarRadiusAxis,
-  FunnelChart, Funnel, LabelList,
+  FunnelChart, Funnel,
 } from 'recharts'
 import { formatPercent } from '@/shared/lib/format'
 import { TrendingUp, AlertTriangle, } from 'lucide-react'
@@ -187,15 +187,15 @@ export default function AnalyticsPage() {
                     nameKey="name"
                     cx="50%"
                     cy="50%"
-                    outerRadius={80}
-                    label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
-                    labelLine={false}
+                    outerRadius="90%"
                   >
                     {taskStatusData.map((_, i) => (
                       <Cell key={i} fill={TASK_COLORS[i % TASK_COLORS.length]} />
                     ))}
                   </Pie>
                   <Tooltip />
+                  {/* Labels beside the slices leave the card on a phone; the list below them wraps. */}
+                  <Legend formatter={(name, entry) => `${name}: ${entry.payload?.value ?? 0}`} />
                 </PieChart>
               </ResponsiveContainer>
             )}
@@ -209,14 +209,22 @@ export default function AnalyticsPage() {
           <CardHeader><h3 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">Воронка заказов</h3></CardHeader>
           <CardContent>
             {ordersLoading ? <Skeleton className="h-48 w-full rounded" /> : ordersQuery.isLoadingError ? <QueryError query={ordersQuery} /> : funnelData.length > 0 ? (
-              <ResponsiveContainer width="100%" height={192}>
-                <FunnelChart>
-                  <Tooltip />
-                  <Funnel dataKey="value" data={funnelData} isAnimationActive>
-                    <LabelList position="right" fill="#64748B" stroke="none" dataKey="name" />
-                  </Funnel>
-                </FunnelChart>
-              </ResponsiveContainer>
+              <>
+                <ResponsiveContainer width="100%" height={192}>
+                  <FunnelChart>
+                    <Tooltip />
+                    <Funnel dataKey="value" data={funnelData} isAnimationActive />
+                  </FunnelChart>
+                </ResponsiveContainer>
+                <ul className="mt-3 space-y-1 text-sm text-neutral-600 dark:text-neutral-300">
+                  {funnelData.map((step) => (
+                    <li key={step.name} className="flex items-center gap-2">
+                      <span aria-hidden className="h-3 w-3 shrink-0 rounded-sm" style={{ backgroundColor: step.fill }} />
+                      {step.name}: {step.value}
+                    </li>
+                  ))}
+                </ul>
+              </>
             ) : <p className="text-sm text-neutral-400 text-center py-12">Нет данных</p>}
           </CardContent>
         </Card>
@@ -246,7 +254,7 @@ export default function AnalyticsPage() {
             <h3 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">Использование ячеек</h3>
           </CardHeader>
           <CardContent>
-            <div className="grid grid-cols-3 gap-8">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 sm:gap-8">
               <div>
                 <p className="text-xs text-neutral-400 mb-1">Всего ячеек</p>
                 <p className="text-3xl font-bold text-neutral-900 dark:text-neutral-100">{util.totalCells}</p>
