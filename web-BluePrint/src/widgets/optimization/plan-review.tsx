@@ -82,7 +82,7 @@ export function PlanReview({ plan, canApply, applying, onApply }: PlanReviewProp
     return (
       <EmptyState
         title="Недостаточно данных об отгрузках"
-        description="План строится по отгрузкам за последние 90 дней. На этом складе их пока нет."
+        description="План строится по отгрузкам за последние 90 дней без сегодняшнего. На этом складе их пока нет."
       />
     )
   }
