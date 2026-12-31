@@ -5,6 +5,7 @@ import { Order } from '../../../orders/domain/entities/order.entity';
 import { OrderRepository } from '../../../orders/infrastructure/repositories/order.repository';
 import { Task } from '../../../tasks/domain/entities/task.entity';
 import { TaskRepository } from '../../../tasks/infrastructure/repositories/task.repository';
+import { InventoryService } from '../../application/services/inventory.service';
 import { ListQuery, sliceList } from '../../application/services/movement-page';
 import { InventoryItem } from '../../domain/entities/inventory-item.entity';
 import { InventoryMovement } from '../../domain/entities/inventory-movement.entity';
@@ -117,6 +118,37 @@ describePg('list pages (PostgreSQL, migrated schema)', () => {
       expect([name, ids.length, new Set(ids).size]).toEqual([name, 8, 8]);
       expect([name, (await walk(load, term)).length]).toEqual([name, 1]);
       expect([name, (await walk(load, '%')).length]).toEqual([name, 0]);
+    }
+  });
+
+  it('opens the search with the exact SKU or barcode, however old, and gives it once', async () => {
+    const repository = new ProductRepository(ds.getRepository(Product));
+    const service = new InventoryService(
+      ...([repository] as unknown as ConstructorParameters<typeof InventoryService>),
+    );
+    await ds.query(
+      `INSERT INTO products (tenant_id, sku, name, barcode, is_active, created_at)
+       VALUES ($1, 'S-', 'Старый', '4600000000017', true, '2020-01-01'), ($1, 'S-1X', 'Снят', NULL, false, now())`,
+      [tenantId],
+    );
+    try {
+      const skus: string[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = await service.listProducts(tenantId, { search: ' s- ', limit: 3, cursor });
+        skus.push(...page.items.map((product) => product.sku));
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor && skus.length < 50);
+      expect(skus[0]).toBe('S-');
+      expect([skus.length, new Set(skus).size]).toEqual([9, 9]);
+      // A box code holds the same number with a leading zero.
+      const byBox = await service.listProducts(tenantId, { search: '04600000000017' });
+      expect(byBox.items.map((product) => product.sku)).toEqual(['S-']);
+      expect((await service.listProducts(tenantId, { search: 'S-1X' })).items).toEqual([]);
+    } finally {
+      await ds.query(`DELETE FROM products WHERE tenant_id = $1 AND sku IN ('S-', 'S-1X')`, [
+        tenantId,
+      ]);
     }
   });
 

@@ -20,6 +20,13 @@ export class ProductRepository {
     return limitToListPage(qb, query, ['p.sku', 'p.name', 'p.barcode']).getMany();
   }
 
+  /** The active product with exactly this barcode (in any of its forms) or SKU. */
+  async findExact(code: string, tenantId: string): Promise<Product | null> {
+    const found =
+      (await this.findByBarcode(code, tenantId)) ?? (await this.findBySku(code, tenantId));
+    return found?.isActive ? found : null;
+  }
+
   async findById(id: string, tenantId: string): Promise<Product | null> {
     return this.repo.findOne({ where: { id, tenantId } });
   }

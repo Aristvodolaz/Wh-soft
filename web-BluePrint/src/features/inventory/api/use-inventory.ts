@@ -22,6 +22,14 @@ export function useProducts(enabled = true) {
   })
 }
 
+/** The server searches the whole catalogue; an exact SKU or barcode comes first. */
+export function useProductSearch(search: string) {
+  return useQuery({
+    queryKey: [...inventoryKeys.products, 'search', search],
+    queryFn: () => inventoryApi.listProducts({ search: search || undefined, limit: 20 }),
+  })
+}
+
 export function useProduct(id: string) {
   return useQuery({
     queryKey: inventoryKeys.product(id),

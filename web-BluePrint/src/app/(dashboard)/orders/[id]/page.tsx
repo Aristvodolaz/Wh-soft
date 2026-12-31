@@ -3,14 +3,12 @@
 import { useParams } from 'next/navigation'
 import { useRef, useState } from 'react'
 import { useOrder, useOrderReceipts, useOrderTransition, useAddOrderItem, useRemoveOrderItem } from '@/features/orders/api/use-orders'
-import { useProducts } from '@/features/inventory/api/use-inventory'
 import { Badge } from '@/shared/ui/badge'
 import { Button } from '@/shared/ui/button'
 import { Card, CardHeader, CardContent } from '@/shared/ui/card'
 import { ConfirmDialog } from '@/shared/ui/confirm-dialog'
 import { Modal } from '@/shared/ui/modal'
 import { Input } from '@/shared/ui/input'
-import { Select } from '@/shared/ui/select'
 import { FullPageSpinner } from '@/shared/ui/spinner'
 import { EmptyState } from '@/shared/ui/empty-state'
 import { QueryError } from '@/shared/ui/query-error'
@@ -19,9 +17,10 @@ import { OrderStatus, orderStatusLabel } from '@/entities/order/types'
 import { formatDateTime } from '@/shared/lib/format'
 import Link from 'next/link'
 import { ArrowLeft, Plus, Trash2 } from 'lucide-react'
-import { useForm } from 'react-hook-form'
+import { Controller, useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
+import { ProductPicker } from '@/widgets/orders/product-picker'
 import { addItemSchema } from './form-schema'
 import { ReceiptHistory } from './receipt-history'
 import { useHasRole } from '@/shared/hooks/use-permissions'
@@ -55,20 +54,20 @@ export default function OrderDetailPage() {
   const addItem = useAddOrderItem()
   const removeItem = useRemoveOrderItem()
   const [addItemOpen, setAddItemOpen] = useState(false)
-  // Up to 20 requests: only for the form that needs the list, a few opened orders used to spend the request limit.
-  const productsQuery = useProducts(addItemOpen)
   const [confirming, setConfirming] = useState<'ship' | 'shipPartial' | 'cancel' | 'close' | null>(null)
   // Kept until the shipment succeeds: a repeat after a lost answer must not ship the goods twice.
   const shipCommand = useRef<string | null>(null)
 
-  const { register, handleSubmit, reset, formState: { errors } } = useForm<z.input<typeof addItemSchema>, unknown, AddItemForm>({
+  const { register, handleSubmit, reset, control, formState: { errors } } = useForm<z.input<typeof addItemSchema>, unknown, AddItemForm>({
     resolver: zodResolver(addItemSchema),
-    defaultValues: { requestedQuantity: 1 },
+    defaultValues: { productId: '', requestedQuantity: 1 },
   })
+  // Reset: a product chosen before the form was closed must not stay chosen out of sight.
+  const closeAddItem = () => { setAddItemOpen(false); reset() }
 
   const onAddItem = (data: AddItemForm) => {
     addItem.mutate({ orderId: id, ...data }, {
-      onSuccess: () => { setAddItemOpen(false); reset() },
+      onSuccess: closeAddItem,
     })
   }
 
@@ -303,15 +302,15 @@ export default function OrderDetailPage() {
         {shippedUnits > 0 && ` Уже отгружено раньше: ${shippedUnits}.`}
       </ConfirmDialog>
 
-      <Modal open={addItemOpen} onClose={() => setAddItemOpen(false)} title="Добавить позицию">
+      <Modal open={addItemOpen} onClose={closeAddItem} title="Добавить позицию">
         <form onSubmit={handleSubmit(onAddItem)} className="p-6 space-y-4">
-          {productsQuery.isLoadingError && <QueryError query={productsQuery} title="Не удалось загрузить товары" className="py-4" />}
-          <Select label="Товар" required error={errors.productId?.message} {...register('productId')}>
-            <option value="">{productsQuery.isLoading ? 'Загружаем товары…' : 'Выберите товар'}</option>
-            {productsQuery.data?.map((p) => (
-              <option key={p.id} value={p.id}>{p.name} ({p.sku})</option>
-            ))}
-          </Select>
+          <Controller
+            name="productId"
+            control={control}
+            render={({ field }) => (
+              <ProductPicker value={field.value} onChange={field.onChange} error={errors.productId?.message} />
+            )}
+          />
           <Input
             label="Количество"
             type="number"
@@ -321,7 +320,7 @@ export default function OrderDetailPage() {
             {...register('requestedQuantity')}
           />
           <div className="flex justify-end gap-3 pt-2">
-            <Button variant="secondary" type="button" onClick={() => setAddItemOpen(false)}>
+            <Button variant="secondary" type="button" onClick={closeAddItem}>
               Отмена
             </Button>
             <Button type="submit" loading={addItem.isPending}>

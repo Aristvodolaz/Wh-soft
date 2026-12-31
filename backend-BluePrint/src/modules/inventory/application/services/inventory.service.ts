@@ -58,13 +58,23 @@ export class InventoryService {
   ): Promise<{ items: ProductResponseDto[]; nextCursor: string | null }> {
     const products = await this.productRepository.findActivePage(tenantId, query);
     const mapped = products.map((product) => this.toProductResponse(product));
+    let page: { items: ProductResponseDto[]; nextCursor: string | null };
     try {
-      return sliceList(mapped, query, (product) =>
+      page = sliceList(mapped, query, (product) =>
         includesTerm(query.search, [product.sku, product.name, product.barcode]),
       );
     } catch {
       throw AppException.unprocessable('Invalid list cursor');
     }
+    const code = query.search?.trim();
+    const exact = code ? await this.productRepository.findExact(code, tenantId) : null;
+    if (!exact) return page;
+    // «SKU-1» must not hide behind a thousand newer «SKU-1…»: it opens the first page and is not repeated later.
+    const others = page.items.filter((product) => product.id !== exact.id);
+    return {
+      items: query.cursor ? others : [this.toProductResponse(exact), ...others],
+      nextCursor: page.nextCursor,
+    };
   }
 
   async createProduct(tenantId: string, dto: CreateProductDto): Promise<ProductResponseDto> {
