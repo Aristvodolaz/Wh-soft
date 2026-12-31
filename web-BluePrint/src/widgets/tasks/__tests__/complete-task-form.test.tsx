@@ -4,7 +4,7 @@ import type { InventoryItem, Product } from '@/entities/inventory/types'
 import { TaskType, type Task } from '@/entities/task/types'
 import { inventoryApi } from '@/features/inventory/api/inventory-api'
 import { tasksApi } from '@/features/tasks/api/tasks-api'
-import { CompleteTaskForm } from '../complete-task-form'
+import { CompleteTaskForm, needsScan } from '../complete-task-form'
 
 afterEach(() => jest.restoreAllMocks())
 
@@ -100,4 +100,44 @@ it('a receipt sends the product, the cell and what is written on the goods', asy
   fireEvent.change(screen.getByLabelText('Партия'), { target: { value: ' L-1 ' } })
   fireEvent.click(screen.getByRole('button', { name: 'Принять' }))
   await waitFor(() => expect(complete.mock.calls[0]?.[0]).toEqual({ id: 't1', quantity: 7, cellId: 'cell-9', productId: 'p1', lotNumber: 'L-1' }))
+})
+
+const move = { id: 't1', warehouseId: 'w1', title: 'Пополнение', type: TaskType.REPLENISH, productId: 'p1', toCellId: 'Z-09', quantity: 4 } as Task
+
+it('a move goes without a scan while the goods lie in one place, and names the lot when they do not', async () => {
+  jest.spyOn(inventoryApi, 'scan').mockResolvedValue({ matchType: 'PRODUCT', inventoryItems: [stock('i1', 'A-01', 5), stock('i2', 'B-02', 6), stock('i3', 'Z-09', 2)] })
+  const complete = jest.spyOn(tasksApi, 'complete').mockRejectedValueOnce(new Error('Товар лежит в нескольких местах')).mockResolvedValue({ id: 't1' } as Task)
+  const onClose = jest.fn()
+  render(<CompleteTaskForm task={move} onClose={onClose} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Переместить' }))
+  await waitFor(() => expect(complete.mock.calls[0]?.[0]).toEqual({ id: 't1', quantity: 4 }))
+
+  enter('Товар или ячейка, где он лежит', '4600')
+  const which = await screen.findByLabelText(/Что именно/)
+  expect(screen.queryByRole('option', { name: 'Z-09' })).toBeNull() // already there
+  fireEvent.change(which, { target: { value: 'i2' } })
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Переместить' })).toBeEnabled())
+  fireEvent.click(screen.getByRole('button', { name: 'Переместить' }))
+  await waitFor(() => expect(complete.mock.calls[1]?.[0]).toEqual({ id: 't1', quantity: 4, inventoryItemId: 'i2' }))
+  await waitFor(() => expect(onClose).toHaveBeenCalled())
+})
+
+it.each([
+  [TaskType.TRANSFER, /Остатки не изменятся.*«Остатки»/],
+  [TaskType.PICK, /Остатки и заказ не изменятся.*экране заказа/],
+])('says that a %s made by hand changes nothing before closing it', async (type, text) => {
+  const complete = jest.spyOn(tasksApi, 'complete').mockResolvedValue({ id: 't1' } as Task)
+  render(<CompleteTaskForm task={manual(type)} onClose={jest.fn()} />)
+  expect(screen.getByText(text)).toBeInTheDocument()
+  expect(complete).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Завершить без проводки' }))
+  await waitFor(() => expect(complete.mock.calls[0]?.[0]).toEqual({ id: 't1' }))
+})
+
+it('one click is enough when the task itself says everything', () => {
+  const known = { quantity: 4, metadata: { inventoryItemId: 'i1' } }
+  expect(needsScan({ ...move, ...known })).toBe(false)
+  expect(needsScan({ ...manual(TaskType.PICK), ...known, orderId: 'o1' })).toBe(false)
+  for (const type of [TaskType.PACK, TaskType.LOAD, TaskType.SHIP, TaskType.INSPECT]) expect(needsScan(manual(type))).toBe(false)
+  for (const type of [TaskType.RECEIVE, TaskType.PUT_AWAY, TaskType.COUNT]) expect(needsScan(manual(type))).toBe(true)
 })
