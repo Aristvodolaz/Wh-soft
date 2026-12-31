@@ -14,7 +14,7 @@ class ThirdPartyNoticesTest {
         assertTrue("the build file is read", shipped.size > 8)
         val missing = shipped.filter {
             val (library, version) = it.destructured
-            !Regex(Regex.escape(library) + "(-android|-jvm)?" + if (version.isEmpty()) ":" else Regex.escape(version) + "\n")
+            !Regex(Regex.escape(library) + "(-android|-jvm)?" + if (version.isEmpty()) ":" else Regex.escape(version) + "\\s")
                 .containsMatchIn(notices)
         }
         assertTrue("not in third_party_notices.txt: ${missing.map { it.value.trim() }}", missing.isEmpty())
