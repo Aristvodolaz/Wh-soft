@@ -349,6 +349,7 @@ export async function activateEmployee(
   });
 }
 
+/** A new PIN ends every session opened with the old one. Sessions opened with a password stay. */
 export async function setEmployeePin(
   sql: Sql,
   input: {
@@ -367,6 +368,12 @@ export async function setEmployeePin(
     [input.userId, input.tenantId, pinHash],
   )) as unknown[];
   if (!updated.length) throw AppException.notFound('Employee', input.userId);
+  // A session that does not say how it was opened may be a PIN one.
+  await sql.query(
+    `UPDATE user_sessions SET revoked_at = now()
+     WHERE user_id = $1 AND tenant_id = $2 AND revoked_at IS NULL AND pin IS DISTINCT FROM false`,
+    [input.userId, input.tenantId],
+  );
   await audit(sql, {
     tenantId: input.tenantId,
     actorId: input.actorId,

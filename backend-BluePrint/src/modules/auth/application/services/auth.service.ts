@@ -175,6 +175,7 @@ export class AuthService {
       userId: user.id,
       refreshHash: digestRefreshToken(tokens.refreshToken),
       expiresAt: new Date(Date.now() + parseTtlToSeconds(this.sessionTtl(pin)) * 1000),
+      pin,
     });
     await this.userRepository.updateLastLogin(user.id);
 
@@ -224,6 +225,7 @@ export class AuthService {
       presentedHash,
       digestRefreshToken(tokens.refreshToken),
       new Date(Date.now() + parseTtlToSeconds(this.sessionTtl(pin)) * 1000),
+      pin,
     );
     if (rotated) return tokens;
 
