@@ -110,3 +110,53 @@ export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
   [OrderStatus.CANCELLED]: 'Отменён',
   [OrderStatus.RETURNED]: 'Возврат',
 }
+
+export const PICK_ERROR_TYPES = {
+  MIX_UP: 'Пересорт',
+  SHORTAGE: 'Недовложение',
+  SURPLUS: 'Излишек',
+  WRONG_ITEM: 'Неверный артикул',
+  WRONG_LOT: 'Неверная партия',
+  WRONG_SERIAL: 'Неверный серийный номер',
+} as const
+export type PickErrorType = keyof typeof PICK_ERROR_TYPES
+
+export const PICK_ERROR_STAGES = {
+  AFTER_PICKING: 'После комплектации',
+  CONTROL: 'При контроле',
+  AFTER_SHIPMENT: 'После отгрузки',
+} as const
+export type PickErrorStage = keyof typeof PICK_ERROR_STAGES
+
+export interface OrderPick {
+  id: string
+  orderItemId: string
+  sku: string
+  productName: string
+  quantity: number
+  shippedQuantity: number
+  cellCode: string | null
+  lotNumber: string | null
+  serialNumber: string | null
+  taskId: string | null
+  createdAt: string
+}
+
+export interface RegisterPickErrorDto {
+  pickId: string
+  type: PickErrorType
+  stage: PickErrorStage
+  quantity: number
+  note?: string
+}
+
+export interface PickError extends Omit<RegisterPickErrorDto, 'note'> {
+  id: string
+  orderItemId: string
+  sku: string
+  productName: string
+  note: string | null
+  /** Who registered it, not who made it. */
+  registeredByName: string | null
+  createdAt: string
+}

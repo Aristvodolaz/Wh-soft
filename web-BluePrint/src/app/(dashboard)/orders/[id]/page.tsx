@@ -13,6 +13,7 @@ import { Select } from '@/shared/ui/select'
 import { FullPageSpinner } from '@/shared/ui/spinner'
 import { EmptyState } from '@/shared/ui/empty-state'
 import { QueryError } from '@/shared/ui/query-error'
+import { PickErrors } from '@/widgets/orders/pick-errors'
 import { ORDER_STATUS_LABELS, OrderStatus } from '@/entities/order/types'
 import { formatDateTime } from '@/shared/lib/format'
 import Link from 'next/link'
@@ -234,6 +235,8 @@ export default function OrderDetailPage() {
           </CardContent>
         </Card>
       </div>
+
+      {!isInbound && !isDraft && <PickErrors orderId={order.id} />}
 
       <Modal open={addItemOpen} onClose={() => setAddItemOpen(false)} title="Добавить позицию">
         <form onSubmit={handleSubmit(onAddItem)} className="p-6 space-y-4">
