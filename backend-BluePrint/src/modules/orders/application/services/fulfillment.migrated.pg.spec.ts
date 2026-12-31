@@ -324,7 +324,7 @@ describePg('migrated schema: fulfilment (PostgreSQL integration)', () => {
     expect(await reservedBy(a.orderId, lot)).toBe(60);
     expect(await reservedBy(b.orderId, lot)).toBe(40);
     await expect(reserve(t, (await newOrder(t, 1)).orderId)).rejects.toThrow(
-      /Insufficient available quantity/,
+      /Insufficient available quantity of .+: requested 1, available 0/,
     );
   });
 

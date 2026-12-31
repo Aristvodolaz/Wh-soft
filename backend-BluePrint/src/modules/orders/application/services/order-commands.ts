@@ -19,6 +19,7 @@ interface LineRow {
   product_id: string;
   requested_quantity: number | string;
   allocated_quantity: number | string;
+  sku: string;
 }
 
 interface LotRow {
@@ -109,8 +110,9 @@ export async function applyReserve(
     throw AppException.unprocessable('Order cannot be reserved in this status');
   const lines = rows<LineRow>(
     await sql.query(
-      `SELECT id, product_id, requested_quantity, allocated_quantity
-       FROM order_items WHERE order_id = $1 AND tenant_id = $2 ORDER BY id FOR UPDATE`,
+      `SELECT i.id, i.product_id, i.requested_quantity, i.allocated_quantity, p.sku
+       FROM order_items i JOIN products p ON p.id = i.product_id
+       WHERE i.order_id = $1 AND i.tenant_id = $2 ORDER BY i.id FOR UPDATE OF i`,
       [input.orderId, input.tenantId],
     ),
   );
@@ -147,11 +149,13 @@ export async function applyReserve(
       lineLots,
       Number(line.requested_quantity),
       input.policy,
-      expired > 0 ? 'partial' : input.shortage,
+      'partial',
     );
     if (plan.short > 0 && input.shortage === 'reject') {
       throw AppException.unprocessable(
-        `Не хватает ${plan.short} шт. годного товара: ещё ${expired} шт. с истёкшим сроком годности не резервируются`,
+        expired > 0
+          ? `Не хватает ${plan.short} шт. годного товара ${line.sku}: ещё ${expired} шт. с истёкшим сроком годности не резервируются`
+          : `Insufficient available quantity of ${line.sku}: requested ${line.requested_quantity}, available ${plan.reserved}`,
       );
     }
     for (const allocation of plan.allocations) {
