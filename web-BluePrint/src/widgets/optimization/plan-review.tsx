@@ -23,6 +23,7 @@ const COLUMNS = [
     render: (m: SlottingMove) => (
       <>
         {`${m.fromCode} → ${m.viaCode ? `${m.viaCode} → ` : ''}${m.toCode}`}
+        <p className={muted}>{m.reason}</p>
         {m.warnings.map((w) => <p key={w.code} className={muted}>{w.message}</p>)}
       </>
     ),
@@ -64,7 +65,7 @@ interface PlanReviewProps {
   onApply: (planId: string) => Promise<unknown>
 }
 
-/** Travel figures are the model's estimate for the last 12 weeks, so the text says so and claims no savings. */
+/** Travel figures are the model's estimate for the last 90 days, so the text says so and claims no savings. */
 export function PlanReview({ plan, canApply, applying, onApply }: PlanReviewProps) {
   const [confirming, setConfirming] = useState(false)
   const noDemand = plan.classified.every((c) => c.picks === 0)
@@ -81,7 +82,7 @@ export function PlanReview({ plan, canApply, applying, onApply }: PlanReviewProp
     return (
       <EmptyState
         title="Недостаточно данных об отгрузках"
-        description="План строится по отгрузкам за последние 12 недель. На этом складе их пока нет."
+        description="План строится по отгрузкам за последние 90 дней. На этом складе их пока нет."
       />
     )
   }
@@ -94,8 +95,13 @@ export function PlanReview({ plan, canApply, applying, onApply }: PlanReviewProp
         <KpiCard title="Разница (оценка)" value={`${plan.reductionPct}%`} />
       </div>
       <p className="text-sm text-[color:var(--ds-color-text-secondary)]">
-        Оценка модели по отгрузкам за 12 недель и координатам ячеек. Фактический пробег не измерялся.
+        Оценка модели по отгрузкам за 90 дней без сегодняшнего и координатам ячеек. Фактический пробег не измерялся.
       </p>
+      {plan.unaddressedCells > 0 && (
+        <p className={muted}>
+          {`Ячеек без ряда или стеллажа: ${plan.unaddressedCells}. Система не знает, где они стоят, поэтому в план они не входят.`}
+        </p>
+      )}
       <Card>
         <CardHeader className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-lg font-semibold text-[color:var(--ds-color-text-primary)]">Предлагаемые перемещения</h2>
@@ -117,7 +123,15 @@ export function PlanReview({ plan, canApply, applying, onApply }: PlanReviewProp
             </p>
           )}
           {plan.blocked.length > 0 && (
-            <p className={`mt-3 ${muted}`}>{`Не подошли по ограничениям ячеек: ${plan.blocked.length}.`}</p>
+            <div className={`mt-3 ${muted}`}>
+              <p>{`Лучшая ячейка не подошла: ${plan.blocked.length}`}</p>
+              <ul className="list-disc pl-5">
+                {plan.blocked.slice(0, SHOWN).map((b) => (
+                  <li key={b.productId}>{`${b.sku} → ${b.idealCode}: ${b.reasons.map((r) => r.message).join('; ')}`}</li>
+                ))}
+                {plan.blocked.length > SHOWN && <li>{`и ещё ${plan.blocked.length - SHOWN}`}</li>}
+              </ul>
+            </div>
           )}
           {plan.skippedSkus.length > 0 && (
             <div className={`mt-3 ${muted}`}>
