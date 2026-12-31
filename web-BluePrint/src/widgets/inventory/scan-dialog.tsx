@@ -10,13 +10,16 @@ import { Skeleton } from '@/shared/ui/skeleton'
 import { QueryError } from '@/shared/ui/query-error'
 import { useScanBarcode } from '@/features/inventory/api/use-inventory'
 import { Barcode, Package, MapPin, AlertCircle, Camera } from 'lucide-react'
+import type { InventoryItem } from '@/entities/inventory/types'
 import { useAuthStore } from '@/features/auth/store/auth-store'
 
 interface ScanDialogProps {
   open: boolean
   onClose: () => void
   /** Called when user selects a scanned item to act on (e.g. start a move) */
-  onSelectItem?: (inventoryItemId: string) => void
+  onSelectItem?: (item: InventoryItem) => void
+  /** Stock already on the screen, to show the cell code of a found item. */
+  items?: InventoryItem[]
 }
 
 /** Hardware barcode scanner state — detects rapid keypress bursts */
@@ -48,7 +51,7 @@ function useHardwareScanner(onScan: (code: string) => void) {
   }, [onScan])
 }
 
-export function ScanDialog({ open, onClose, onSelectItem }: ScanDialogProps) {
+export function ScanDialog({ open, onClose, onSelectItem, items = [] }: ScanDialogProps) {
   const { selectedWarehouseId } = useAuthStore()
   const [rawInput, setRawInput] = useState('')
   const [submitted, setSubmitted] = useState('')
@@ -87,7 +90,7 @@ export function ScanDialog({ open, onClose, onSelectItem }: ScanDialogProps) {
             <Input
               ref={inputRef}
               label="Штрихкод / QR-код"
-              placeholder="Scan or type a barcode..."
+              placeholder="Отсканируйте или введите код..."
               leftIcon={<Barcode className="h-4 w-4" />}
               value={rawInput}
               onChange={(e) => setRawInput(e.target.value)}
@@ -117,7 +120,7 @@ export function ScanDialog({ open, onClose, onSelectItem }: ScanDialogProps) {
         {isError && submitted && !notFound && <QueryError query={scanQuery} className="py-4" />}
 
         {isError && submitted && notFound && (
-          <div className="flex items-center gap-2 text-danger-600 bg-danger-50 rounded-lg p-3 text-sm">
+          <div className="flex items-center gap-2 text-danger-600 bg-danger-50 dark:bg-danger-950 dark:text-danger-400 rounded-lg p-3 text-sm">
             <AlertCircle className="h-4 w-4 shrink-0" />
             <span>Штрихкод не найден: <span className="font-mono">{submitted}</span></span>
           </div>
@@ -151,25 +154,25 @@ export function ScanDialog({ open, onClose, onSelectItem }: ScanDialogProps) {
                     <p className="text-xs font-semibold text-neutral-500 uppercase tracking-wide">
                       Остатки по ячейкам
                     </p>
-                    {result.inventoryItems.map((item) => (
+                    {result.inventoryItems.map((found) => items.find((i) => i.id === found.id) ?? found).map((item) => (
                       <div
                         key={item.id}
                         className="flex items-center justify-between bg-neutral-50 dark:bg-neutral-800 rounded px-3 py-2"
                       >
                         <div className="flex items-center gap-2">
                           <MapPin className="h-3.5 w-3.5 text-neutral-400" />
-                          <span className="font-mono text-sm">{item.cellId ?? '—'}</span>
+                          <span className="font-mono text-sm">{item.cell?.code ?? (item.cellId ? 'Ячейка' : 'Без ячейки')}</span>
                         </div>
                         <div className="flex items-center gap-3 text-sm">
                           <span>
                             <span className="font-semibold">{item.availableQuantity}</span>
                             <span className="text-neutral-400"> / {item.quantity}</span>
                           </span>
-                          {onSelectItem && (
+                          {onSelectItem && item.cellId && (
                             <Button
                               size="xs"
                               variant="secondary"
-                              onClick={() => { onSelectItem(item.id); onClose() }}
+                              onClick={() => { onSelectItem(item); onClose() }}
                             >
                               Переместить
                             </Button>

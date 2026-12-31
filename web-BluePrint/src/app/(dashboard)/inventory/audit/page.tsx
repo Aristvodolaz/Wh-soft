@@ -12,6 +12,7 @@ import { Select } from '@/shared/ui/select'
 import { Badge } from '@/shared/ui/badge'
 import { Card } from '@/shared/ui/card'
 import { TableSkeleton } from '@/shared/ui/skeleton'
+import { ConfirmDialog } from '@/shared/ui/confirm-dialog'
 import { EmptyState } from '@/shared/ui/empty-state'
 import { QueryError } from '@/shared/ui/query-error'
 import type { InventoryItem } from '@/entities/inventory/types'
@@ -46,6 +47,7 @@ export default function InventoryAuditPage() {
 
   const [auditMap, setAuditMap] = useState<Record<string, AuditRow>>({})
   const [submitting, setSubmitting] = useState(false)
+  const [confirming, setConfirming] = useState(false)
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({})
 
   useEffect(() => {
@@ -63,10 +65,10 @@ export default function InventoryAuditPage() {
     })
   }, [items, auditMap])
 
-  const discrepancies = rows.filter((r) => {
-    const phys = Number(r.physicalCount)
-    return !isNaN(phys) && phys !== r.item.quantity && !r.adjusted
-  })
+  // An emptied field is «not counted»: Number('') is 0 and would write the whole stock off.
+  const discrepancies = rows.filter(
+    (r) => /^\d+$/.test(r.physicalCount) && Number(r.physicalCount) !== r.item.quantity && !r.adjusted,
+  )
 
   const setPhysicalCount = (itemId: string, value: string) => {
     setAuditMap((prev) => ({
@@ -81,7 +83,7 @@ export default function InventoryAuditPage() {
 
   const applyAdjustments = async () => {
     if (!selectedWarehouseId) return
-    const toAdjust = discrepancies.filter((r) => !isNaN(Number(r.physicalCount)))
+    const toAdjust = discrepancies
     if (!toAdjust.length) {
       toast('Нет расхождений для корректировки')
       return
@@ -140,7 +142,7 @@ export default function InventoryAuditPage() {
   return (
     <div className="p-6 space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100 flex items-center gap-2">
             <ClipboardCheck className="h-6 w-6 text-primary-600" />
@@ -150,11 +152,12 @@ export default function InventoryAuditPage() {
             Сверьте фактические остатки и примените корректировки
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           {warehouses && warehouses.length > 0 && (
             <Select
               value={selectedWarehouseId ?? ''}
               onChange={(e) => setWarehouse(e.target.value)}
+              aria-label="Склад"
               className="w-48"
             >
               {warehouses.map((w) => (
@@ -164,7 +167,7 @@ export default function InventoryAuditPage() {
           )}
           <Link
             href="/inventory/counts"
-            className="inline-flex items-center gap-1.5 h-8 px-3 text-sm font-medium rounded-md border border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50 transition-colors"
+            className="inline-flex items-center gap-1.5 h-8 px-3 text-sm font-medium rounded-md border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 hover:bg-neutral-50 dark:hover:bg-neutral-700 transition-colors"
           >
             <ClipboardCheck className="h-4 w-4" />
             Ведомости
@@ -174,7 +177,7 @@ export default function InventoryAuditPage() {
             Сбросить
           </Button>
           {discrepancies.length > 0 && (
-            <Button onClick={applyAdjustments} loading={submitting}>
+            <Button onClick={() => setConfirming(true)} loading={submitting}>
               <CheckCircle2 className="h-4 w-4" />
               Применить корректировки ({discrepancies.length})
             </Button>
@@ -183,7 +186,7 @@ export default function InventoryAuditPage() {
       </div>
 
       {Object.keys(rowErrors).length > 0 && (
-        <div className="rounded-lg border border-danger-200 bg-danger-50 p-3 text-sm text-danger-700">
+        <div className="rounded-lg border border-danger-500 bg-danger-50 p-3 text-sm text-danger-700 dark:bg-danger-950 dark:text-danger-400">
           {Object.entries(rowErrors).map(([itemId, error]) => (
             <p key={itemId}>{error}</p>
           ))}
@@ -197,7 +200,7 @@ export default function InventoryAuditPage() {
             <ClipboardCheck className="h-5 w-5 text-primary-600" />
           </div>
           <div>
-            <p className="text-2xl font-bold text-neutral-900">{rows.length}</p>
+            <p className="text-2xl font-bold text-neutral-900 dark:text-neutral-100">{rows.length}</p>
             <p className="text-xs text-neutral-500">Позиций всего</p>
           </div>
         </Card>
@@ -206,7 +209,7 @@ export default function InventoryAuditPage() {
             <AlertTriangle className="h-5 w-5 text-warning-600" />
           </div>
           <div>
-            <p className="text-2xl font-bold text-neutral-900">{discrepancies.length}</p>
+            <p className="text-2xl font-bold text-neutral-900 dark:text-neutral-100">{discrepancies.length}</p>
             <p className="text-xs text-neutral-500">Расхождений</p>
           </div>
         </Card>
@@ -215,7 +218,7 @@ export default function InventoryAuditPage() {
             <CheckCircle2 className="h-5 w-5 text-success-600" />
           </div>
           <div>
-            <p className="text-2xl font-bold text-neutral-900">
+            <p className="text-2xl font-bold text-neutral-900 dark:text-neutral-100">
               {rows.filter((r) => r.adjusted).length}
             </p>
             <p className="text-xs text-neutral-500">Скорректировано</p>
@@ -225,7 +228,7 @@ export default function InventoryAuditPage() {
 
       {/* Audit table */}
       <Card>
-        <div className="px-4 py-3 border-b border-neutral-100">
+        <div className="px-4 py-3 border-b border-neutral-100 dark:border-neutral-700">
           <h3 className="text-sm font-semibold text-neutral-700 dark:text-neutral-200">Список позиций</h3>
           <p className="text-xs text-neutral-400 mt-0.5">
             Введите фактическое количество. Расхождения подсвечиваются автоматически.
@@ -244,19 +247,19 @@ export default function InventoryAuditPage() {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-neutral-100 bg-neutral-50">
+                <tr className="border-b border-neutral-100 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-900/40">
                   <th className="px-4 py-2.5 text-left text-xs font-medium text-neutral-500 uppercase tracking-wide">Товар</th>
                   <th className="px-4 py-2.5 text-left text-xs font-medium text-neutral-500 uppercase tracking-wide">Ячейка</th>
-                  <th className="px-4 py-2.5 text-right text-xs font-medium text-neutral-500 uppercase tracking-wide">Систем.</th>
-                  <th className="px-4 py-2.5 text-right text-xs font-medium text-neutral-500 uppercase tracking-wide">Факт.</th>
-                  <th className="px-4 py-2.5 text-right text-xs font-medium text-neutral-500 uppercase tracking-wide">Δ</th>
+                  <th className="px-4 py-2.5 text-right text-xs font-medium text-neutral-500 uppercase tracking-wide">По учёту</th>
+                  <th className="px-4 py-2.5 text-right text-xs font-medium text-neutral-500 uppercase tracking-wide">Факт</th>
+                  <th className="px-4 py-2.5 text-right text-xs font-medium text-neutral-500 uppercase tracking-wide">Расхождение</th>
                   <th className="px-4 py-2.5 text-center text-xs font-medium text-neutral-500 uppercase tracking-wide">Статус</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-neutral-50">
+              <tbody className="divide-y divide-neutral-50 dark:divide-neutral-700">
                 {rows.map((row) => {
                   const phys = Number(row.physicalCount)
-                  const valid = !isNaN(phys) && row.physicalCount !== ''
+                  const valid = /^\d+$/.test(row.physicalCount)
                   const delta = valid ? phys - row.item.quantity : null
                   const hasDiscrepancy = delta !== null && delta !== 0
 
@@ -264,12 +267,12 @@ export default function InventoryAuditPage() {
                     <tr
                       key={row.item.id}
                       className={[
-                        'hover:bg-neutral-50 transition-colors',
-                        row.adjusted ? 'bg-success-50/40' : hasDiscrepancy ? 'bg-warning-50/40' : '',
+                        'hover:bg-neutral-50 dark:hover:bg-neutral-700/50 transition-colors',
+                        row.adjusted ? 'bg-success-50/40 dark:bg-success-950/40' : hasDiscrepancy ? 'bg-warning-50/40 dark:bg-warning-950/40' : '',
                       ].join(' ')}
                     >
                       <td className="px-4 py-2.5">
-                        <p className="font-medium text-neutral-800">
+                        <p className="font-medium text-neutral-800 dark:text-neutral-100">
                           {row.item.product?.name ?? row.item.productId}
                         </p>
                         <p className="text-xs text-neutral-400 font-mono">
@@ -282,27 +285,28 @@ export default function InventoryAuditPage() {
                         )}
                       </td>
                       <td className="px-4 py-2.5">
-                        <span className="font-mono text-xs bg-neutral-100 px-1.5 py-0.5 rounded">
+                        <span className="font-mono whitespace-nowrap text-xs bg-neutral-100 dark:bg-neutral-700 px-1.5 py-0.5 rounded">
                           {row.item.cell?.code ?? row.item.cellId ?? '—'}
                         </span>
                       </td>
-                      <td className="px-4 py-2.5 text-right font-medium text-neutral-700">
+                      <td className="px-4 py-2.5 text-right font-medium text-neutral-700 dark:text-neutral-300">
                         {row.item.quantity}
                       </td>
                       <td className="px-4 py-2.5 text-right">
                         <input
                           type="number"
                           min="0"
+                          aria-label={`Факт: ${row.item.product?.name ?? row.item.productId}, ячейка ${row.item.cell?.code ?? '—'}`}
                           value={row.physicalCount}
                           onChange={(e) => setPhysicalCount(row.item.id, e.target.value)}
                           disabled={row.adjusted}
                           className={[
-                            'w-20 text-right text-sm font-medium border rounded px-2 py-1 focus:outline-none focus:ring-2',
+                            'w-20 text-right text-sm font-medium border rounded px-2 py-1 focus:outline-none focus:ring-2 dark:bg-neutral-800 dark:text-neutral-100',
                             row.adjusted
-                              ? 'bg-neutral-50 text-neutral-400 border-neutral-100 cursor-not-allowed'
+                              ? 'bg-neutral-50 dark:bg-neutral-900/40 text-neutral-400 border-neutral-100 dark:border-neutral-700 cursor-not-allowed'
                               : hasDiscrepancy
-                              ? 'border-warning-300 focus:ring-warning-300 bg-warning-50'
-                              : 'border-neutral-200 focus:ring-primary-300',
+                              ? 'border-warning-500 focus:ring-warning-500 bg-warning-50 dark:bg-warning-950'
+                              : 'border-neutral-200 dark:border-neutral-700 focus:ring-primary-300',
                           ].join(' ')}
                         />
                       </td>
@@ -318,11 +322,11 @@ export default function InventoryAuditPage() {
                       </td>
                       <td className="px-4 py-2.5 text-center">
                         {row.adjusted ? (
-                          <Badge variant="active">Скорр.</Badge>
+                          <Badge variant="active">Исправлено</Badge>
                         ) : hasDiscrepancy ? (
-                          <Badge variant="failed">Расх.</Badge>
+                          <Badge variant="failed">Расхождение</Badge>
                         ) : (
-                          <Badge variant="completed">ОК</Badge>
+                          <Badge variant="completed">{valid ? 'Сходится' : 'Не считали'}</Badge>
                         )}
                       </td>
                     </tr>
@@ -334,12 +338,22 @@ export default function InventoryAuditPage() {
         )}
       </Card>
 
+      <ConfirmDialog
+        open={confirming}
+        onClose={() => setConfirming(false)}
+        onConfirm={applyAdjustments}
+        title="Применить корректировки?"
+        confirmLabel="Применить"
+      >
+        Остатки изменятся по позициям: {discrepancies.length}. Каждое изменение попадёт в историю движений.
+      </ConfirmDialog>
+
       {/* Movement history below audit table */}
       {selectedWarehouseId && (
         <MovementHistory
           warehouseId={selectedWarehouseId}
           limit={30}
-          title="Последние корректировки"
+          title="Последние движения"
         />
       )}
     </div>

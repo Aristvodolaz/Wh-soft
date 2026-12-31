@@ -77,6 +77,23 @@ beforeEach(() => {
   jest.mocked(toast.error).mockClear()
 })
 
+describe('InventoryAuditPage input', () => {
+  it('an emptied field is «not counted», never a write-off to zero', () => {
+    render(<InventoryAuditPage />)
+    fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '' } })
+    expect(screen.getByText('Не считали')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Применить корректировки/ })).not.toBeInTheDocument()
+  })
+
+  it('changes nothing until the correction is confirmed', () => {
+    render(<InventoryAuditPage />)
+    fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '0' } })
+    fireEvent.click(screen.getByRole('button', { name: /Применить корректировки/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Назад' }))
+    expect(inventoryApi.adjust).not.toHaveBeenCalled()
+  })
+})
+
 describe('InventoryAuditPage conflict', () => {
   it('shows the version conflict on the row and does not mark it adjusted', async () => {
     jest.mocked(inventoryApi.adjust).mockRejectedValue(conflict)
@@ -84,12 +101,13 @@ describe('InventoryAuditPage conflict', () => {
 
     fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '8' } })
     fireEvent.click(screen.getByRole('button', { name: /Применить корректировки/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Применить' }))
 
     const row = screen.getByText('SKU-1').closest('tr')
     await waitFor(() => {
       expect(row).toHaveTextContent('Stock changed since it was read')
     })
-    expect(row).not.toHaveTextContent('Скорр.')
+    expect(row).not.toHaveTextContent('Исправлено')
     expect(toast.success).not.toHaveBeenCalled()
     expect(toast.error).toHaveBeenCalled()
   })
@@ -100,6 +118,7 @@ describe('InventoryAuditPage conflict', () => {
 
     fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '8' } })
     fireEvent.click(screen.getByRole('button', { name: /Применить корректировки/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Применить' }))
     await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent('Stock changed since it was read')
     })
