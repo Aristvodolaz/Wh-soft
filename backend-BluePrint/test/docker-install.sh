@@ -2,6 +2,8 @@
 # Clean on-premise installation with docker compose, as a client does it: build, HTTPS, login, data, copy, restore.
 # Refuses to touch an installed system: run it only on a machine without backend-BluePrint/.env (CI).
 set -euo pipefail
+# The reason is visible in the summary of the run, without opening the log.
+trap 'echo "::error::line $LINENO: $BASH_COMMAND" >&2' ERR
 cd "$(dirname "$0")/.."
 [ ! -e .env ] || { echo '.env exists: this looks like a real installation' >&2; exit 1; }
 
