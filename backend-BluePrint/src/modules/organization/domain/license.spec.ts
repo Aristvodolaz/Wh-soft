@@ -146,11 +146,18 @@ describe('seller tool', () => {
     };
     const pem = make(seller);
     make(other);
-    expect(() => assertDeliveryReady([])).toThrow('рабочего ключа нет');
+    expect(() => assertDeliveryReady([], seller)).toThrow('рабочего ключа нет');
     expect(() => assertDeliveryReady([pem], other)).toThrow('рабочего ключа нет');
-    expect(() => assertDeliveryReady([readFileSync(seller, 'utf8')])).toThrow('не открытый ключ');
-    expect(() => assertDeliveryReady([pem.replace(/[A-Z]{4}/g, 'AAAA')])).toThrow('ключ');
+    expect(() => assertDeliveryReady([readFileSync(seller, 'utf8')], seller)).toThrow(
+      'не открытый ключ',
+    );
+    expect(() => assertDeliveryReady([pem.replace(/[A-Z]{4}/g, 'AAAA')], seller)).toThrow('ключ');
     expect(() => assertDeliveryReady([pem], seller)).not.toThrow();
+    const check = (...args: string[]) => run(['check', ...args], () => undefined, [pem]);
+    expect(() => check()).toThrow('укажите --key');
+    expect(() => check('--key', '')).toThrow('укажите --key');
+    expect(() => check('--key', seller)).toThrow('временного каталога');
+    expect(() => run(['check'], () => undefined, [])).toThrow('рабочего ключа нет');
   });
 
   it('refuses a private key inside the repository', () => {
