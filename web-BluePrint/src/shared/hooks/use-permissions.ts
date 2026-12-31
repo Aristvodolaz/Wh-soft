@@ -5,10 +5,10 @@ import { Role } from '@/entities/auth/types'
 //
 //  Action                SUPER_ADMIN  WAREHOUSE_ADMIN  MANAGER  WORKER  ANALYST
 //  ─────────────────     ──────────   ───────────────  ───────  ──────  ───────
-//  nav: dashboard        ✅           ✅               ✅       ✅      ✅
-//  nav: warehouses       ✅           ✅               ✅       ✅      ❌
-//  nav: receiving        ✅           ✅               ✅       ✅      ❌
-//  nav: products         ✅           ✅               ✅       ✅      ✅
+//  nav: dashboard        ✅           ✅               ✅       ❌      ✅
+//  nav: warehouses       ✅           ✅               ✅       ❌      ❌
+//  nav: receiving        ✅           ✅               ✅       ❌      ❌
+//  nav: products         ✅           ✅               ✅       ❌      ✅
 //  nav: orders           ✅           ✅               ✅       ❌      ✅
 //  nav: tasks            ✅           ✅               ✅       ❌      ❌
 //  nav: my-tasks         ✅           ✅               ✅       ✅      ❌
@@ -92,7 +92,7 @@ const PERMISSIONS: Record<Role, Permissions> = {
 
   [Role.WORKER]: {
     nav: {
-      dashboard: true, warehouses: true, receiving: true, products: true,
+      dashboard: false, warehouses: false, receiving: false, products: false,
       orders: false, tasks: false, myTasks: true, employees: false,
       analytics: false, integrations: false, audit: false,
     },

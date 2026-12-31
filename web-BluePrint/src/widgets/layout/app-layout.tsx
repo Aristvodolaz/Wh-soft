@@ -4,6 +4,7 @@ import { useCallback, useEffect } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import { CheckCircle2, ClipboardList, Package } from 'lucide-react'
+import { Role } from '@/entities/auth/types'
 import { useAuthStore } from '@/features/auth/store/auth-store'
 import { getOfflineSession, openOfflineSession, stopOfflineSession } from '@/shared/lib/offline/offline-session'
 import { Sidebar } from './sidebar'
@@ -77,7 +78,8 @@ export function AppLayout({ children }: AppLayoutProps) {
   useWmsWebSocket({ onEvent })
 
   useEffect(() => {
-    if (!user?.sub || !user.tenantId || !warehouseId) {
+    // The server refuses the offline desk to an analyst.
+    if (!user?.sub || !user.tenantId || !warehouseId || user.role === Role.ANALYST) {
       stopOfflineSession()
       return
     }
@@ -89,7 +91,7 @@ export function AppLayout({ children }: AppLayoutProps) {
       session.stop()
       if (getOfflineSession() === session) stopOfflineSession()
     }
-  }, [user?.sub, user?.tenantId, warehouseId])
+  }, [user?.sub, user?.tenantId, user?.role, warehouseId])
 
   return (
     <div className="flex h-screen overflow-hidden bg-neutral-50 dark:bg-neutral-900">
