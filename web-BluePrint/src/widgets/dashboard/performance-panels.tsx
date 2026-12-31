@@ -67,16 +67,31 @@ export function PerformancePanels({ data, failed, onRetry, forecast, plan }: Per
   return (
     <section aria-label="Показатели за 30 дней" className="space-y-4">
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard title="Точность сборки" value={data ? percent(data.pickAccuracyPct) : ''} loading={!data} />
-        <KpiCard title="От подтверждения до отгрузки" value={data ? duration(data.medianOrderHours) : ''} loading={!data} />
+        <KpiCard
+          title="Точность комплектации"
+          // Two digits: 99.99 % must not look like "no mistakes".
+          value={data ? (data.pickAccuracyPct === null ? NONE : formatPercent(data.pickAccuracyPct, 2)) : ''}
+          loading={!data}
+        />
+        <KpiCard title="Успешность заданий на сборку" value={data ? percent(data.pickTaskSuccessPct) : ''} loading={!data} />
+        <KpiCard title="До отгрузки, медиана" value={data ? duration(data.medianOrderHours) : ''} loading={!data} />
+        <KpiCard title="До отгрузки, среднее" value={data ? duration(data.avgOrderHours) : ''} loading={!data} />
         <KpiCard title="Отгружено за сутки" value={data?.shippedDay ?? 0} loading={!data} />
         <KpiCard title="Отгружено за 30 дней" value={data?.shippedMonth ?? 0} loading={!data} />
+        <KpiCard
+          title="Оборачиваемость за 30 дней"
+          value={data ? (data.stockTurnover === null ? NONE : `${formatNumber(data.stockTurnover)} раза`) : ''}
+          loading={!data}
+        />
+        <KpiCard title="Загрузка персонала в сменах" value={data ? percent(data.staffLoadPct) : ''} loading={!data} />
       </div>
       {data && (
         <>
           <p className="text-sm text-[color:var(--ds-color-text-secondary)]">
-            Точность сборки — доля заданий на сборку, выполненных без срыва: выполнено {data.picksCompleted}, сорвано{' '}
-            {data.picksFailed} за 30 дней. Срок обработки — медиана по отгруженным заказам.
+            За 30 дней. Точность комплектации — доля отобранных строк заказов без зарегистрированных ошибок: строк{' '}
+            {formatNumber(data.pickedLines)}, с ошибкой {formatNumber(data.wrongLines)}. Успешность — доля заданий на сборку без
+            срыва: выполнено {data.picksCompleted}, сорвано {data.picksFailed}. Срок до отгрузки считается от подтверждения
+            заказа. Оборачиваемость — отпущено единиц на единицу среднего остатка.
           </p>
           <div className="grid gap-4 lg:grid-cols-3">
             <Panel
@@ -87,7 +102,9 @@ export function PerformancePanels({ data, failed, onRetry, forecast, plan }: Per
                 ['Товаров нужно пополнить', due ?? (forecast === null ? NONE : '…')],
                 ['Заданий открыто', data.replenishment.open],
                 ['Выполнено за 30 дней', data.replenishment.completed],
+                ['Выполнено в срок', percent(data.replenishment.onTimePct)],
                 ['Среднее время задания', minutes(data.replenishment.avgMinutes)],
+                ['Медиана времени задания', minutes(data.replenishment.medianMinutes)],
               ]}
             />
             <Panel
@@ -110,6 +127,7 @@ export function PerformancePanels({ data, failed, onRetry, forecast, plan }: Per
                 ['Погрузок открыто', data.loading.open],
                 ['Выполнено за 30 дней', data.loading.completed],
                 ['Среднее время погрузки', minutes(data.loading.avgMinutes)],
+                ['Медиана времени погрузки', minutes(data.loading.medianMinutes)],
               ]}
             />
           </div>

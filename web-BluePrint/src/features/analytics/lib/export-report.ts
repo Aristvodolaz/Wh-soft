@@ -1,6 +1,10 @@
 import Papa from 'papaparse'
 import type { Report } from '@/entities/analytics/types'
 import { buildXlsx } from '@/features/micro/lib/export-xlsx'
+import { buildXls } from './export-xls'
+
+/** Papa's own rule misses such a text when it has a second line. */
+const FORMULA = /^[=+\-@\t\r\n]/
 
 /** Rows for a file: no nulls, and none of the control characters that make Excel refuse the file. */
 const cells = (report: Report) =>
@@ -21,9 +25,11 @@ export function filterRows(rows: Report['rows'], filter: string): Report['rows']
 
 /** BOM and ';' so that Russian Excel opens it as a table; text that looks like a formula is escaped. */
 export const toCsv = (report: Report) =>
-  '\ufeff' + Papa.unparse({ fields: report.header, data: cells(report) }, { delimiter: ';', escapeFormulae: true })
+  '\ufeff' + Papa.unparse({ fields: report.header, data: cells(report) }, { delimiter: ';', escapeFormulae: FORMULA })
 
 export const toXlsx = (report: Report) => buildXlsx(report.title, report.header, cells(report))
+
+export const toXls = (report: Report) => buildXls({ ...report, rows: cells(report) })
 
 /** The library and the font load only when someone asks for a PDF. */
 export async function toPdf(report: Report, subtitle: string): Promise<Uint8Array> {
