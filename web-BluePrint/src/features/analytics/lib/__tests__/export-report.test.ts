@@ -15,6 +15,13 @@ it('writes CSV that Excel opens as a table and never runs as a formula', () => {
   expect(toCsv(report)).toBe('\ufeffТовар;Количество\r\n"\'=HYPERLINK(""x"")";5\r\n"Кофе; ""молотый"" <b>";-3\r\n;')
 })
 
+it('writes fractions with a comma, or Russian Excel turns them into dates', () => {
+  const rows = [[1.12, '1.12'], [-1.5, 3]]
+  expect(toCsv({ ...report, rows })).toContain('\r\n1,12;1.12\r\n')
+  // a negative number must not be taken for a formula
+  expect(toCsv({ ...report, rows })).toMatch(/\r\n-1,5;3$/)
+})
+
 it('never writes user text as a formula, whatever it begins with', () => {
   const texts = ['=1+1', '+7 900', '-1+2', '@SUM(1)', '\t=1', '\r=1', '=1+1\nвторая строка', '\u0000=1']
   const risky = { ...report, header: ['Товар'], rows: texts.map((t) => [t]) }

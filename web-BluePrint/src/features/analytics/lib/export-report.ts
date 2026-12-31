@@ -4,7 +4,7 @@ import { buildXlsx } from '@/features/micro/lib/export-xlsx'
 import { buildXls } from './export-xls'
 
 /** Papa's own rule misses such a text when it has a second line. */
-const FORMULA = /^[=+\-@\t\r\n]/
+const FORMULA = /^(?!-\d+,\d+$)[=+\-@\t\r\n]/
 
 /** Rows for a file: no nulls, and none of the control characters that make Excel refuse the file. */
 const cells = (report: Report) =>
@@ -23,9 +23,16 @@ export function filterRows(rows: Report['rows'], filter: string): Report['rows']
   })
 }
 
+/** Russian Excel reads 1.12 as the first of December. */
+const decimalComma = (value: string | number | null) =>
+  typeof value === 'number' && !Number.isInteger(value) ? String(value).replace('.', ',') : value
+
 /** BOM and ';' so that Russian Excel opens it as a table; text that looks like a formula is escaped. */
 export const toCsv = (report: Report) =>
-  '\ufeff' + Papa.unparse({ fields: report.header, data: cells(report) }, { delimiter: ';', escapeFormulae: FORMULA })
+  '\ufeff' + Papa.unparse(
+    { fields: report.header, data: cells(report).map((row) => row.map(decimalComma)) },
+    { delimiter: ';', escapeFormulae: FORMULA },
+  )
 
 export const toXlsx = (report: Report) => buildXlsx(report.title, report.header, cells(report))
 
