@@ -32,7 +32,7 @@ describe('employeeSchema', () => {
   })
 
   it.each([
-    ['bad uuid', { id: 'not-a-uuid' }, 'Введите корректный UUID'],
+    ['short PIN', { pin: '123' }, 'От 4 до 6 цифр'],
     ['empty first name', { firstName: '' }, 'Обязательное поле'],
     ['bad email', { email: 'anna@' }, 'Введите email'],
   ])('rejects %s with its message', (_, patch, message) => {
