@@ -80,6 +80,8 @@ describe('refresh interceptor', () => {
     }
 
     await expect(client.post('/auth/login', {})).rejects.toBeTruthy()
+    // an invitation that was used or expired is told on its own form, not by sending the person to /login
+    await expect(client.post('/auth/invitations/accept', {})).rejects.toBeTruthy()
     expect(refresh).not.toHaveBeenCalled()
   })
 
