@@ -41,6 +41,9 @@ export class OrganizationProfile {
   @Column({ name: 'trial_ends_at', type: 'timestamptz', nullable: true, default: null })
   trialEndsAt: Date | null;
 
+  @Column({ name: 'license_ends_at', type: 'timestamptz', nullable: true, default: null })
+  licenseEndsAt: Date | null;
+
   @Column({ name: 'enabled_capabilities', type: 'jsonb', default: '[]' })
   enabledCapabilities: string[];
 

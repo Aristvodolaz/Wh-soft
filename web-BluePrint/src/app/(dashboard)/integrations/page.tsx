@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, type FormEvent } from 'react'
-import { Ban, CheckCircle, Copy, KeyRound, Plug } from 'lucide-react'
+import { AlertTriangle, Ban, CheckCircle, Copy, KeyRound, Plug, ScrollText } from 'lucide-react'
 import { apiClient } from '@/shared/api'
 import { formatDateTime } from '@/shared/lib/format'
 import { Badge } from '@/shared/ui/badge'
@@ -13,8 +13,10 @@ import { Select } from '@/shared/ui/select'
 import { Table } from '@/shared/ui/table'
 import {
   useCreateIntegrationKey,
+  useExchangeLog,
   useIntegrationKeys,
   useRevokeIntegrationKey,
+  type ExchangeLogRow,
   type IntegrationKey,
 } from '@/features/integrations/api/use-integration-keys'
 
@@ -32,6 +34,8 @@ export default function IntegrationsPage() {
   const keys = useIntegrationKeys()
   const create = useCreateIntegrationKey()
   const revoke = useRevokeIntegrationKey()
+  const [errorsOnly, setErrorsOnly] = useState(true)
+  const log = useExchangeLog(errorsOnly)
   const [name, setName] = useState('')
   const [access, setAccess] = useState('read')
   const [issued, setIssued] = useState<string | null>(null)
@@ -129,6 +133,53 @@ export default function IntegrationsPage() {
                   </Button>
                 ),
             },
+          ]}
+        />
+      </Card>
+
+      <Card className="p-5 space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <h2 className="flex items-center gap-2 font-semibold text-neutral-900 dark:text-neutral-50">
+            <ScrollText aria-hidden="true" className="h-4 w-4" />
+            Журнал обмена
+          </h2>
+          <div className="flex items-end gap-2">
+            <Select label="Показать" value={errorsOnly ? 'errors' : 'all'} onChange={(e) => setErrorsOnly(e.target.value === 'errors')}>
+              <option value="errors">Нерешённые ошибки</option>
+              <option value="all">Все записи</option>
+            </Select>
+            <Button variant="secondary" onClick={() => log.refetch()} disabled={log.isFetching}>Обновить</Button>
+          </div>
+        </div>
+        <p className="text-sm text-neutral-600 dark:text-neutral-400">
+          Последние 50 записей, хранятся 90 дней. Исправьте причину и повторите запрос из внешней системы: ошибка закроется сама, когда он пройдёт.
+        </p>
+        <Table<ExchangeLogRow>
+          caption="Журнал обмена"
+          data={log.data ?? []}
+          loading={log.isPending}
+          error={log.isError ? serverMessage(log.error) : undefined}
+          errorAction={<Button size="sm" variant="secondary" onClick={() => log.refetch()}>Повторить</Button>}
+          emptyMessage={errorsOnly ? 'Нерешённых ошибок нет' : 'Записей пока нет'}
+          keyExtractor={(r) => r.id}
+          columns={[
+            { key: 'createdAt', header: 'Время', render: (r) => formatDateTime(r.createdAt) },
+            { key: 'keyName', header: 'Система', render: (r) => r.keyName ?? '—' },
+            { key: 'operation', header: 'Запрос', render: (r) => <code className="font-mono-sku text-xs">{r.operation}</code> },
+            { key: 'reference', header: 'Заказ или набор товаров', render: (r) => r.reference ?? '—' },
+            {
+              key: 'status',
+              header: 'Результат',
+              render: (r) =>
+                r.status < 400 ? (
+                  <Badge variant="active"><CheckCircle aria-hidden="true" className="h-3 w-3 mr-1" />Принято</Badge>
+                ) : r.resolvedAt ? (
+                  <Badge><CheckCircle aria-hidden="true" className="h-3 w-3 mr-1" />Решено</Badge>
+                ) : (
+                  <Badge variant="cancelled"><AlertTriangle aria-hidden="true" className="h-3 w-3 mr-1" />Ошибка {r.status}</Badge>
+                ),
+            },
+            { key: 'message', header: 'Причина', render: (r) => r.message ?? r.code ?? '—' },
           ]}
         />
       </Card>

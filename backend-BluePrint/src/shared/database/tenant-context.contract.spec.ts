@@ -16,6 +16,7 @@ const SYSTEM_CALLERS = [
   'modules/auth/application/services/auth.service.ts', // finds the organisation by its slug before sign-in
   'modules/integration/integration-keys.service.ts', // finds the organisation by the hash of its API key
   'modules/optimization/application/services/replenishment-scheduler.ts', // lists the warehouses of all organisations
+  'modules/organization/application/license.service.ts', // hourly check of the licences of all organisations
   'shared/interceptors/system-context.interceptor.ts', // platform administration and invitation tokens
 ];
 

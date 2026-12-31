@@ -74,6 +74,13 @@ export class StockQueryDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(1000) limit?: number;
 }
 
+export class LogQueryDto {
+  /** true: only errors that no later successful request has settled. */
+  @IsOptional() @IsIn(['true', 'false']) errors?: string;
+  @IsOptional() @Matches(/^\d{1,18}$/) before?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(200) limit?: number;
+}
+
 export class OrderFeedQueryDto {
   /** `nextCursor` of the previous answer. Without it the feed starts from the beginning. */
   @IsOptional() @IsString() @MaxLength(100) cursor?: string;

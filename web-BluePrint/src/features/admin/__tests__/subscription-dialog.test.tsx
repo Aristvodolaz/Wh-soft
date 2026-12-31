@@ -92,6 +92,20 @@ describe('SubscriptionDialog', () => {
     )
   })
 
+  it('installs a licence: shows the organisation number, sends the text and explains the excess', async () => {
+    mutateAsync.mockResolvedValue({ changed: true, overLimit: true })
+    render(<SubscriptionDialog organization={{ ...org, licenseEndsAt: '2028-02-01T12:00:00Z' }} permissions={all} onClose={() => {}} />)
+    expect(screen.getByText(/Лицензия до:/)).toBeInTheDocument()
+    await userEvent.selectOptions(screen.getByLabelText('Действие'), 'license')
+    expect(screen.getByText('o1')).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText(/Причина/), 'договор 7')
+    expect(screen.getByRole('button', { name: 'Применить' })).toBeDisabled()
+    await userEvent.type(screen.getByLabelText(/Текст лицензии/), ' INVLIC1.a.b ')
+    await userEvent.click(screen.getByRole('button', { name: 'Применить' }))
+    expect(mutateAsync).toHaveBeenCalledWith(expect.objectContaining({ action: { kind: 'license', license: 'INVLIC1.a.b' } }))
+    expect(await screen.findByText(/работа продолжается, но добавить новых нельзя/)).toBeInTheDocument()
+  })
+
   it('changes the time zone', async () => {
     mutateAsync.mockResolvedValue({ changed: true })
     render(<SubscriptionDialog organization={org} permissions={[...all, 'ORGANIZATIONS_EDIT']} onClose={() => {}} />)

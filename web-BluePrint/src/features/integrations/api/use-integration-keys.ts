@@ -11,7 +11,30 @@ export interface IntegrationKey {
   revokedAt: string | null
 }
 
+/** One row of the exchange journal. Successful reads are not kept. */
+export interface ExchangeLogRow {
+  id: string
+  createdAt: string
+  keyName: string | null
+  operation: string
+  reference: string | null
+  items: number | null
+  status: number
+  code: string | null
+  message: string | null
+  durationMs: number
+  resolvedAt: string | null
+}
+
 const KEY = ['integration-keys']
+
+export function useExchangeLog(errorsOnly: boolean) {
+  return useQuery({
+    queryKey: ['integration-log', errorsOnly],
+    queryFn: async () =>
+      (await apiClient.get<ExchangeLogRow[]>('/integration-keys/log', { params: errorsOnly ? { errors: 'true' } : {} })).data,
+  })
+}
 
 export function useIntegrationKeys() {
   return useQuery({
