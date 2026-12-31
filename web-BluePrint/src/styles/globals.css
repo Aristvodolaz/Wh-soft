@@ -58,6 +58,10 @@
     @apply bg-neutral-50 text-neutral-900;
   }
 
+  .dark body {
+    @apply bg-neutral-900 text-neutral-100;
+  }
+
   /* Headings without a colour class. :where keeps specificity at 0, so any text-* class wins. */
   :where(.dark) :where(h1, h2, h3, h4, h5, h6) {
     color: theme('colors.neutral.100');

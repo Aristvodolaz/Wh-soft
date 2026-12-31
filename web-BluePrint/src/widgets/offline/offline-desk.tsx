@@ -20,9 +20,9 @@ export function OfflineTaskList({
       <p className="text-sm text-neutral-500">Нет сети. Задачи и каталог штрихкодов читаются с этого устройства.</p>
       {tasks.length === 0 ? <p className="text-sm text-neutral-500">Нет локальных задач</p> : null}
       {tasks.map((task) => (
-        <div key={task.id} className="rounded-lg border border-neutral-200 bg-white p-4 flex items-center justify-between gap-3">
+        <div key={task.id} className="rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 p-4 flex items-center justify-between gap-3">
           <div>
-            <p className="font-semibold text-neutral-900">{task.title}</p>
+            <p className="font-semibold text-neutral-900 dark:text-neutral-100">{task.title}</p>
             <p className="text-xs text-neutral-500">{task.status}</p>
           </div>
           {task.status === 'ASSIGNED' ? (
