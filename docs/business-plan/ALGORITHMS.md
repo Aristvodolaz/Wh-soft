@@ -23,12 +23,12 @@
 2. **Убрать выбросы.** День снижается до порога, если он больше `max(Q3 + 3·IQR, 3·медиана)` и больше трёх медиан того же дня недели. Нужно не меньше 8 точек. [demand-history.ts:152](../../backend-BluePrint/src/modules/optimization/domain/forecasting/demand-history.ts#L152)
 3. **Заполнить пропуски** медианой того же дня недели, если таких дней видно больше, чем пропущено. [demand-history.ts:189](../../backend-BluePrint/src/modules/optimization/domain/forecasting/demand-history.ts#L189)
 4. **Отрезать сегодняшний день** и всё, что позже: он ещё не закончился. [demand-history.ts:250](../../backend-BluePrint/src/modules/optimization/domain/forecasting/demand-history.ts#L250)
-5. **Подобрать модель** для каждого товара отдельно. [holt-winters.ts:218](../../backend-BluePrint/src/modules/optimization/domain/forecasting/holt-winters.ts#L218)
+5. **Подобрать модель** для каждого товара отдельно. [holt-winters.ts:264](../../backend-BluePrint/src/modules/optimization/domain/forecasting/holt-winters.ts#L264)
 6. **Посчитать срок обнуления** и при необходимости создать задание.
 
 ### Формулы
 
-Мультипликативное сглаживание с недельной сезонностью, без тренда ([holt-winters.ts:89](../../backend-BluePrint/src/modules/optimization/domain/forecasting/holt-winters.ts#L89)). Обозначения: `y` — расход за день, `l` — уровень, `s` — доля дня недели, `m = 7`.
+Мультипликативное сглаживание с недельной сезонностью, без тренда ([holt-winters.ts:98](../../backend-BluePrint/src/modules/optimization/domain/forecasting/holt-winters.ts#L98)). Обозначения: `y` — расход за день, `l` — уровень, `s` — доля дня недели, `m = 7`.
 
 ```
 прогноз:  ŷ(t) = l(t−1) · s(t−m)
@@ -36,9 +36,10 @@
 сезон:    s(t) = γ · y(t) / l(t)   + (1 − γ) · s(t−m)
 ```
 
-- День недели с долей меньше 0,05 считается выходным и уровень не меняет. [holt-winters.ts:17](../../backend-BluePrint/src/modules/optimization/domain/forecasting/holt-winters.ts#L17)
-- `α` и `γ` подбираются перебором: сетка 0,05…0,95 с шагом 0,05, затем ±0,04 с шагом 0,01. Критерий — наименьший средний квадрат ошибки прогноза на один день вперёд. [holt-winters.ts:172](../../backend-BluePrint/src/modules/optimization/domain/forecasting/holt-winters.ts#L172)
+- День недели с долей меньше 0,05 считается выходным и уровень не меняет. [holt-winters.ts:20](../../backend-BluePrint/src/modules/optimization/domain/forecasting/holt-winters.ts#L20)
+- `α` и `γ` подбираются перебором: сетка 0,05…0,95 с шагом 0,05, затем ±0,04 с шагом 0,01. Критерий — наименьший средний квадрат ошибки прогноза на один день вперёд. [holt-winters.ts:181](../../backend-BluePrint/src/modules/optimization/domain/forecasting/holt-winters.ts#L181)
 - Сезонность включается, если есть не меньше 21 дня и она уменьшает квадрат ошибки хотя бы на 10 %, а при редких продажах — вдвое. Иначе работает простое сглаживание.
+- **Редкий спрос.** Если с первой продажи товар продавался меньше чем в 40 % дней (и продаж не меньше 8), вместо сглаживания считается метод TSB: `прогноз = вероятность продажи в день · обычный размер продажи`. Вероятность обновляется каждый день с долей 0,05, размер — в дни продаж с долей 0,1. Когда продажи прекращаются, прогноз угасает. [holt-winters.ts:231](../../backend-BluePrint/src/modules/optimization/domain/forecasting/holt-winters.ts#L231)
 
 Срок обнуления: первый момент, когда накопленный прогноз достигает остатка. Осторожный вариант прибавляет запас на ошибку:
 
@@ -46,22 +47,22 @@
 Σ ŷ(1…k) + z · σ · √k ≥ остаток,   z = 1,2816 (90 %)
 ```
 
-Внутри дня расход считается равномерным. [holt-winters.ts:299](../../backend-BluePrint/src/modules/optimization/domain/forecasting/holt-winters.ts#L299)
+Внутри дня расход считается равномерным. [holt-winters.ts:352](../../backend-BluePrint/src/modules/optimization/domain/forecasting/holt-winters.ts#L352)
 
-Рекомендуемый запас, если в карточке товара не задан свой максимум ([replenishment.service.ts:398](../../backend-BluePrint/src/modules/optimization/application/services/replenishment.service.ts#L398)):
+Рекомендуемый запас, если в карточке товара не задан свой максимум ([replenishment.service.ts:449](../../backend-BluePrint/src/modules/optimization/application/services/replenishment.service.ts#L449)):
 
 ```
 запас = среднее в день · (доставка + запас времени) / 24 + среднее · 7 + 1,2816 · σ · √7
 довезти = запас − остаток ячейки
 ```
 
-Задание нужно, когда осторожный срок не больше `доставка + запас времени`. Количество ограничивают товар в пути, свободное количество в ячейке-источнике и место в ячейке отбора. Источник выбирается по сроку годности. [replenishment.service.ts:496](../../backend-BluePrint/src/modules/optimization/application/services/replenishment.service.ts#L496)
+Задание нужно, когда осторожный срок не больше `доставка + запас времени`. Количество ограничивают товар в пути, свободное количество в ячейке-источнике и место в ячейке отбора. Источник выбирается по сроку годности. [replenishment.service.ts:547](../../backend-BluePrint/src/modules/optimization/application/services/replenishment.service.ts#L547)
 
 ### Параметры по умолчанию
 
 | Параметр | Значение | Где |
 |---|---|---|
-| Окно истории | 90 дней | [replenishment.service.ts:297](../../backend-BluePrint/src/modules/optimization/application/services/replenishment.service.ts#L297) |
+| Окно истории | 90 дней | [replenishment.service.ts:348](../../backend-BluePrint/src/modules/optimization/application/services/replenishment.service.ts#L348) |
 | Горизонт расчёта | 60 дней | там же |
 | Срок доставки в ячейку | 24 ч | [replenishment-settings.ts:30](../../backend-BluePrint/src/modules/optimization/application/services/replenishment-settings.ts#L30) |
 | Запас времени | 12 ч | там же |
@@ -70,7 +71,7 @@
 
 ### Точность
 
-Измерена только на придуманных данных: средняя ошибка срока обнуления 31,4 %, медиана 7,8 %. **Цель бизнес-плана 11,4 % не достигнута по среднему и не проверена на данных клиента.** Метод, таблицы по видам спроса и команда для выгрузки клиента: [FORECAST_ACCURACY_REPORT.md](FORECAST_ACCURACY_REPORT.md).
+Измерена только на придуманных данных: средняя ошибка срока обнуления 29,4 %, медиана 8,1 % (контрольная выборка, 4 000 товаров). **Цель бизнес-плана 11,4 % не достигнута по среднему и не проверена на данных клиента.** Метод, таблицы по видам спроса и команда для выгрузки клиента: [FORECAST_ACCURACY_REPORT.md](FORECAST_ACCURACY_REPORT.md).
 
 ### Ограничения
 
