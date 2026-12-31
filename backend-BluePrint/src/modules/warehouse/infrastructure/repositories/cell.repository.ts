@@ -34,13 +34,6 @@ export class CellRepository {
     return this.repo.findOne({ where: { code, zoneId, tenantId } });
   }
 
-  async findAvailable(warehouseId: string, tenantId: string): Promise<Cell[]> {
-    return this.repo.find({
-      where: { warehouseId, tenantId, isOccupied: false, isActive: true },
-      order: { aisle: 'ASC', bay: 'ASC', level: 'ASC' },
-    });
-  }
-
   async save(cell: Cell): Promise<Cell> {
     return this.repo.save(cell);
   }

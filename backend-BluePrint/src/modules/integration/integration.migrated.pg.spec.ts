@@ -296,6 +296,48 @@ import { IntegrationKeysService } from './integration-keys.service';
       }
     }, 20_000);
 
+    it('a reader that loses answers while orders keep changing ends with the last state of each, nothing twice', async () => {
+      const numbers = Array.from({ length: 12 }, (_, n) => `ERP-LIVE-${n}`);
+      for (const number of numbers)
+        await post(order({ number, items: [{ sku: 'A-2', quantity: 1 }] }));
+      const statuses = ['CONFIRMED', 'IN_PICKING', 'PICKED'];
+      const busy = (async () => {
+        for (const status of statuses)
+          for (const number of numbers) {
+            // Every fourth change is written for longer than the next ones take.
+            await sql(
+              `WITH changed AS (UPDATE orders SET status = $3::order_status_enum WHERE tenant_id = $1 AND order_number = $2 RETURNING 1)
+               SELECT pg_sleep($4) FROM changed`,
+              [a, number, status, numbers.indexOf(number) % 4 ? 0.05 : 0.4],
+            );
+          }
+      })();
+      let done = false;
+      const finished = busy.then(() => new Promise((r) => setTimeout(r, 5_500)));
+      void finished.finally(() => (done = true));
+
+      const seen: { number: string; status: string; updatedAt: string }[] = [];
+      let cursor = '';
+      for (let step = 0, last = false; !last; step++) {
+        last = done;
+        for (let more = true; more; ) {
+          const { data } = (await get(`orders?limit=5${cursor && `&cursor=${cursor}`}`)).body;
+          // Every third answer is lost on the way: the reader asks again from the saved cursor.
+          if (step++ % 3 === 2) continue;
+          seen.push(...data.items);
+          cursor = data.nextCursor ?? '';
+          more = data.hasMore;
+        }
+        await new Promise((r) => setTimeout(r, 200));
+      }
+      await finished;
+
+      const live = seen.filter((o) => numbers.includes(o.number));
+      expect(new Set(live.map((o) => `${o.number} ${o.updatedAt}`)).size).toBe(live.length);
+      const final = Object.fromEntries(live.map((o) => [o.number, o.status]));
+      expect(final).toEqual(Object.fromEntries(numbers.map((n) => [n, 'PICKED'])));
+    }, 40_000);
+
     it('organisations do not see or change each other', async () => {
       expect((await get('orders/ERP-100', writeB)).status).toBe(404);
       expect((await get('orders/erp-100')).body.data.number).toBe('ERP-100');
@@ -396,6 +438,24 @@ import { IntegrationKeysService } from './integration-keys.service';
         [a],
       );
       expect(n).toBe(2);
+
+      // The server did the work, the connection broke before the answer: the client repeats and nothing doubles.
+      let lost = 0;
+      const breaking: typeof fetch = async (...args) => {
+        const res = await fetch(...args);
+        if (lost++ % 2 === 0) throw new Error('connection reset');
+        return res;
+      };
+      const fresh = { path: 'orders' as const, method: 'POST' as const };
+      const body = order({ number: 'T1C-LOST', items: [{ sku: 'T1C-3', quantity: 2 }] });
+      const result = await exchange([{ ...fresh, body }], { ...options, fetch: breaking });
+      expect([result, lost]).toEqual([{ sent: 1, failed: [] }, 2]);
+      const orders = await sql(
+        `SELECT i.requested_quantity::int AS quantity FROM orders o JOIN order_items i ON i.order_id = o.id
+          WHERE o.tenant_id = $1 AND o.order_number = 'T1C-LOST'`,
+        [a],
+      );
+      expect(orders).toEqual([{ quantity: 2 }]);
     });
 
     it('a finished licence reads and does not write', async () => {

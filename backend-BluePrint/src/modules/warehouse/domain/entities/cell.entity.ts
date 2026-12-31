@@ -1,4 +1,4 @@
-import { Column, Entity, JoinColumn, ManyToOne } from 'typeorm';
+import { Column, Entity, JoinColumn, ManyToOne, VirtualColumn } from 'typeorm';
 import { BaseEntity } from '../../../../shared/domain/entity.base';
 import { Warehouse } from './warehouse.entity';
 import { Zone } from './zone.entity';
@@ -62,7 +62,13 @@ export class Cell extends BaseEntity {
   @Column({ name: 'is_active', type: 'boolean', default: true })
   isActive: boolean;
 
-  @Column({ name: 'is_occupied', type: 'boolean', default: false })
+  /** The stock is the only source: goods lie in the cell. The old column cells.is_occupied is neither read nor written. */
+  @VirtualColumn({
+    type: 'boolean',
+    query: (cell) =>
+      `SELECT EXISTS (SELECT 1 FROM inventory_items i
+                      WHERE i.cell_id = ${cell}.id AND i.tenant_id = ${cell}.tenant_id AND i.quantity > 0)`,
+  })
   isOccupied: boolean;
 
   @ManyToOne(() => Zone, (zone) => zone.cells, { onDelete: 'CASCADE' })

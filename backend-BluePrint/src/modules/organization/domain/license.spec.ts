@@ -4,7 +4,7 @@ import { generateKeyPairSync, randomUUID } from 'crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { run } from '../../../../scripts/license';
+import { assertDeliveryReady, run } from '../../../../scripts/license';
 import { PLAN_MODULE_KEY } from '../../../shared/subscription/subscription.decorators';
 import { OptimizationController } from '../../optimization/interface/controllers/optimization.controller';
 import { License, licenseTerms, readLicense, signLicense } from './license';
@@ -135,6 +135,22 @@ describe('seller tool', () => {
       expiresAt: '2099-02-01T00:00:00.000Z',
     });
     expect(JSON.parse(readFileSync(`${key}.issued.jsonl`, 'utf8'))).toEqual(issued);
+  });
+
+  it('a delivery without the working key of the seller is not ready', () => {
+    const [seller, other] = [join(dir, 'ready.pem'), join(dir, 'other.pem')];
+    const make = (file: string) => {
+      const lines: string[] = [];
+      run(['keygen', '--key', file], (line) => lines.push(line));
+      return lines[2];
+    };
+    const pem = make(seller);
+    make(other);
+    expect(() => assertDeliveryReady([])).toThrow('рабочего ключа нет');
+    expect(() => assertDeliveryReady([pem], other)).toThrow('рабочего ключа нет');
+    expect(() => assertDeliveryReady([readFileSync(seller, 'utf8')])).toThrow('не открытый ключ');
+    expect(() => assertDeliveryReady([pem.replace(/[A-Z]{4}/g, 'AAAA')])).toThrow('ключ');
+    expect(() => assertDeliveryReady([pem], seller)).not.toThrow();
   });
 
   it('refuses a private key inside the repository', () => {
