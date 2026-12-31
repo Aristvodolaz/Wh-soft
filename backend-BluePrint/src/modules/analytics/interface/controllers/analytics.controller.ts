@@ -124,7 +124,8 @@ export class AnalyticsController {
   @Roles(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER, Role.ANALYST)
   @ApiOperation({
     summary:
-      'Точность сборки, скорость обработки заказов и итоги трёх модулей оптимизации за 30 дней',
+      'Точность комплектации, успешность заданий, скорость обработки заказов, оборачиваемость, загрузка ' +
+      'персонала и итоги трёх модулей оптимизации за 30 дней',
   })
   @ApiQuery({ name: 'warehouseId', type: String, required: true })
   @ApiOkResponse({ type: PerformanceDto })
@@ -138,7 +139,8 @@ export class AnalyticsController {
   @Get('reports/:kind')
   @Roles(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER, Role.ANALYST)
   @ApiOperation({
-    summary: 'Строки отчёта для выгрузки: остатки, операции, заказы, работа сотрудников',
+    summary:
+      'Строки отчёта для выгрузки: остатки, операции, заказы, приёмка, отгрузка, KPI и другие',
   })
   @ApiParam({ name: 'kind', enum: REPORT_KINDS })
   @ApiQuery({ name: 'warehouseId', type: String, required: true })
@@ -173,8 +175,8 @@ export class AnalyticsController {
   @ApiOperation({
     summary: 'KPI эффективности сотрудника за период',
     description:
-      'Возвращает количество выполненных/проваленных задач, среднее время выполнения, ' +
-      'показатель точности и разбивку по типам задач для пользователя в диапазоне [from, to).',
+      'Количество выполненных и сорванных заданий, среднее и медианное время от начала работы, успешность ' +
+      'и разбивка по типам. Задание относится к дню завершения. Дата без времени — целый день организации.',
   })
   @ApiParam({ name: 'userId', type: String })
   @ApiQuery({

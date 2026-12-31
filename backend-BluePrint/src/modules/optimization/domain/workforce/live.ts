@@ -74,7 +74,7 @@ const UNDERLOAD_PCT = 50;
 /** Do not call the last minutes of a shift "underload". */
 const MIN_SPARE_MINUTES = 30;
 /** A task left open overnight says nothing about speed (same bound as norm calibration). */
-const MAX_TASK_MINUTES = 480;
+export const MAX_TASK_MINUTES = 480;
 
 const minutesBetween = (from: Date, to: Date): number => (to.getTime() - from.getTime()) / 60_000;
 
