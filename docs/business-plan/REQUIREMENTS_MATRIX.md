@@ -1,10 +1,10 @@
 # Матрица 31 требования
 
-Для владельца и эксперта фонда. Состояние на 31.12.2026, ревизия `8a0d35b0`.
+Для владельца и эксперта фонда. Состояние на 31.12.2026, ревизия `5dcfabdc`.
 
 **Итог: 22 готово, 3 частично, 6 заблокировано внешним фактором.** При проверке 30.12.2026 было 17 готово и 14 частично. Это не процент готовности к продаже: пункты неравноценны.
 
-**Итог предварительный.** Приёмка в браузере и независимое ревью второй части изменений ожидают QA. До них «Готово» означает: код есть, автоматические тесты прошли.
+Приёмка в браузере ([таблица](QA_ACCEPTANCE.md)) и две независимые проверки кода проведены, найденное исправлено. «Готово» означает: код есть, тесты прошли, основной путь пройден. На складе клиента система ещё не работала.
 
 | Статус | Что значит |
 |---|---|
@@ -18,7 +18,7 @@
 - Пункты 12–16 и 25 были «Частично». Осталась только проверка на терминале, поэтому статус уточнён.
 - Пункты 17, 29, 30 остались «Частично».
 
-В каждом пункте стоят отметки «Браузер» и «Второе ревью». Их заполняет оркестратор после приёмки.
+В каждом пункте указано, что показали приёмка в браузере и ревью. Числа тестов на итоговой ревизии — в [TEST_PROTOCOLS.md](TEST_PROTOCOLS.md).
 
 Номера испытаний И-… объяснены в [TEST_PROGRAM.md](TEST_PROGRAM.md). Агент — исполнитель работы по [реестру](MASTER_CHECKLIST.md): 01 ядро, 02 скорость, 03 терминал, 04 прогноз, 05 размещение, 06 персонал, 07 погрузка, 08 отчёты и экраны, 09 безопасность, 10 установка, 11 лицензии и обмен. В строке «Изменённые файлы» названы главные файлы, полный список показывает `git show` по коммиту.
 
@@ -26,17 +26,17 @@
 
 | Пункт | Требование | Статус | Что осталось |
 |---|---|---|---|
-| [BP-01](#bp-01-вход-pin-и-роли) | Вход, PIN и роли | Готово | Приёмка в браузере: ожидает QA. Владелец решает, обязателен ли второй фактор |
-| [BP-02](#bp-02-изоляция-организаций) | Изоляция организаций | Готово | Независимое ревью: ожидает QA |
+| [BP-01](#bp-01-вход-pin-и-роли) | Вход, PIN и роли | Готово | Владелец решает, обязателен ли второй фактор |
+| [BP-02](#bp-02-изоляция-организаций) | Изоляция организаций | Готово | Проверить на пилоте |
 | [BP-03](#bp-03-адресное-хранение) | Адресное хранение | Готово | Решение владельца: заполнить ли адреса из кода |
-| [BP-04](#bp-04-карта-ячеек) | Карта ячеек | Готово | Приёмка в браузере: ожидает QA |
-| [BP-05](#bp-05-приёмка) | Приёмка | Готово | Приёмка в браузере: ожидает QA |
+| [BP-04](#bp-04-карта-ячеек) | Карта ячеек | Готово | Проверить на пилоте |
+| [BP-05](#bp-05-приёмка) | Приёмка | Готово | Проверить на пилоте |
 | [BP-06](#bp-06-fifo-fefo-lifo) | FIFO, FEFO, LIFO | Готово | Владельцу подтвердить, что выбор правила на экране не нужен |
-| [BP-07](#bp-07-инвентаризация) | Инвентаризация | Готово | Приёмка в браузере: ожидает QA |
+| [BP-07](#bp-07-инвентаризация) | Инвентаризация | Готово | Проверить на пилоте |
 | [BP-08](#bp-08-история-движений) | История движений | Готово | Решение владельца: запретить ли перемещение типом INBOUND |
-| [BP-09](#bp-09-заказы) | Заказы | Готово | Приёмка в браузере: ожидает QA |
+| [BP-09](#bp-09-заказы) | Заказы | Готово | Проверить на пилоте |
 | [BP-10](#bp-10-автоматические-задания) | Автоматические задания | Готово | При обновлении клиента завершить заказы в работе |
-| [BP-11](#bp-11-статусы-сразу) | Статусы сразу | Готово | Прогон CI текущей версии |
+| [BP-11](#bp-11-статусы-сразу) | Статусы сразу | Готово | Проверить на пилоте |
 | [BP-12](#bp-12-терминал-вход-и-задания) | Терминал: вход и задания | Заблокировано внешним фактором | Испытать на устройстве: И-20…И-22 |
 | [BP-13](#bp-13-сканирование-во-всех-операциях) | Сканирование во всех операциях | Заблокировано внешним фактором | Испытать на устройстве: проверки 3–7 |
 | [BP-14](#bp-14-работа-без-связи) | Работа без связи | Заблокировано внешним фактором | Испытать на устройстве: И-23, И-24 |
@@ -45,16 +45,16 @@
 | [BP-17](#bp-17-прогноз-обнуления) | Прогноз обнуления | Частично | И-26 на истории клиента: [Б-2](REMAINING_BLOCKERS.md#б-2-история-продаж) |
 | [BP-18](#bp-18-история-спроса) | История спроса | Готово | Прогнать файл клиента |
 | [BP-19](#bp-19-автоматическое-пополнение) | Автоматическое пополнение | Готово | На пилоте включить `REPLENISHMENT_AUTO_ENABLED=1` |
-| [BP-20](#bp-20-abcxyz-и-зоны) | ABC/XYZ и зоны | Готово | Приёмка в браузере: ожидает QA. Владельцу подтвердить надбавку |
-| [BP-21](#bp-21-ограничения-размещения) | Ограничения размещения | Готово | Приёмка в браузере: ожидает QA. Проверка отказа на терминале |
-| [BP-22](#bp-22-планирование-смены) | Планирование смены | Готово | Приёмка в браузере: ожидает QA |
-| [BP-23](#bp-23-живая-загрузка) | Живая загрузка | Готово | Приёмка в браузере: ожидает QA |
-| [BP-24](#bp-24-3d-погрузка) | 3D-погрузка | Готово | Приёмка в браузере: ожидает QA. И-29 на настоящей машине |
+| [BP-20](#bp-20-abcxyz-и-зоны) | ABC/XYZ и зоны | Готово | Владельцу подтвердить надбавку |
+| [BP-21](#bp-21-ограничения-размещения) | Ограничения размещения | Готово | Проверка отказа на терминале |
+| [BP-22](#bp-22-планирование-смены) | Планирование смены | Готово | Проверить на пилоте |
+| [BP-23](#bp-23-живая-загрузка) | Живая загрузка | Готово | Проверить на пилоте |
+| [BP-24](#bp-24-3d-погрузка) | 3D-погрузка | Готово | И-29 на настоящей машине |
 | [BP-25](#bp-25-машины-и-схема-на-терминале) | Машины и схема на терминале | Заблокировано внешним фактором | Испытать на устройстве: шаги погрузки, в том числе без связи. Данные машин: [Б-6](REMAINING_BLOCKERS.md#б-6-данные-машин) |
-| [BP-26](#bp-26-показатели-склада) | Показатели склада | Готово | Приёмка в браузере: ожидает QA |
-| [BP-27](#bp-27-выгрузка-отчётов) | Выгрузка отчётов | Готово | Приёмка в браузере: ожидает QA. Открыть файл в LibreOffice |
-| [BP-28](#bp-28-установка-у-клиента) | Установка у клиента | Готово | Прогон CI текущей версии. И-30: [Б-5](REMAINING_BLOCKERS.md#б-5-сервер-и-база-клиента) |
-| [BP-29](#bp-29-технические-параметры) | Технические параметры | Частично | И-28 на свободном компьютере, затем И-23, И-24 |
+| [BP-26](#bp-26-показатели-склада) | Показатели склада | Готово | Проверить на пилоте |
+| [BP-27](#bp-27-выгрузка-отчётов) | Выгрузка отчётов | Готово | Открыть файл в LibreOffice |
+| [BP-28](#bp-28-установка-у-клиента) | Установка у клиента | Готово | И-30: [Б-5](REMAINING_BLOCKERS.md#б-5-сервер-и-база-клиента) |
+| [BP-29](#bp-29-технические-параметры) | Технические параметры | Частично | И-23, И-24 на устройстве, И-28 на сервере клиента |
 | [BP-30](#bp-30-пилот-и-тарифы) | Пилот и тарифы | Частично | Владельцу создать ключ: [Б-3](REMAINING_BLOCKERS.md#б-3-ключ-для-выпуска-лицензий) |
 | [BP-31](#bp-31-открытый-api) | Открытый API | Готово | И-27 с настоящей 1С: [Б-4](REMAINING_BLOCKERS.md#б-4-тестовая-1с) |
 
@@ -69,11 +69,11 @@
 | Изменённые файлы | `auth.service.ts`, `two-factor.service.ts`, `platform-admin.guard.ts`, экран «Безопасность» |
 | Ссылки на код | [auth.service.ts](../../backend-BluePrint/src/modules/auth/application/services/auth.service.ts), [session-policy.ts:6](../../backend-BluePrint/src/modules/auth/application/services/session-policy.ts#L6), [user-access-policy.guard.ts](../../backend-BluePrint/src/shared/guards/user-access-policy.guard.ts) |
 | Выполненные тесты | `auth.e2e-spec.ts`, `two-factor.e2e-spec.ts`, `warehouse-scope.pg.spec.ts` |
-| Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`. **Браузер: ожидает QA. Второе ревью: ожидает QA** |
+| Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`. **Браузер:** прошёл, [QA](QA_ACCEPTANCE.md). **Ревью:** найден вход по PIN с новой ролью, исправлено `4c0c0756` |
 | Оставшиеся ограничения | Приложение терминала не спрашивает код второго фактора. Сеанс при смене PIN не закрывается |
 | Статус | **Готово** |
 | Коммит | `88c5be78`, `692ad6e6` |
-| Следующее действие | Приёмка в браузере: ожидает QA. Владелец решает, обязателен ли второй фактор |
+| Следующее действие | Владелец решает, обязателен ли второй фактор |
 
 ## BP-02. Изоляция организаций
 
@@ -86,11 +86,11 @@
 | Изменённые файлы | `database-role.ts`, `tenant-client.ts`, `deploy.ts` |
 | Ссылки на код | [1710000000070-TenantRowLevelSecurity.ts](../../backend-BluePrint/src/infrastructure/database/migrations/1710000000070-TenantRowLevelSecurity.ts), [database-role.ts:9](../../backend-BluePrint/src/infrastructure/database/database-role.ts#L9), [tenant-client.ts:24](../../backend-BluePrint/src/infrastructure/database/tenant-client.ts#L24) |
 | Выполненные тесты | `tenant-rls.migrated.pg.spec.ts`, `tenants.e2e-spec.ts`, `websocket-isolation.spec.ts` |
-| Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`. Число таблиц проверено на чистой базе. **Браузер: ожидает QA. Второе ревью: ожидает QA** |
+| Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`. Число таблиц проверено на чистой базе. **Браузер:** не применимо, проверено запросами к API. **Ревью:** замечаний нет |
 | Оставшиеся ограничения | Кто выполняет любой SQL от роли сервера, может включить системный режим |
 | Статус | **Готово** |
 | Коммит | `88c5be78`, `692ad6e6` |
-| Следующее действие | Независимое ревью: ожидает QA |
+| Следующее действие | Проверить на пилоте |
 
 ## BP-03. Адресное хранение
 
@@ -103,7 +103,7 @@
 | Изменённые файлы | `warehouse.service.ts`, миграция 101 |
 | Ссылки на код | [warehouse.service.ts](../../backend-BluePrint/src/modules/warehouse/application/services/warehouse.service.ts), [1710000000101-CellBarcodePerTenant.ts](../../backend-BluePrint/src/infrastructure/database/migrations/1710000000101-CellBarcodePerTenant.ts), [1710000000090-CellCapacityGuard.ts](../../backend-BluePrint/src/infrastructure/database/migrations/1710000000090-CellCapacityGuard.ts) |
 | Выполненные тесты | `warehouse.e2e-spec.ts`, `warehouse-flow.migrated.pg.spec.ts` |
-| Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`. **Браузер: ожидает QA. Второе ревью: ожидает QA** |
+| Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`. **Браузер:** прошёл, [QA](QA_ACCEPTANCE.md). **Ревью:** замечаний нет |
 | Оставшиеся ограничения | Ячейки старых складов могут быть без ряда и стеллажа |
 | Статус | **Готово** |
 | Коммит | `88c5be78`, `a7e89fbd` |
@@ -120,11 +120,11 @@
 | Изменённые файлы | `cell-map.tsx`, `cell-map.service.ts` |
 | Ссылки на код | [cell-map.tsx](../../web-BluePrint/src/widgets/warehouse/cell-map.tsx), [cell-map.service.ts](../../backend-BluePrint/src/modules/warehouse/application/services/cell-map.service.ts), [1710000000085-RowChangeNotify.ts](../../backend-BluePrint/src/infrastructure/database/migrations/1710000000085-RowChangeNotify.ts) |
 | Выполненные тесты | `row-change-listener.migrated.pg.spec.ts`, `cell-map.test.tsx` |
-| Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`. Обновление за 0,65–0,94 с измерено 25.12.2026. **Браузер: ожидает QA. Второе ревью: ожидает QA** |
+| Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`. Обновление за 0,65–0,94 с измерено 25.12.2026. **Браузер:** карта открывается; живое обновление в этой приёмке отдельно не мерили. **Ревью:** длинные списки, исправлено `4c0c0756` |
 | Оставшиеся ограничения | На плане настоящего склада не проверено |
 | Статус | **Готово** |
 | Коммит | `88c5be78` (уже было в базовой ревизии) |
-| Следующее действие | Приёмка в браузере: ожидает QA |
+| Следующее действие | Проверить на пилоте |
 
 ## BP-05. Приёмка
 
@@ -137,11 +137,11 @@
 | Изменённые файлы | `receive-stock.ts`, `receive-plan.ts`, миграция 100, экран истории |
 | Ссылки на код | [receive-stock.ts](../../backend-BluePrint/src/modules/inventory/application/services/receive-stock.ts), [receive-plan.ts](../../backend-BluePrint/src/modules/inventory/application/services/receive-plan.ts), [receipt-history.tsx](../../web-BluePrint/src/app/%28dashboard%29/orders/%5Bid%5D/receipt-history.tsx) |
 | Выполненные тесты | `receive-plan.spec.ts`, `warehouse-flow.migrated.pg.spec.ts`, `terminal-flow.migrated.pg.spec.ts` |
-| Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`. **Браузер: ожидает QA. Второе ревью: ожидает QA** |
+| Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`. **Браузер:** прошёл, [QA](QA_ACCEPTANCE.md). **Ревью:** замечаний нет |
 | Оставшиеся ограничения | Серийный товар принимается по одной штуке |
 | Статус | **Готово** |
 | Коммит | `a7e89fbd`, `6707c039`, `9db46c00` |
-| Следующее действие | Приёмка в браузере: ожидает QA |
+| Следующее действие | Проверить на пилоте |
 
 ## BP-06. FIFO, FEFO, LIFO
 
@@ -152,9 +152,9 @@
 | Ответственный агент | 01, 07 |
 | Реализованная функциональность | Бронь партий, запрет просроченных, порядок погрузки по точкам |
 | Изменённые файлы | `order-commands.ts`, `guillotine-packer.ts` |
-| Ссылки на код | [order-reserve.ts:24](../../backend-BluePrint/src/modules/orders/application/services/order-reserve.ts#L24), [orders.service.ts:404](../../backend-BluePrint/src/modules/orders/application/services/orders.service.ts#L404), [guillotine-packer.ts:250](../../backend-BluePrint/src/modules/optimization/domain/loading/guillotine-packer.ts#L250) |
+| Ссылки на код | [order-reserve.ts:24](../../backend-BluePrint/src/modules/orders/application/services/order-reserve.ts#L24), [orders.service.ts:417](../../backend-BluePrint/src/modules/orders/application/services/orders.service.ts#L417), [guillotine-packer.ts:250](../../backend-BluePrint/src/modules/optimization/domain/loading/guillotine-packer.ts#L250) |
 | Выполненные тесты | `order-reserve.spec.ts`, `warehouse-flow.migrated.pg.spec.ts`, `invariants.spec.ts` |
-| Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`. **Браузер: ожидает QA. Второе ревью: ожидает QA** |
+| Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`. **Браузер:** прошёл в составе заказа, [QA](QA_ACCEPTANCE.md). **Ревью:** замечаний нет |
 | Оставшиеся ограничения | Выбрать FIFO на экране нельзя. Складской выдачи LIFO нет |
 | Статус | **Готово** |
 | Коммит | `88c5be78` (уже было в базовой ревизии) |
@@ -171,11 +171,11 @@
 | Изменённые файлы | `stock-count.service.ts`, экран пересчётов |
 | Ссылки на код | [stock-count.service.ts](../../backend-BluePrint/src/modules/inventory/application/services/stock-count.service.ts), [page.tsx](../../web-BluePrint/src/app/%28dashboard%29/inventory/counts/page.tsx) |
 | Выполненные тесты | `warehouse-flow.migrated.pg.spec.ts`, `terminal-flow.migrated.pg.spec.ts` |
-| Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`. **Браузер: ожидает QA. Второе ревью: ожидает QA** |
+| Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`. **Браузер:** прошёл, [QA](QA_ACCEPTANCE.md). **Ревью:** отказ стирал введённые числа, исправлено `4c0c0756` |
 | Оставшиеся ограничения | Проводит только сотрудник с правом корректировки. Виновник расхождения не записывается |
 | Статус | **Готово** |
 | Коммит | `88c5be78`, `a7e89fbd`, `9db46c00` |
-| Следующее действие | Приёмка в браузере: ожидает QA |
+| Следующее действие | Проверить на пилоте |
 
 ## BP-08. История движений
 
@@ -188,7 +188,7 @@
 | Изменённые файлы | `list-page.sql.ts`, `movement-history.tsx` |
 | Ссылки на код | [movement-history.tsx](../../web-BluePrint/src/widgets/inventory/movement-history.tsx), [movement-page.ts](../../backend-BluePrint/src/modules/inventory/application/services/movement-page.ts) |
 | Выполненные тесты | `warehouse-flow.migrated.pg.spec.ts`, `movement-page.spec.ts` |
-| Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`. **Браузер: ожидает QA. Второе ревью: ожидает QA** |
+| Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`. **Браузер:** отдельно не проверялся. **Ревью:** замечаний нет |
 | Оставшиеся ограничения | Дальние страницы медленнее: страница 1000 — 42 мс. Перемещение типом INBOUND может разойтись с журналом |
 | Статус | **Готово** |
 | Коммит | `88c5be78`, `2b0482c6` |
@@ -205,11 +205,11 @@
 | Изменённые файлы | `fulfill-stock.ts`, `order-commands.ts`, `orders.service.ts` |
 | Ссылки на код | [fulfill-stock.ts:25](../../backend-BluePrint/src/modules/orders/application/services/fulfill-stock.ts#L25), [fulfill-stock.ts:238](../../backend-BluePrint/src/modules/orders/application/services/fulfill-stock.ts#L238) |
 | Выполненные тесты | `fulfillment.migrated.pg.spec.ts`, `warehouse-cycle.e2e-spec.ts`, `orders.e2e-spec.ts` |
-| Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`. **Браузер: ожидает QA. Второе ревью: ожидает QA** |
+| Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`. **Браузер:** прошёл, [QA](QA_ACCEPTANCE.md). **Ревью:** замечаний нет |
 | Оставшиеся ограничения | Отгрузка не снимает отметку `cells.is_occupied`, её никто не читает |
 | Статус | **Готово** |
 | Коммит | `a7e89fbd`, `6707c039` |
-| Следующее действие | Приёмка в браузере: ожидает QA |
+| Следующее действие | Проверить на пилоте |
 
 ## BP-10. Автоматические задания
 
@@ -222,7 +222,7 @@
 | Изменённые файлы | `order-tasks.ts`, `task-lifecycle.ts`, `task-access.policy.ts` |
 | Ссылки на код | [order-tasks.ts](../../backend-BluePrint/src/modules/tasks/application/services/order-tasks.ts), [task-access.policy.ts](../../backend-BluePrint/src/modules/tasks/application/policies/task-access.policy.ts) |
 | Выполненные тесты | `warehouse-flow.migrated.pg.spec.ts`, `terminal-flow.migrated.pg.spec.ts`, `tasks.e2e-spec.ts` |
-| Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`. **Браузер: ожидает QA. Второе ревью: ожидает QA** |
+| Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`. **Браузер:** прошёл в составе приёмки и заказа, [QA](QA_ACCEPTANCE.md). **Ревью:** замечаний нет |
 | Оставшиеся ограничения | Заказам, подтверждённым в старой версии, задания не создаются |
 | Статус | **Готово** |
 | Коммит | `88c5be78`, `a7e89fbd` |
@@ -239,11 +239,11 @@
 | Изменённые файлы | `row-change-listener.ts`, `websocket.gateway.ts` |
 | Ссылки на код | [row-change-listener.ts](../../backend-BluePrint/src/infrastructure/websocket/row-change-listener.ts), [websocket.gateway.ts](../../backend-BluePrint/src/infrastructure/websocket/websocket.gateway.ts), [event-outbox.ts](../../backend-BluePrint/src/infrastructure/event-bus/event-outbox.ts) |
 | Выполненные тесты | `row-change-listener.migrated.pg.spec.ts`, `auth-websocket.e2e-spec.ts` |
-| Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`. 0,2–0,5 с между процессами измерено 25.12.2026. **Браузер: ожидает QA. Второе ревью: ожидает QA** |
+| Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`. 0,2–0,5 с между процессами измерено 25.12.2026. **Браузер:** отдельно не проверялся. **Ревью:** замечаний нет |
 | Оставшиеся ограничения | `outbox-worker.pg.spec.ts` в этом прогоне пропущен, он идёт в CI |
 | Статус | **Готово** |
 | Коммит | `88c5be78` (уже было в базовой ревизии) |
-| Следующее действие | Прогон CI текущей версии |
+| Следующее действие | Проверить на пилоте |
 
 ## BP-12. Терминал: вход и задания
 
@@ -256,7 +256,7 @@
 | Изменённые файлы | `TasksScreen.kt`, `TaskExecutionScreen.kt`, `SessionManager.kt` |
 | Ссылки на код | [TasksScreen.kt](../../android-BluePrint/app/src/main/java/com/wmsplatform/ui/TasksScreen.kt), [OfflineTaskController.kt](../../android-BluePrint/app/src/main/java/com/wmsplatform/data/OfflineTaskController.kt), [SessionManager.kt](../../android-BluePrint/app/src/main/java/com/wmsplatform/data/SessionManager.kt) |
 | Выполненные тесты | `SessionManagerTest`, `OfflineTaskControllerTest`, `terminal-flow.migrated.pg.spec.ts` |
-| Результаты проверки | Серверная часть: прошли 31.12.2026 на `8a0d35b0`. Android: 140 тестов 30.12.2026, на текущей ревизии не повторялись. **Браузер: ожидает QA. Второе ревью: ожидает QA** |
+| Результаты проверки | Серверная часть: прошли 31.12.2026 на `8a0d35b0`. Android: 140 тестов 30.12.2026, на текущей ревизии не повторялись. **Браузер:** не применимо. **Ревью:** только по коду |
 | Оставшиеся ограничения | Экраны на терминале никто не видел |
 | Статус | **Заблокировано внешним фактором** |
 | Коммит | `618f406a`, `3d483b20` |
@@ -273,7 +273,7 @@
 | Изменённые файлы | `ScanController.kt`, `ScanCodeParser.kt`, `OfflineScan.kt` |
 | Ссылки на код | [OfflineScan.kt](../../android-BluePrint/app/src/main/java/com/wmsplatform/data/OfflineScan.kt), [ScanCodeParser.kt](../../android-BluePrint/app/src/main/java/com/wmsplatform/scanner/ScanCodeParser.kt), [task-posting.ts](../../backend-BluePrint/src/modules/tasks/application/services/task-posting.ts) |
 | Выполненные тесты | `ScanCodeParserTest`, `ScanControllerTest`, `terminal-flow.migrated.pg.spec.ts` |
-| Результаты проверки | Серверная часть: прошли 31.12.2026 на `8a0d35b0`. Android — 30.12.2026. **Браузер: ожидает QA. Второе ревью: ожидает QA** |
+| Результаты проверки | Серверная часть: прошли 31.12.2026 на `8a0d35b0`. Android — 30.12.2026. **Браузер:** не применимо. **Ревью:** только по коду |
 | Оставшиеся ограничения | Быстрый скан вне задания без связи не работает. Отказ по размеру на терминале не проверен |
 | Статус | **Заблокировано внешним фактором** |
 | Коммит | `618f406a`, `3d483b20` |
@@ -290,7 +290,7 @@
 | Изменённые файлы | `SyncEngine.kt`, `SqliteLocalStore.kt`, `LocalStore.kt` |
 | Ссылки на код | [SyncEngine.kt:92](../../android-BluePrint/app/src/main/java/com/wmsplatform/offline/SyncEngine.kt#L92), [SqliteLocalStore.kt](../../android-BluePrint/app/src/main/java/com/wmsplatform/offline/SqliteLocalStore.kt), [sync-ledger.ts:37](../../backend-BluePrint/src/modules/sync/application/services/sync-ledger.ts#L37) |
 | Выполненные тесты | `SyncEngineTest`, `TerminalRecoveryTest`, `ShiftAgainstServerTest`, `terminal-flow.migrated.pg.spec.ts` |
-| Результаты проверки | Сервер принял 1 000 операций за 6,7 с. 9 часов — только имитация на компьютере. **Браузер: ожидает QA. Второе ревью: ожидает QA** |
+| Результаты проверки | Сервер принял 1 000 операций за 6,7 с. 9 часов — только имитация на компьютере. **Браузер:** не применимо. **Ревью:** только по коду |
 | Оставшиеся ограничения | 8 часов и 30 с на терминале не измерены. Расход заряда неизвестен |
 | Статус | **Заблокировано внешним фактором** |
 | Коммит | `618f406a` |
@@ -307,7 +307,7 @@
 | Изменённые файлы | `HardwareScannerAdapters.kt`, `HardwareScannerReceiver.kt` |
 | Ссылки на код | [HardwareScannerAdapters.kt](../../android-BluePrint/app/src/main/java/com/wmsplatform/scanner/HardwareScannerAdapters.kt), [HardwareScannerReceiver.kt](../../android-BluePrint/app/src/main/java/com/wmsplatform/scanner/HardwareScannerReceiver.kt) |
 | Выполненные тесты | `HardwareScannerAdaptersTest` |
-| Результаты проверки | 30.12.2026 на компьютере, без сканера. **Браузер: ожидает QA. Второе ревью: ожидает QA** |
+| Результаты проверки | 30.12.2026 на компьютере, без сканера. **Браузер:** не применимо. **Ревью:** не проверялось |
 | Оставшиеся ограничения | Ни одна модель не испытана |
 | Статус | **Заблокировано внешним фактором** |
 | Коммит | `618f406a` |
@@ -324,7 +324,7 @@
 | Изменённые файлы | `Theme.kt`, `ScanFeedback.kt` |
 | Ссылки на код | [Theme.kt](../../android-BluePrint/app/src/main/java/com/wmsplatform/ui/Theme.kt), [ScanFeedback.kt](../../android-BluePrint/app/src/main/java/com/wmsplatform/ui/ScanFeedback.kt) |
 | Выполненные тесты | `WmsThemeContrastTest` |
-| Результаты проверки | 30.12.2026 на компьютере. **Браузер: ожидает QA. Второе ревью: ожидает QA** |
+| Результаты проверки | 30.12.2026 на компьютере. **Браузер:** не применимо. **Ревью:** не проверялось |
 | Оставшиеся ограничения | Перчатки, солнце и шум не проверены |
 | Статус | **Заблокировано внешним фактором** |
 | Коммит | `618f406a` |
@@ -341,7 +341,7 @@
 | Изменённые файлы | `holt-winters.ts`, `demand-history.ts`, `backtest.ts`, экран точности |
 | Ссылки на код | [holt-winters.ts:218](../../backend-BluePrint/src/modules/optimization/domain/forecasting/holt-winters.ts#L218), [holt-winters.ts:299](../../backend-BluePrint/src/modules/optimization/domain/forecasting/holt-winters.ts#L299), [backtest.ts:157](../../backend-BluePrint/src/modules/optimization/domain/forecasting/backtest.ts#L157) |
 | Выполненные тесты | `holt-winters.spec.ts`, `backtest.spec.ts`, `replenishment.migrated.pg.spec.ts` |
-| Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`. Средняя ошибка 31,4 %, медиана 7,8 %, до 11,4 % уложились 62,5 % проверок. **Браузер: ожидает QA. Второе ревью: ожидает QA** |
+| Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`. Средняя ошибка 31,4 %, медиана 7,8 %, до 11,4 % уложились 62,5 % проверок. **Браузер:** прогноз показан, «Проверить точность» не запускали: мало истории. **Ревью:** не проверялось |
 | Оставшиеся ограничения | Редкие продажи предсказываются плохо. Тренда и праздников в модели нет |
 | Статус | **Частично** |
 | Коммит | `9b5c09d5`, `75895929` |
@@ -358,7 +358,7 @@
 | Изменённые файлы | `demand-history.ts`, `demand-history.service.ts` |
 | Ссылки на код | [demand-history.ts:79](../../backend-BluePrint/src/modules/optimization/domain/forecasting/demand-history.ts#L79), [demand-history.ts:250](../../backend-BluePrint/src/modules/optimization/domain/forecasting/demand-history.ts#L250) |
 | Выполненные тесты | `demand-history.spec.ts`, `demand-history.migrated.pg.spec.ts` |
-| Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`. **Браузер: ожидает QA. Второе ревью: ожидает QA** |
+| Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`. **Браузер:** прошёл, [QA](QA_ACCEPTANCE.md). **Ревью:** замечаний нет |
 | Оставшиеся ограничения | На выгрузке клиента не проверено |
 | Статус | **Готово** |
 | Коммит | `88c5be78`, `9b5c09d5` |
@@ -373,9 +373,9 @@
 | Ответственный агент | 04 |
 | Реализованная функциональность | Задание с источником, причиной и сроком. Настройка по складу |
 | Изменённые файлы | `replenishment.service.ts`, `replenishment-settings.ts`, миграция 120 |
-| Ссылки на код | [replenishment.service.ts:495](../../backend-BluePrint/src/modules/optimization/application/services/replenishment.service.ts#L495), [replenishment-scheduler.ts](../../backend-BluePrint/src/modules/optimization/application/services/replenishment-scheduler.ts) |
+| Ссылки на код | [replenishment.service.ts:496](../../backend-BluePrint/src/modules/optimization/application/services/replenishment.service.ts#L496), [replenishment-scheduler.ts](../../backend-BluePrint/src/modules/optimization/application/services/replenishment-scheduler.ts) |
 | Выполненные тесты | `replenishment.migrated.pg.spec.ts`, `replenishment-scheduler.spec.ts` |
-| Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`, в том числе несколько процессов — одно задание. **Браузер: ожидает QA. Второе ревью: ожидает QA** |
+| Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`, в том числе несколько процессов — одно задание. **Браузер:** прошёл по кнопке, расписание не проверено, [QA](QA_ACCEPTANCE.md). **Ревью:** только по коду |
 | Оставшиеся ограничения | Отменённое задание вернётся через 15 минут |
 | Статус | **Готово** |
 | Коммит | `88c5be78`, `9b5c09d5` |
@@ -392,11 +392,11 @@
 | Изменённые файлы | `abc-xyz.ts`, `slotting-engine.ts`, `slotting.service.ts`, миграция 131 |
 | Ссылки на код | [abc-xyz.ts:5](../../backend-BluePrint/src/modules/optimization/domain/slotting/abc-xyz.ts#L5), [abc-xyz.ts:94](../../backend-BluePrint/src/modules/optimization/domain/slotting/abc-xyz.ts#L94), [slotting.service.ts:104](../../backend-BluePrint/src/modules/optimization/application/services/slotting.service.ts#L104) |
 | Выполненные тесты | `slotting.spec.ts`; `slotting.migrated.pg.spec.ts`, «counts exactly 90 whole days» |
-| Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`. **Браузер: ожидает QA. Второе ревью: ожидает QA** |
+| Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`. **Браузер:** прошёл, [QA](QA_ACCEPTANCE.md). **Ревью:** замечаний нет |
 | Оставшиеся ограничения | Надбавка за высоту — допущение. Ячейки без адреса не участвуют |
 | Статус | **Готово** |
 | Коммит | `a9b7fdb1`, `40ace1c7` |
-| Следующее действие | Приёмка в браузере: ожидает QA. Владельцу подтвердить надбавку |
+| Следующее действие | Владельцу подтвердить надбавку |
 
 ## BP-21. Ограничения размещения
 
@@ -409,11 +409,11 @@
 | Изменённые файлы | `cell-fit.ts`, `cell-capacity.ts`, `slotting-chain.ts`, миграция 130 |
 | Ссылки на код | [cell-fit.ts:39](../../backend-BluePrint/src/modules/inventory/domain/cell-fit.ts#L39), [1710000000130-CellDimensions.ts](../../backend-BluePrint/src/infrastructure/database/migrations/1710000000130-CellDimensions.ts), [slotting-chain.ts:60](../../backend-BluePrint/src/modules/optimization/application/services/slotting-chain.ts#L60) |
 | Выполненные тесты | `cell-fit.spec.ts`; `warehouse-flow.migrated.pg.spec.ts`, «size of the goods and of the cell»; `slotting.migrated.pg.spec.ts` |
-| Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`. **Браузер: ожидает QA. Второе ревью: ожидает QA** |
+| Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`. **Браузер:** прошёл, [QA](QA_ACCEPTANCE.md). **Ревью:** найдена ошибка отчётов от неверных данных, исправлено `4c0c0756` |
 | Оставшиеся ограничения | Размер сверяется для одной единицы, раскладка партии не считается. В загрузке CSV размеров нет. Отказ по размеру на терминале не проверен |
 | Статус | **Готово** |
 | Коммит | `3ecb7a66`, `1df01412`, `40ace1c7` |
-| Следующее действие | Приёмка в браузере: ожидает QA. Проверка отказа на терминале |
+| Следующее действие | Проверка отказа на терминале |
 
 ## BP-22. Планирование смены
 
@@ -426,11 +426,11 @@
 | Изменённые файлы | `workload.ts`, `distribution.ts`, `dispatch.service.ts`, `employee-card.service.ts`, экран прогноза |
 | Ссылки на код | [workload.ts:366](../../backend-BluePrint/src/modules/optimization/domain/workforce/workload.ts#L366), [distribution.ts:36](../../backend-BluePrint/src/modules/optimization/domain/workforce/distribution.ts#L36), [forecast-panel.tsx](../../web-BluePrint/src/widgets/employees/forecast-panel.tsx), [employee-card-panel.tsx](../../web-BluePrint/src/widgets/employees/employee-card-panel.tsx) |
 | Выполненные тесты | `workload.spec.ts`, `distribution.spec.ts`, `dispatch.migrated.pg.spec.ts`, `workforce.e2e-spec.ts`, `staffing.test.tsx` |
-| Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`. **Браузер: ожидает QA. Второе ревью: ожидает QA** |
+| Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`. **Браузер:** прошёл, [QA](QA_ACCEPTANCE.md). **Ревью:** замечаний нет |
 | Оставшиеся ограничения | Начальные нормы — допущение. Без двух недель истории приток заданий неизвестен |
 | Статус | **Готово** |
 | Коммит | `7f0d0b10`, `8f59e004` |
-| Следующее действие | Приёмка в браузере: ожидает QA |
+| Следующее действие | Проверить на пилоте |
 
 ## BP-23. Живая загрузка
 
@@ -443,11 +443,11 @@
 | Изменённые файлы | `live.ts`, `workforce.service.ts`, `workload-panel.tsx` |
 | Ссылки на код | [live.ts:101](../../backend-BluePrint/src/modules/optimization/domain/workforce/live.ts#L101), [workload-panel.tsx](../../web-BluePrint/src/widgets/employees/workload-panel.tsx) |
 | Выполненные тесты | `live.spec.ts`, `workforce.migrated.pg.spec.ts`, `workload.test.tsx` |
-| Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`. **Браузер: ожидает QA. Второе ревью: ожидает QA** |
+| Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`. **Браузер:** экран открывается у всех ролей, цифры не сверяли. **Ревью:** замечаний нет |
 | Оставшиеся ограничения | Время в пути между заданиями не учитывается |
 | Статус | **Готово** |
 | Коммит | `88c5be78`, `7f0d0b10` |
-| Следующее действие | Приёмка в браузере: ожидает QA |
+| Следующее действие | Проверить на пилоте |
 
 ## BP-24. 3D-погрузка
 
@@ -460,11 +460,11 @@
 | Изменённые файлы | `guillotine-packer.ts`, `loading.service.ts`, `loading-result.tsx` |
 | Ссылки на код | [guillotine-packer.ts:538](../../backend-BluePrint/src/modules/optimization/domain/loading/guillotine-packer.ts#L538), [guillotine-packer.ts:424](../../backend-BluePrint/src/modules/optimization/domain/loading/guillotine-packer.ts#L424), [guillotine-packer.ts:614](../../backend-BluePrint/src/modules/optimization/domain/loading/guillotine-packer.ts#L614) |
 | Выполненные тесты | `guillotine-packer.spec.ts`, `balance.spec.ts`, `invariants.spec.ts`, `loading.migrated.pg.spec.ts`, `loading.e2e-spec.ts` |
-| Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`. Худшее время 53,6 мс на 50 товаров. **Браузер: ожидает QA. Второе ревью: ожидает QA** |
+| Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`. Худшее время 53,6 мс на 50 товаров. **Браузер:** прошёл, [QA](QA_ACCEPTANCE.md). **Ревью:** задание до конца отбора, исправлено `4c0c0756` |
 | Оставшиеся ограничения | Пороги с нормативом не сверены. Высота центра тяжести не проверяется. Настоящей погрузки не было |
 | Статус | **Готово** |
 | Коммит | `aef3f566`, `cad929c9`, `63c9630e`, `e62221c9`, `3e8a3688` |
-| Следующее действие | Приёмка в браузере: ожидает QA. И-29 на настоящей машине |
+| Следующее действие | И-29 на настоящей машине |
 
 ## BP-25. Машины и схема на терминале
 
@@ -477,7 +477,7 @@
 | Изменённые файлы | `LoadingGuide.kt`, `TaskExecutionScreen.kt`, `loading.service.ts` |
 | Ссылки на код | [LoadingGuide.kt:55](../../android-BluePrint/app/src/main/java/com/wmsplatform/ui/LoadingGuide.kt#L55), [LoadingPlan.kt](../../android-BluePrint/app/src/main/java/com/wmsplatform/data/LoadingPlan.kt), [scheme.ts:73](../../backend-BluePrint/src/modules/optimization/domain/loading/scheme.ts#L73) |
 | Выполненные тесты | `LoadingPlanTest`, `scheme.spec.ts`; `loading.migrated.pg.spec.ts`, «brings the scheme to the terminal» |
-| Результаты проверки | Серверная часть: прошли 31.12.2026 на `8a0d35b0`. Android — 30.12.2026. **Браузер: ожидает QA. Второе ревью: ожидает QA** |
+| Результаты проверки | Серверная часть: прошли 31.12.2026 на `8a0d35b0`. Android — 30.12.2026. **Браузер:** прошёл в вебе, [QA](QA_ACCEPTANCE.md). **Ревью:** только сервер |
 | Оставшиеся ограничения | Паспортных данных машин нет |
 | Статус | **Заблокировано внешним фактором** |
 | Коммит | `3e8a3688`, `ca84b0d1` |
@@ -492,13 +492,13 @@
 | Ответственный агент | 08 |
 | Реализованная функциональность | Регистрация ошибок комплектации, оборачиваемость, время, загрузка |
 | Изменённые файлы | `kpi-sql.ts`, `analytics.service.ts`, `orders.service.ts`, миграция 160 |
-| Ссылки на код | [kpi-sql.ts:24](../../backend-BluePrint/src/modules/analytics/application/services/kpi-sql.ts#L24), [orders.service.ts:138](../../backend-BluePrint/src/modules/orders/application/services/orders.service.ts#L138), [pick-errors.tsx](../../web-BluePrint/src/widgets/orders/pick-errors.tsx), [performance-panels.tsx](../../web-BluePrint/src/widgets/dashboard/performance-panels.tsx) |
+| Ссылки на код | [kpi-sql.ts:24](../../backend-BluePrint/src/modules/analytics/application/services/kpi-sql.ts#L24), [orders.service.ts:151](../../backend-BluePrint/src/modules/orders/application/services/orders.service.ts#L151), [pick-errors.tsx](../../web-BluePrint/src/widgets/orders/pick-errors.tsx), [performance-panels.tsx](../../web-BluePrint/src/widgets/dashboard/performance-panels.tsx) |
 | Выполненные тесты | `performance.migrated.pg.spec.ts`, «counts a wrong line once»; `performance-panels.test.tsx` |
-| Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`. **Браузер: ожидает QA. Второе ревью: ожидает QA** |
+| Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`. **Браузер:** прошёл, итоги сверены с базой, [QA](QA_ACCEPTANCE.md). **Ревью:** неверная дата давала 500, исправлено `4c0c0756` |
 | Оставшиеся ограничения | Ошибки вносит человек: не внесли — точность 100 %. Отменить ошибочную запись нельзя |
 | Статус | **Готово** |
 | Коммит | `5c69a786`, `dd2f0d7f`, `2d497434` |
-| Следующее действие | Приёмка в браузере: ожидает QA |
+| Следующее действие | Проверить на пилоте |
 
 ## BP-27. Выгрузка отчётов
 
@@ -511,11 +511,11 @@
 | Изменённые файлы | `export-xls.ts`, `export-report.ts`, `reports.service.ts` |
 | Ссылки на код | [export-xls.ts:8](../../web-BluePrint/src/features/analytics/lib/export-xls.ts#L8), [report-pdf.ts](../../web-BluePrint/src/features/analytics/lib/report-pdf.ts), [reports.service.ts](../../backend-BluePrint/src/modules/analytics/application/services/reports.service.ts) |
 | Выполненные тесты | `export-xls.test.ts`, `export-report.test.ts`, `report-pdf.test.ts`, `reports.migrated.pg.spec.ts` |
-| Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`. **Браузер: ожидает QA. Второе ревью: ожидает QA** |
+| Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`. **Браузер:** прошёл, 40 файлов, [QA](QA_ACCEPTANCE.md). **Ревью:** замечаний нет |
 | Оставшиеся ограничения | В LibreOffice файл не открывали. В XLS не больше 65 536 строк |
 | Статус | **Готово** |
 | Коммит | `7ec4e6f3`, `2d497434` |
-| Следующее действие | Приёмка в браузере: ожидает QA. Открыть файл в LibreOffice |
+| Следующее действие | Открыть файл в LibreOffice |
 
 ## BP-28. Установка у клиента
 
@@ -528,28 +528,28 @@
 | Изменённые файлы | `docker-compose.yml`, `deploy/wms.sh`, `deploy/backup.sh`, миграция 091 |
 | Ссылки на код | [docker-compose.yml](../../backend-BluePrint/docker-compose.yml), [wms.sh](../../backend-BluePrint/deploy/wms.sh), [backup.sh](../../backend-BluePrint/deploy/backup.sh), [deploy.ts](../../backend-BluePrint/src/infrastructure/database/scripts/deploy.ts) |
 | Выполненные тесты | `docker-install.sh`, `docker-upgrade.sh`, `backup-script.sh` |
-| Результаты проверки | Копии и обновление — [отчёт](BACKUP_RESTORE_REPORT.md). В CI прошло на прежних версиях. **Браузер: ожидает QA. Второе ревью: ожидает QA** |
+| Результаты проверки | Копии и обновление — [отчёт](BACKUP_RESTORE_REPORT.md). В CI прошло на прежних версиях. **Браузер:** не применимо. **Ревью:** скрипты только по коду |
 | Оставшиеся ограничения | База клиента, NFS и SMB, перезагрузка сервера, Kubernetes не проверены |
 | Статус | **Готово** |
 | Коммит | `f60672d7`, `45ddbb93`, `86fd39e3` |
-| Следующее действие | Прогон CI текущей версии. И-30: [Б-5](REMAINING_BLOCKERS.md#б-5-сервер-и-база-клиента) |
+| Следующее действие | И-30: [Б-5](REMAINING_BLOCKERS.md#б-5-сервер-и-база-клиента) |
 
 ## BP-29. Технические параметры
 
 | Поле | |
 |---|---|
 | Исходное требование | Таблица 1: p95 ≤ 300 мс, экран < 1,5 с, 50 сеансов, 8 ч, 30 с |
-| Фактическое состояние | Часть целей выполнена на стенде, итогового замера нет |
+| Фактическое состояние | Скорость сервера, экранов и число сеансов достигнуты на стенде; терминал не измерен |
 | Ответственный агент | 02, 03 |
 | Реализованная функциональность | Быстрее списки, показатели, размещение и укладка |
 | Изменённые файлы | `list-page.sql.ts`, `analytics.service.ts`, `slotting-engine.ts`, миграция 110, `measure-stand.cjs` |
 | Ссылки на код | [list-page.sql.ts](../../backend-BluePrint/src/modules/inventory/infrastructure/repositories/list-page.sql.ts), [measure-stand.cjs](../../backend-BluePrint/scripts/dev/measure-stand.cjs), [1710000000110-DashboardIndexes.ts](../../backend-BluePrint/src/infrastructure/database/migrations/1710000000110-DashboardIndexes.ts) |
 | Выполненные тесты | Замеры И-06…И-08, И-10 |
-| Результаты проверки | p95 166–185 мс при фоне 10–26 %; 264–413 мс под нагрузкой, цель в 3 из 5. 50 сеансов без обрывов. Экран до 1,346 с (25.12.2026). **Браузер: ожидает QA. Второе ревью: ожидает QA** |
-| Оставшиеся ограничения | Замер предварительный. 8 часов и 30 с на терминале не измерены. Сервер клиента не измерялся |
+| Результаты проверки | p95 221–297 мс, цель в 10 прогонах из 10 (`5dcfabdc`). 50 сеансов без обрывов. Экран до 1,346 с (25.12.2026). **Браузер:** не измерялось. **Ревью:** не измерялось |
+| Оставшиеся ограничения | Запас по скорости небольшой, запрос «Показатели» отдельно превышает 300 мс (329–341). 8 часов и 30 с на терминале не измерены. Сервер клиента не измерялся |
 | Статус | **Частично** |
 | Коммит | `2b0482c6`, `9855a6d7` |
-| Следующее действие | И-28 на свободном компьютере, затем И-23, И-24 |
+| Следующее действие | И-23, И-24 на устройстве, И-28 на сервере клиента |
 
 ## BP-30. Пилот и тарифы
 
@@ -562,7 +562,7 @@
 | Изменённые файлы | `license.ts`, `license.service.ts`, `scripts/license.ts`, миграция 180 |
 | Ссылки на код | [license.ts](../../backend-BluePrint/src/modules/organization/domain/license.ts), [trial-calendar.ts:21](../../backend-BluePrint/src/modules/organization/domain/trial-calendar.ts#L21), [license-keys.ts:7](../../backend-BluePrint/src/modules/organization/domain/license-keys.ts#L7), [subscription.guard.ts](../../backend-BluePrint/src/shared/subscription/subscription.guard.ts) |
 | Выполненные тесты | `license.spec.ts`, `license.migrated.pg.spec.ts`, `plan-limits.migrated.pg.spec.ts`, `platform.e2e-spec.ts` |
-| Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`, с временным ключом. **Браузер: ожидает QA. Второе ревью: ожидает QA** |
+| Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`, с временным ключом. **Браузер:** прошёл, кроме установки настоящей лицензии, [QA](QA_ACCEPTANCE.md). **Ревью:** не входило во вторую часть |
 | Оставшиеся ограничения | По реестру, «три месяца» осталось в брендбуке и письмах. Срок лицензии и поддержка не определены |
 | Статус | **Частично** |
 | Коммит | `653bef57` |
@@ -579,7 +579,7 @@
 | Изменённые файлы | `integration.service.ts`, `integration-log.service.ts`, `api-key.guard.ts`, миграция 190 |
 | Ссылки на код | [integration.controller.ts](../../backend-BluePrint/src/modules/integration/integration.controller.ts), [integration.service.ts](../../backend-BluePrint/src/modules/integration/integration.service.ts), [integration-log.service.ts](../../backend-BluePrint/src/modules/integration/integration-log.service.ts) |
 | Выполненные тесты | `integration.migrated.pg.spec.ts` |
-| Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`. **Браузер: ожидает QA. Второе ревью: ожидает QA** |
+| Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`. **Браузер:** прошёл, [QA](QA_ACCEPTANCE.md). **Ревью:** первая часть нашла падение сервера, исправлено `1c423222` |
 | Оставшиеся ограничения | Готовой связи с 1С, Wildberries, Ozon и СДЭК нет. Лента может пропустить изменение, которое записывалось дольше 5 с |
 | Статус | **Готово** |
 | Коммит | `88c5be78`, `653bef57`, `1c423222` |

@@ -48,14 +48,14 @@
 
 Внутри дня расход считается равномерным. [holt-winters.ts:299](../../backend-BluePrint/src/modules/optimization/domain/forecasting/holt-winters.ts#L299)
 
-Рекомендуемый запас, если в карточке товара не задан свой максимум ([replenishment.service.ts:397](../../backend-BluePrint/src/modules/optimization/application/services/replenishment.service.ts#L397)):
+Рекомендуемый запас, если в карточке товара не задан свой максимум ([replenishment.service.ts:398](../../backend-BluePrint/src/modules/optimization/application/services/replenishment.service.ts#L398)):
 
 ```
 запас = среднее в день · (доставка + запас времени) / 24 + среднее · 7 + 1,2816 · σ · √7
 довезти = запас − остаток ячейки
 ```
 
-Задание нужно, когда осторожный срок не больше `доставка + запас времени`. Количество ограничивают товар в пути, свободное количество в ячейке-источнике и место в ячейке отбора. Источник выбирается по сроку годности. [replenishment.service.ts:495](../../backend-BluePrint/src/modules/optimization/application/services/replenishment.service.ts#L495)
+Задание нужно, когда осторожный срок не больше `доставка + запас времени`. Количество ограничивают товар в пути, свободное количество в ячейке-источнике и место в ячейке отбора. Источник выбирается по сроку годности. [replenishment.service.ts:496](../../backend-BluePrint/src/modules/optimization/application/services/replenishment.service.ts#L496)
 
 ### Параметры по умолчанию
 
@@ -226,7 +226,7 @@ k = (факт / норма · n + 10) / (n + 10),   0,5 ≤ k ≤ 2
 
 [guillotine-packer.ts:424](../../backend-BluePrint/src/modules/optimization/domain/loading/guillotine-packer.ts#L424). **Пороги 20 % и 15 см с нормативом не сверены**, их подтверждает владелец.
 
-Схема с запретом не становится заданием. Предупреждение требует явного согласия. [loading.service.ts:153](../../backend-BluePrint/src/modules/optimization/application/services/loading.service.ts#L153)
+Схема с запретом не становится заданием. Предупреждение требует явного согласия. [loading.service.ts:156](../../backend-BluePrint/src/modules/optimization/application/services/loading.service.ts#L156)
 
 ### Измерено 31.12.2026
 
@@ -248,7 +248,7 @@ k = (факт / норма · n + 10) / (n + 10),   0,5 ≤ k ≤ 2
 
 **Вход.** Строки заказа и остатки склада по партиям.
 
-**Шаги** ([order-commands.ts:96](../../backend-BluePrint/src/modules/orders/application/services/order-commands.ts#L96)):
+**Шаги** ([order-commands.ts:97](../../backend-BluePrint/src/modules/orders/application/services/order-commands.ts#L97)):
 
 1. Заказ, его строки и остатки блокируются до конца операции.
 2. Партия с истёкшим сроком исключается. В последний день срока товар ещё годен. День берётся по поясу организации.
@@ -258,7 +258,7 @@ k = (факт / норма · n + 10) / (n + 10),   0,5 ≤ k ≤ 2
 
 | Порядок | Правило | Когда действует |
 |---|---|---|
-| FEFO | раньше истекает — раньше уходит; без срока — последними; при равенстве раньше пришедшая | **всегда при подтверждении заказа**: [orders.service.ts:404](../../backend-BluePrint/src/modules/orders/application/services/orders.service.ts#L404) |
+| FEFO | раньше истекает — раньше уходит; без срока — последними; при равенстве раньше пришедшая | **всегда при подтверждении заказа**: [orders.service.ts:417](../../backend-BluePrint/src/modules/orders/application/services/orders.service.ts#L417) |
 | FIFO | раньше пришла — раньше уходит | для товара без сроков годности: правило FEFO само превращается в FIFO. Отдельно выбрать FIFO на экране или через API нельзя |
 | LIFO | последняя точка маршрута грузится первой | только порядок погрузки машины: [guillotine-packer.ts:250](../../backend-BluePrint/src/modules/optimization/domain/loading/guillotine-packer.ts#L250). Складской выдачи «последним пришёл — первым ушёл» нет |
 

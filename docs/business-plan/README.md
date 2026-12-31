@@ -8,8 +8,10 @@
 
 | Документ | Что внутри | Для кого |
 |---|---|---|
+| [FINAL_REPORT.md](FINAL_REPORT.md) | Итоги работ, готовность, что нужно от владельца | Владелец |
 | [REQUIREMENTS_MATRIX.md](REQUIREMENTS_MATRIX.md) | 31 требование: статус, код, тесты, что осталось | Владелец, эксперт |
 | [REMAINING_BLOCKERS.md](REMAINING_BLOCKERS.md) | Внешние препятствия и вопросы владельцу с последствиями | Владелец |
+| [IMPLEMENTATION_PROGRESS.md](IMPLEMENTATION_PROGRESS.md) | Что сделал каждый исполнитель | Владелец |
 | [MASTER_CHECKLIST.md](MASTER_CHECKLIST.md) | Реестр работ, решения, долги | Команда |
 
 ## Программа
@@ -30,6 +32,8 @@
 | [TEST_PROGRAM.md](TEST_PROGRAM.md) | Что проверяем, критерии, результаты, что впереди | Владелец, эксперт |
 | [TEST_METHODOLOGY.md](TEST_METHODOLOGY.md) | Стенд, шаги и команды | Испытатель |
 | [FORECAST_ACCURACY_REPORT.md](FORECAST_ACCURACY_REPORT.md) | Точность прогноза, проверка файла клиента | Эксперт, аналитик |
+| [TEST_PROTOCOLS.md](TEST_PROTOCOLS.md) | Протоколы итоговой серии | Эксперт, владелец |
+| [QA_ACCEPTANCE.md](QA_ACCEPTANCE.md) | Приёмка сценариев в браузере | Эксперт, владелец |
 | [PERFORMANCE_REPORT.md](PERFORMANCE_REPORT.md) | Скорость сервера | Эксперт, разработчик |
 | [SECURITY_REPORT.md](SECURITY_REPORT.md) | Проверка безопасности и остаточные риски | Эксперт, безопасность клиента |
 | [BACKUP_RESTORE_REPORT.md](BACKUP_RESTORE_REPORT.md) | Копии, восстановление, обновление | Администратор |
@@ -75,4 +79,4 @@
 
 Оформление интерфейса описано отдельно: [правила дизайна](../design-system/DESIGN_GOVERNANCE.md).
 
-Проверка бизнес-плана от 30.12.2026, на которую ссылается матрица, в эту ветку не внесена. Протоколы итоговых испытаний и общий отчёт команды появятся после приёмки QA.
+Проверка бизнес-плана от 30.12.2026, на которую ссылается матрица, лежит в рабочей папке владельца и в ветку не внесена.
