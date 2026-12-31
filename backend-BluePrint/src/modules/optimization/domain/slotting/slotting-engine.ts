@@ -8,6 +8,7 @@ import {
   XyzClass,
   classifyAbcXyz,
 } from './abc-xyz';
+import { ProductSize, Size, sizeRefusal } from '../../../inventory/domain/cell-fit';
 import { hungarian } from './hungarian';
 
 // ── Types ───────────────────────────────────────────────────────────────────────
@@ -20,6 +21,8 @@ export interface SlotCell {
   level: string | null;
   maxWeightKg: number | null;
   maxVolumeM3: number | null;
+  /** Inner size, cm. */
+  size: Size | null;
 }
 
 export interface SlotSku extends SkuDemand {
@@ -29,6 +32,8 @@ export interface SlotSku extends SkuDemand {
   stockVolumeM3: number | null;
   /** Weight of one unit — drives ergonomics (lifting) rules. */
   unitWeightKg: number | null;
+  /** Size of one unit, cm. */
+  size: ProductSize | null;
   /** Why the goods must stay where they are now (reserved, already moving); they still count in ABC. */
   fixed?: string;
 }
@@ -48,6 +53,9 @@ export interface ErgonomicRules {
   goldenFrom: number;
   goldenTo: number;
 }
+
+/** By the height of the shelf: gold is easy to reach, silver is one level away from it, bronze is the rest. */
+export type ErgoZone = 'GOLD' | 'SILVER' | 'BRONZE';
 
 export interface Violation {
   code: string;
@@ -70,8 +78,12 @@ export interface SlottingMove {
   toCellId: string;
   fromCode: string;
   toCode: string;
-  /** Travel saved inside the observation window, metres. */
+  picks: number;
+  /** Travel saved inside the observation window, metres. Below zero when the move is made for another reason. */
   savedTravelM: number;
+  /** What the choice was made by: saved travel plus the easier shelf and the corrected placement, metres. */
+  gainM: number;
+  reason: string;
   warnings: Violation[];
 }
 
@@ -93,6 +105,11 @@ export interface SlottingPlan {
     xyz: XyzClass;
     cv: number | null;
     picks: number;
+    reason: string;
+    /** Null: the goods lie in a cell that is not planned. */
+    zone: ErgoZone | null;
+    /** What is wrong with the place where the goods lie now. */
+    warnings: Violation[];
   }>;
   baselineTravelM: number;
   proposedTravelM: number;
@@ -155,6 +172,15 @@ export const DEFAULT_RULES: ErgonomicRules = {
 /** Relocating volatile SKUs is costlier/riskier → require a proportionally bigger saving. */
 const XYZ_HYSTERESIS: Record<XyzClass, number> = { X: 1, Y: 1.5, Z: 2.5 };
 const FORBIDDEN = 1e9;
+/** Reaching up or bending down for one pick, as metres of walking. An assumption of the model, not a measurement. */
+const ZONE_EFFORT: Record<ErgoZone, number> = { GOLD: 0, SILVER: 2, BRONZE: 5 };
+/** Goods that must not lie where they are (too heavy for the height, too big or heavy for the cell) move first. */
+const MISPLACED = 1000;
+const ZONE_NAME: Record<ErgoZone, [is: string, insteadOf: string]> = {
+  GOLD: ['золотая', 'золотой'],
+  SILVER: ['серебряная', 'серебряной'],
+  BRONZE: ['бронзовая', 'бронзовой'],
+};
 
 // ── Geometry ────────────────────────────────────────────────────────────────────
 
@@ -178,6 +204,14 @@ export function cellDistance(cell: SlotCell, layout: LayoutParams): number {
 
 export function cellLevel(cell: SlotCell): number {
   return Math.max(ordinal(cell.level, 1), 1);
+}
+
+/** With one or two levels every shelf is within reach. */
+export function cellZone(cell: SlotCell, maxLevel: number, rules: ErgonomicRules): ErgoZone {
+  const level = cellLevel(cell);
+  const away = Math.max(rules.goldenFrom - level, level - rules.goldenTo, 0);
+  if (maxLevel < 3 || away === 0) return 'GOLD';
+  return away === 1 ? 'SILVER' : 'BRONZE';
 }
 
 // ── Two-level validation ────────────────────────────────────────────────────────
@@ -214,7 +248,17 @@ export function validatePlacement(
     });
   }
 
+  const tooBig = sizeRefusal(sku.size, cell.size, cell.code);
+  if (tooBig) hard.push({ code: 'TOO_BIG', message: tooBig });
+
   // Level 2 — soft (ergonomic) constraints
+  if (!sku.size || !cell.size) {
+    const missing = [!sku.size && 'товара', !cell.size && 'ячейки'].filter(Boolean).join(' и ');
+    soft.push({
+      code: 'DIMENSIONS_UNKNOWN',
+      message: `Не указаны размеры ${missing}: проверьте, что товар поместится`,
+    });
+  }
   if (
     (cell.maxWeightKg != null && sku.stockWeightKg == null) ||
     (cell.maxVolumeM3 != null && sku.stockVolumeM3 == null)
@@ -231,7 +275,7 @@ export function validatePlacement(
       message: `Единица весит ${sku.unitWeightKg} кг, а ярус ${level} выше допустимого для тяжёлых: ${rules.maxHeavyLevel}`,
     });
   }
-  if (abc === 'A' && maxLevel >= 3 && (level < rules.goldenFrom || level > rules.goldenTo)) {
+  if (abc === 'A' && cellZone(cell, maxLevel, rules) !== 'GOLD') {
     soft.push({
       code: 'FAST_MOVER_OUTSIDE_GOLDEN_ZONE',
       message: `Ходовой товар на ярусе ${level}, удобные ярусы: ${rules.goldenFrom}–${rules.goldenTo}`,
@@ -239,6 +283,10 @@ export function validatePlacement(
   }
   return { hard, soft };
 }
+
+/** The plan never sends goods where the database refuses them or where lifting them is not safe. */
+export const canPlanInto = (check: PlacementCheck): boolean =>
+  !check.hard.length && !check.soft.some((v) => v.code === 'HEAVY_ABOVE_WAIST');
 
 // ── Planner ─────────────────────────────────────────────────────────────────────
 
@@ -251,10 +299,8 @@ export function planSlotting(input: SlottingInput): SlottingPlan {
 
   const cellById = new Map(input.cells.map((c) => [c.cellId, c]));
   const skipped: SlottingPlan['skippedSkus'] = [];
-  const skus: SlotSku[] = [];
   for (const s of input.skus) {
     const planned = cellById.has(s.currentCellId);
-    if (planned) skus.push(s);
     if (!planned || s.fixed)
       skipped.push({
         productId: s.productId,
@@ -263,10 +309,17 @@ export function planSlotting(input: SlottingInput): SlottingPlan {
       });
   }
 
-  const { items: classified, matrix } = classifyAbcXyz(skus, thresholds);
+  // Every product with stock counts in ABC, also one whose cell is not planned.
+  const { items: all, matrix } = classifyAbcXyz(input.skus, thresholds);
+  const classified = all.filter((c) => cellById.has(c.item.currentCellId));
   const maxLevel = input.cells.reduce((m, c) => Math.max(m, cellLevel(c)), 1);
   const dist = new Map(input.cells.map((c) => [c.cellId, cellDistance(c, layout)]));
   const travel = (picks: number, cellId: string): number => picks * 2 * (dist.get(cellId) ?? 0);
+
+  const zones = new Map(input.cells.map((c) => [c.cellId, cellZone(c, maxLevel, rules)]));
+  /** Work of one pick from the cell, metres. The same for every product, so it also ranks the cells. */
+  const effort = (cellId: string): number =>
+    2 * dist.get(cellId)! + ZONE_EFFORT[zones.get(cellId)!];
 
   const n = classified.length;
   const cells = input.cells;
@@ -309,18 +362,20 @@ export function planSlotting(input: SlottingInput): SlottingPlan {
   };
   const cellIndex = new Map(cells.map((c, idx) => [c.cellId, idx]));
   const currentIdx = classified.map((c) => cellIndex.get(c.item.currentCellId)!);
+  const misplaced = currentIdx.map((j, i) => !canPlanInto(check(i, j)));
 
   let assignment: number[];
 
   if (exact && n > 0) {
     const cost: number[][] = classified.map((c, i) =>
       cells.map((cell, j) => {
-        if (j === currentIdx[i]) return travel(c.item.picks, cell.cellId); // reality is always allowed
-        if (c.item.fixed || check(i, j).hard.length) return FORBIDDEN;
+        const work = c.item.picks * effort(cell.cellId);
+        if (j === currentIdx[i]) return work + (misplaced[i] ? MISPLACED : 0); // reality is always allowed
+        if (c.item.fixed || !canPlanInto(check(i, j))) return FORBIDDEN;
         // Relocation has a price (labour + risk); volatile SKUs pay more. A move therefore
         // happens only if its travel saving beats that price — ties never cause churn.
         const price = Math.max(minSavings, 1e-3) * XYZ_HYSTERESIS[c.xyz];
-        return travel(c.item.picks, cell.cellId) + price;
+        return work + price;
       }),
     );
     assignment = hungarian(cost);
@@ -330,7 +385,7 @@ export function planSlotting(input: SlottingInput): SlottingPlan {
     assignment = new Array(n).fill(-1);
     const byDistance = cells
       .map((_, j) => j)
-      .sort((a, b) => dist.get(cells[a].cellId)! - dist.get(cells[b].cellId)!);
+      .sort((a, b) => effort(cells[a].cellId) - effort(cells[b].cellId));
     const rank = new Array<number>(cells.length);
     byDistance.forEach((j, at) => (rank[j] = at));
     const owned = new Set(currentIdx);
@@ -339,10 +394,12 @@ export function planSlotting(input: SlottingInput): SlottingPlan {
     // `classified` is already sorted by picks desc
     for (let i = 0; i < n; i++) {
       const own = currentIdx[i];
+      // Misplaced goods take the best allowed cell, even one that is farther.
+      const worst = misplaced[i] ? Infinity : rank[own];
       let at = -1;
       if (!classified[i].item.fixed)
-        at = free.findIndex((j) => rank[j] > rank[own] || !check(i, j).hard.length);
-      if (at < 0 || rank[free[at]] > rank[own]) {
+        at = free.findIndex((j) => rank[j] > worst || canPlanInto(check(i, j)));
+      if (at < 0 || rank[free[at]] > worst) {
         assignment[i] = own;
         continue;
       }
@@ -357,8 +414,9 @@ export function planSlotting(input: SlottingInput): SlottingPlan {
   const occupant = new Map<number, number>();
   assignment.forEach((j, i) => occupant.set(j, i));
   const saving = (i: number): number =>
-    travel(classified[i].item.picks, cells[currentIdx[i]].cellId) -
-    travel(classified[i].item.picks, cells[assignment[i]].cellId);
+    classified[i].item.picks *
+      (effort(cells[currentIdx[i]].cellId) - effort(cells[assignment[i]].cellId)) +
+    (misplaced[i] ? MISPLACED : 0);
   let changed = true;
   while (changed) {
     changed = false;
@@ -378,6 +436,20 @@ export function planSlotting(input: SlottingInput): SlottingPlan {
     }
   }
 
+  const moveReason = (i: number, from: SlotCell, to: SlotCell): string => {
+    const now = check(i, currentIdx[i]);
+    const closer = dist.get(from.cellId)! - dist.get(to.cellId)!;
+    const [was, will] = [zones.get(from.cellId)!, zones.get(to.cellId)!];
+    const parts = [
+      now.hard[0]?.message ?? (misplaced[i] && 'тяжёлый товар переезжает на безопасную высоту'),
+      closer > 0 && classified[i].item.picks > 0 && `ближе к отгрузке на ${round(closer)} м`,
+      ZONE_EFFORT[will] < ZONE_EFFORT[was] &&
+        `${ZONE_NAME[will][0]} зона вместо ${ZONE_NAME[was][1]}`,
+    ].filter(Boolean);
+    const text = parts.join('; ') || 'освобождает ячейку для более ходового товара';
+    return text[0].toUpperCase() + text.slice(1);
+  };
+
   // Build the report
   const moves: SlottingMove[] = [];
   let baseline = 0;
@@ -385,7 +457,7 @@ export function planSlotting(input: SlottingInput): SlottingPlan {
   const blocked: BlockedCandidate[] = [];
   let ideal = -1;
   for (let j = 0; j < cells.length; j++) {
-    if (ideal === -1 || dist.get(cells[j].cellId)! < dist.get(cells[ideal].cellId)!) ideal = j;
+    if (ideal === -1 || effort(cells[j].cellId) < effort(cells[ideal].cellId)) ideal = j;
   }
   classified.forEach((c, i) => {
     const from = cells[currentIdx[i]];
@@ -403,14 +475,17 @@ export function planSlotting(input: SlottingInput): SlottingPlan {
         toCellId: to.cellId,
         fromCode: from.code,
         toCode: to.code,
+        picks: c.item.picks,
         savedTravelM: round(travel(c.item.picks, from.cellId) - travel(c.item.picks, to.cellId)),
+        gainM: round(saving(i)),
+        reason: moveReason(i, from, to),
         warnings: check(i, assignment[i]).soft,
       });
     }
 
     // Which SKUs were stopped by a hard constraint from taking their ideal cell?
     if (c.item.picks > 0) {
-      if (ideal !== -1 && dist.get(cells[ideal].cellId)! < dist.get(to.cellId)!) {
+      if (ideal !== -1 && effort(cells[ideal].cellId) < effort(to.cellId)) {
         const v = check(i, ideal);
         if (v.hard.length) {
           blocked.push({
@@ -425,18 +500,25 @@ export function planSlotting(input: SlottingInput): SlottingPlan {
     }
   });
 
-  moves.sort((a, b) => b.savedTravelM - a.savedTravelM);
+  moves.sort((a, b) => b.gainM - a.gainM);
   return {
     algorithm: exact ? 'HUNGARIAN' : 'GREEDY',
     matrix,
-    classified: classified.map((c: Classified<SlotSku>) => ({
-      productId: c.item.productId,
-      sku: c.item.sku,
-      abc: c.abc,
-      xyz: c.xyz,
-      cv: Number.isFinite(c.cv) ? round(c.cv) : null,
-      picks: c.item.picks,
-    })),
+    classified: all.map((c: Classified<SlotSku>) => {
+      const cell = cellById.get(c.item.currentCellId);
+      const now = cell && validatePlacement(c.item, cell, c.abc, maxLevel, rules);
+      return {
+        productId: c.item.productId,
+        sku: c.item.sku,
+        abc: c.abc,
+        xyz: c.xyz,
+        cv: Number.isFinite(c.cv) ? round(c.cv) : null,
+        picks: c.item.picks,
+        reason: c.reason,
+        zone: cell ? zones.get(cell.cellId)! : null,
+        warnings: now ? [...now.hard, ...now.soft] : [],
+      };
+    }),
     baselineTravelM: round(baseline),
     proposedTravelM: round(proposed),
     savedTravelM: round(baseline - proposed),

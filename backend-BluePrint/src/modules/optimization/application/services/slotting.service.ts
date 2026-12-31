@@ -2,13 +2,15 @@ import { Injectable } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { AppException } from '../../../../shared/exceptions/app.exception';
 import { Sql } from '../../../inventory/application/services/stock-move';
-import { classifyAbcXyz } from '../../domain/slotting/abc-xyz';
+import { cellSize, productSize } from '../../../inventory/domain/cell-fit';
+import { classifyAbcXyz, weeklyUnits, WINDOW_DAYS } from '../../domain/slotting/abc-xyz';
 import {
   PlacementCheck,
   SlotCell,
   SlotSku,
   SlottingMove,
   SlottingPlan,
+  canPlanInto,
   cellLevel,
   planSlotting,
   validatePlacement,
@@ -20,6 +22,7 @@ import {
   confirmPlan,
   planFingerprint,
 } from './slotting-command';
+import { DEFAULT_SLOTTING, rulesOf, SlottingSettings, thresholdsOf } from './slotting-settings';
 import { createNextStep, lockWarehousePlans, openSlottingSteps } from './slotting-chain';
 import { rowsOf } from '../../../../shared/database/rows-of';
 import { ApplySlottingDto, SlottingQueryDto } from '../dto/optimization.dto';
@@ -33,10 +36,23 @@ const sqlOf = (db: DataSource | EntityManager): Sql => ({
   query: async (text, params) => rowsOf(await db.query(text, params)),
 });
 
+interface StockRow {
+  product_id: string;
+  cell_id: string;
+  quantity: string;
+  reserved: string;
+  sku: string;
+  weight: string | null;
+  volume: string | null;
+  is_active: boolean;
+  attributes: Record<string, unknown>;
+}
+
 type OpenStep = Awaited<ReturnType<typeof openSlottingSteps>>[number];
 type SizedMove = SlottingMove & { quantity: number };
 
 interface Context {
+  settings: SlottingSettings;
   skus: SlotSku[];
   cells: SlotCell[];
   /** Empty storage cells that no open task uses. */
@@ -46,6 +62,8 @@ interface Context {
   quantityByProduct: Map<string, number>;
   /** Unfinished relocations of earlier plans. */
   open: OpenStep[];
+  /** Storage cells without an aisle or a bay: the model cannot tell how far they are. */
+  unaddressedCells: number;
 }
 
 export interface SlottingMoveView extends SlottingMove {
@@ -64,8 +82,34 @@ export interface SlottingMoveView extends SlottingMove {
 export type SlottingPlanView = Omit<SlottingPlan, 'moves'> & {
   planId: string;
   applicable: number;
+  unaddressedCells: number;
   moves: SlottingMoveView[];
 };
+
+/** Relocations finished within the window: what the plan promised for the days since then, and what came out. */
+export interface SlottingEffect {
+  relocations: number;
+  windowDays: number;
+  /** Metres. Distances are of the model in both; the fact is the number of picks from the new cell. */
+  forecastM: number;
+  actualM: number;
+  forecastPicks: number;
+  actualPicks: number;
+}
+
+/**
+ * Pick lines and units per week of the window: 90 whole days of the organization, today is not over and does not
+ * count. Week 0 ends yesterday. $1 tenant, $2 warehouse; `today` is a date expression.
+ */
+export function demandSql(today = LOCAL_TODAY): string {
+  const day = localDay('COALESCE(completed_at, created_at)');
+  return `
+    SELECT product_id, (${today} - 1 - ${day}) / 7 AS week, COUNT(*) AS picks, SUM(quantity) AS units
+    FROM inventory_movements
+    WHERE tenant_id = $1 AND warehouse_id = $2 AND type = 'OUTBOUND' AND status = 'COMPLETED'
+      AND ${day} >= ${today} - ${WINDOW_DAYS} AND ${day} < ${today}
+    GROUP BY product_id, 2`;
+}
 
 const DEFAULT_LIMIT = 20;
 
@@ -80,21 +124,28 @@ function selectChains(plan: SlottingPlan, ctx: Context, limit = DEFAULT_LIMIT) {
   const skus = new Map(ctx.skus.map((s) => [s.productId, s]));
   const chains = buildChains(moves, (move) => {
     const sku = skus.get(move.productId)!;
-    const at = buffers.findIndex((c) => validatePlacement(sku, c, move.abc, 1).hard.length === 0);
+    const at = buffers.findIndex((c) =>
+      canPlanInto(validatePlacement(sku, c, move.abc, 1, rulesOf(ctx.settings))),
+    );
     return at < 0 ? null : buffers.splice(at, 1)[0].cellId;
   });
 
   const reasons = new Map<string, string>();
   const chosen: ChainPlan<SizedMove>[] = [];
-  const saving = (c: ChainPlan<SizedMove>) => c.steps.reduce((sum, m) => sum + m.savedTravelM, 0);
+  // A product that waits in a buffer has two steps but one gain.
+  const gain = (c: ChainPlan<SizedMove>) =>
+    [...new Map(c.steps.map((m) => [m.productId, m.gainM])).values()].reduce(
+      (sum, m) => sum + m,
+      0,
+    );
   const products = (c: ChainPlan<SizedMove>) => new Set(c.steps.map((m) => m.productId));
   let count = 0;
-  for (const chain of chains.sort((a, b) => saving(b) - saving(a))) {
+  for (const chain of chains.sort((a, b) => gain(b) - gain(a))) {
     const ids = products(chain);
     let reason = '';
     if (chain.blocked)
       reason = 'Товары меняются местами, а свободной подходящей ячейки для обмена нет';
-    else if (saving(chain) <= 0) reason = 'Перемещение не сокращает пробег';
+    else if (gain(chain) <= 0) reason = 'Перемещение не даёт выигрыша';
     else if (count > 0 && count + ids.size > limit) reason = 'Войдёт в следующий план';
     if (reason) {
       for (const id of ids) reasons.set(id, reason);
@@ -110,6 +161,96 @@ function selectChains(plan: SlottingPlan, ctx: Context, limit = DEFAULT_LIMIT) {
 export class SlottingService {
   constructor(private readonly dataSource: DataSource) {}
 
+  async settings(tenantId: string, warehouseId: string): Promise<SlottingSettings> {
+    return this.readSettings(sqlOf(this.dataSource), tenantId, warehouseId);
+  }
+
+  private async readSettings(
+    sql: Sql,
+    tenantId: string,
+    warehouseId: string,
+  ): Promise<SlottingSettings> {
+    const [row] = (await sql.query(
+      `SELECT abc_a_pct AS "abcAPct", abc_b_pct AS "abcBPct", xyz_x_pct AS "xyzXPct", xyz_y_pct AS "xyzYPct",
+              heavy_kg::float8 AS "heavyKg", max_heavy_level AS "maxHeavyLevel",
+              golden_from AS "goldenFrom", golden_to AS "goldenTo"
+       FROM slotting_settings WHERE tenant_id = $1 AND warehouse_id = $2`,
+      [tenantId, warehouseId],
+    )) as SlottingSettings[];
+    return row ?? DEFAULT_SLOTTING;
+  }
+
+  async saveSettings(
+    tenantId: string,
+    warehouseId: string,
+    s: SlottingSettings,
+  ): Promise<SlottingSettings> {
+    if (s.abcAPct >= s.abcBPct)
+      throw AppException.unprocessable('Порог класса A должен быть меньше порога класса B');
+    if (s.xyzXPct >= s.xyzYPct)
+      throw AppException.unprocessable('Порог класса X должен быть меньше порога класса Y');
+    if (s.goldenFrom > s.goldenTo)
+      throw AppException.unprocessable('Нижний ярус золотой зоны должен быть не выше верхнего');
+    const saved = await sqlOf(this.dataSource).query(
+      `INSERT INTO slotting_settings (tenant_id, warehouse_id, abc_a_pct, abc_b_pct, xyz_x_pct, xyz_y_pct,
+                                      heavy_kg, max_heavy_level, golden_from, golden_to)
+       SELECT tenant_id, id, $3, $4, $5, $6, $7, $8, $9, $10 FROM warehouses WHERE tenant_id = $1 AND id = $2
+       ON CONFLICT (tenant_id, warehouse_id) DO UPDATE SET abc_a_pct = EXCLUDED.abc_a_pct,
+         abc_b_pct = EXCLUDED.abc_b_pct, xyz_x_pct = EXCLUDED.xyz_x_pct, xyz_y_pct = EXCLUDED.xyz_y_pct,
+         heavy_kg = EXCLUDED.heavy_kg, max_heavy_level = EXCLUDED.max_heavy_level,
+         golden_from = EXCLUDED.golden_from, golden_to = EXCLUDED.golden_to, updated_at = now()
+       RETURNING warehouse_id`,
+      [
+        tenantId,
+        warehouseId,
+        s.abcAPct,
+        s.abcBPct,
+        s.xyzXPct,
+        s.xyzYPct,
+        s.heavyKg,
+        s.maxHeavyLevel,
+        s.goldenFrom,
+        s.goldenTo,
+      ],
+    );
+    if (!saved.length) throw AppException.notFound('Warehouse', warehouseId, 'Склад не найден');
+    return this.settings(tenantId, warehouseId);
+  }
+
+  /** Forecast and fact of finished relocations. A relocation counts until the product is moved again. */
+  async effect(tenantId: string, warehouseId: string): Promise<SlottingEffect> {
+    const [row] = (await sqlOf(this.dataSource).query(
+      `WITH moved AS (
+         SELECT product_id, to_cell_id, completed_at,
+                (metadata->>'savedTravelM')::float8 AS saved,
+                (metadata->'slotting'->'steps'->0->>'picks')::float8 AS picks,
+                LEAD(completed_at, 1, now()) OVER (PARTITION BY product_id ORDER BY completed_at, id) AS until
+         FROM tasks
+         WHERE tenant_id = $1 AND warehouse_id = $2 AND type = 'TRANSFER' AND status = 'COMPLETED'
+           AND metadata->>'source' = 'dynamic-slotting' AND completed_at >= now() - make_interval(days => ${WINDOW_DAYS})
+       ), compared AS (
+         SELECT saved / picks AS per_pick, picks * EXTRACT(EPOCH FROM until - completed_at) / 86400 / ${WINDOW_DAYS} AS forecast,
+                (SELECT count(*) FROM inventory_movements m
+                 WHERE m.tenant_id = $1 AND m.warehouse_id = $2 AND m.type = 'OUTBOUND' AND m.status = 'COMPLETED'
+                   AND m.product_id = moved.product_id AND m.from_cell_id = moved.to_cell_id
+                   AND m.completed_at > moved.completed_at AND m.completed_at <= moved.until) AS actual
+         FROM moved WHERE picks > 0 AND saved <> 0
+       )
+       SELECT count(*)::int AS relocations, COALESCE(SUM(per_pick * forecast), 0)::float8 AS "forecastM",
+              COALESCE(SUM(per_pick * actual), 0)::float8 AS "actualM",
+              COALESCE(SUM(forecast), 0)::float8 AS "forecastPicks", COALESCE(SUM(actual), 0)::int AS "actualPicks"
+       FROM compared`,
+      [tenantId, warehouseId],
+    )) as Array<Omit<SlottingEffect, 'windowDays'>>;
+    return {
+      ...row,
+      windowDays: WINDOW_DAYS,
+      forecastM: Math.round(row.forecastM),
+      actualM: Math.round(row.actualM),
+      forecastPicks: Math.round(row.forecastPicks),
+    };
+  }
+
   /** ABC/XYZ matrix + travel-minimising relocation plan (dry run). */
   async plan(
     tenantId: string,
@@ -123,6 +264,7 @@ export class SlottingService {
       ...plan,
       planId: planFingerprint(chosen.flatMap((c) => c.steps)),
       applicable: count,
+      unaddressedCells: ctx.unaddressedCells,
       moves: [
         ...moves.map((m) => ({
           ...m,
@@ -154,7 +296,10 @@ export class SlottingService {
         toCellId: last.toCellId,
         fromCode: ctx.codes.get(steps[0].fromCellId) ?? '',
         toCode: ctx.codes.get(last.toCellId) ?? '',
+        picks: known?.picks ?? 0,
         savedTravelM: steps.reduce((sum, s) => sum + s.savedTravelM, 0),
+        gainM: 0,
+        reason: 'Уже перемещается по прежнему плану',
         warnings: [],
         quantity: ctx.quantityByProduct.get(productId) ?? 0,
         openTask: true,
@@ -172,12 +317,14 @@ export class SlottingService {
     q: SlottingQueryDto,
   ): Promise<{ ctx: Context; plan: SlottingPlan }> {
     const started = Date.now();
-    const ctx = await this.loadContext(sql, tenantId, warehouseId, q.windowWeeks ?? 12);
+    const ctx = await this.loadContext(sql, tenantId, warehouseId);
     const plan = planSlotting({
       skus: ctx.skus,
       cells: ctx.cells,
       minSavingsM: q.minSavingsM,
       elapsedMs: Date.now() - started,
+      rules: rulesOf(ctx.settings),
+      thresholds: thresholdsOf(ctx.settings),
       layout: definedOnly({ aisleSpacing: q.aisleSpacing, bayLength: q.bayLength }),
     });
     return { ctx, plan };
@@ -190,16 +337,16 @@ export class SlottingService {
     productId: string,
     cellId: string,
   ): Promise<PlacementCheck & { allowed: boolean; abc: string; xyz: string }> {
-    const ctx = await this.loadContext(sqlOf(this.dataSource), tenantId, warehouseId, 12);
+    const ctx = await this.loadContext(sqlOf(this.dataSource), tenantId, warehouseId);
     const sku = ctx.skus.find((s) => s.productId === productId);
     if (!sku) throw AppException.notFound('Product stock', productId);
     const cell = ctx.cells.find((c) => c.cellId === cellId);
     if (!cell) throw AppException.notFound('Eligible storage cell', cellId);
 
-    const { items } = classifyAbcXyz(ctx.skus);
+    const { items } = classifyAbcXyz(ctx.skus, thresholdsOf(ctx.settings));
     const cls = items.find((i) => i.item.productId === productId)!;
     const maxLevel = ctx.cells.reduce((m, c) => Math.max(m, cellLevel(c)), 1);
-    const check = validatePlacement(sku, cell, cls.abc, maxLevel);
+    const check = validatePlacement(sku, cell, cls.abc, maxLevel, rulesOf(ctx.settings));
     return { ...check, allowed: check.hard.length === 0, abc: cls.abc, xyz: cls.xyz };
   }
 
@@ -247,12 +394,15 @@ export class SlottingService {
         [decision.planId, tenantId, warehouseId],
       );
       for (const chain of chosen) {
-        const steps = chain.steps.map(({ productId, fromCellId, toCellId, savedTravelM }) => ({
-          productId,
-          fromCellId,
-          toCellId,
-          savedTravelM,
-        }));
+        const steps = chain.steps.map(
+          ({ productId, fromCellId, toCellId, savedTravelM, picks }) => ({
+            productId,
+            fromCellId,
+            toCellId,
+            savedTravelM,
+            picks,
+          }),
+        );
         const refused = await createNextStep(sql, {
           tenantId,
           warehouseId,
@@ -267,15 +417,11 @@ export class SlottingService {
 
   // ── Data ──────────────────────────────────────────────────────────────────────
 
-  private async loadContext(
-    sql: Sql,
-    tenantId: string,
-    warehouseId: string,
-    windowWeeks: number,
-  ): Promise<Context> {
+  private async loadContext(sql: Sql, tenantId: string, warehouseId: string): Promise<Context> {
+    const settings = await this.readSettings(sql, tenantId, warehouseId);
     const cellRows: Array<Record<string, string | null>> = (await sql.query(
       `
-      SELECT c.id, c.code, c.aisle, c.bay, c.level, c.max_weight, c.max_volume
+      SELECT c.id, c.code, c.aisle, c.bay, c.level, c.max_weight, c.max_volume, c.length_cm, c.width_cm, c.height_cm
       FROM cells c JOIN zones z ON z.id = c.zone_id
       WHERE c.tenant_id = $1 AND c.warehouse_id = $2
         AND c.is_active = true AND z.is_active = true AND z.type = 'STORAGE'
@@ -285,53 +431,40 @@ export class SlottingService {
     )) as Array<Record<string, string | null>>;
 
     // Stock per (product, cell), all lots together, with unit weight / volume
-    const stockRows: Array<Record<string, string | null>> = (await sql.query(
+    const stockRows = (await sql.query(
       `
       SELECT ii.product_id, ii.cell_id, SUM(ii.quantity) AS quantity, SUM(ii.reserved_quantity) AS reserved,
-             p.sku, p.weight, p.volume
+             p.sku, p.weight, p.volume, p.is_active, p.attributes
       FROM inventory_items ii JOIN products p ON p.id = ii.product_id
       WHERE ii.tenant_id = $1 AND ii.warehouse_id = $2 AND ii.quantity > 0 AND ii.cell_id IS NOT NULL
       GROUP BY ii.product_id, ii.cell_id, p.id
       ORDER BY ii.product_id, ii.cell_id
       `,
       [tenantId, warehouseId],
-    )) as Array<Record<string, string | null>>;
+    )) as StockRow[];
 
-    // Demand over the rolling window: pick lines and weekly units
-    const demandRows: Array<Record<string, string>> = (await sql.query(
-      `
-      SELECT product_id,
-             FLOOR((${LOCAL_TODAY} - ${localDay('COALESCE(completed_at, created_at)')}) / 7)::int AS week,
-             COUNT(*) AS picks, SUM(quantity) AS units
-      FROM inventory_movements
-      WHERE tenant_id = $1 AND warehouse_id = $2 AND type = 'OUTBOUND' AND status = 'COMPLETED'
-        AND ${localDay('COALESCE(completed_at, created_at)')} > ${LOCAL_TODAY} - ($3::int * 7)
-      GROUP BY product_id, 2
-      `,
-      [tenantId, warehouseId, windowWeeks],
-    )) as Array<Record<string, string>>;
-
-    const demand = new Map<string, { picks: number; weekly: number[] }>();
-    for (const r of demandRows) {
-      const d = demand.get(r.product_id) ?? {
-        picks: 0,
-        weekly: new Array<number>(windowWeeks).fill(0),
-      };
-      d.picks += Number(r.picks);
-      const idx = windowWeeks - 1 - Number(r.week); // oldest → newest
-      if (idx >= 0 && idx < windowWeeks) d.weekly[idx] += Number(r.units);
-      demand.set(r.product_id, d);
+    const demandRows = (await sql.query(demandSql(), [tenantId, warehouseId])) as Array<{
+      product_id: string;
+      week: number;
+      picks: string;
+      units: string;
+    }>;
+    const demand = new Map<string, Array<{ week: number; picks: number; units: number }>>();
+    for (const { product_id, week, picks, units } of demandRows) {
+      const weeks = demand.get(product_id) ?? [];
+      weeks.push({ week, picks: Number(picks), units: Number(units) });
+      demand.set(product_id, weeks);
     }
 
     // Primary pick cell = the cell holding most units of the product; other cells stay fixed.
-    const best = new Map<string, Record<string, string | null>>();
+    const best = new Map<string, StockRow>();
     const quantityByProduct = new Map<string, number>();
     const productsIn = new Map<string, number>();
     for (const r of stockRows) {
-      const pid = r.product_id as string;
+      const pid = r.product_id;
       const cur = best.get(pid);
       if (!cur || Number(r.quantity) > Number(cur.quantity)) best.set(pid, r);
-      productsIn.set(r.cell_id as string, (productsIn.get(r.cell_id as string) ?? 0) + 1);
+      productsIn.set(r.cell_id, (productsIn.get(r.cell_id) ?? 0) + 1);
     }
 
     const open = await openSlottingSteps(sql, tenantId, warehouseId);
@@ -345,10 +478,12 @@ export class SlottingService {
       ...taskCells.map((r) => r.id),
       ...open.flatMap((step) => [step.fromCellId, step.toCellId]),
     ]);
-    const fixedReason = (pid: string, row: Record<string, string | null>): string | undefined => {
+    const fixedReason = (pid: string, row: StockRow): string | undefined => {
       if (moving.has(pid)) return 'Уже перемещается';
+      // The server refuses to move such goods.
+      if (!row.is_active) return 'Товар отключён в каталоге';
       if (Number(row.reserved) > 0) return 'Зарезервирован под заказ';
-      if (productsIn.get(row.cell_id as string)! > 1) return 'В ячейке несколько товаров';
+      if (productsIn.get(row.cell_id)! > 1) return 'В ячейке несколько товаров';
       if (busy.has(row.cell_id)) return 'По ячейке есть открытое задание';
       return undefined;
     };
@@ -359,22 +494,23 @@ export class SlottingService {
       quantityByProduct.set(pid, qty);
       const unitW = r.weight != null ? Number(r.weight) : null;
       const unitV = r.volume != null ? Number(r.volume) : null;
-      const d = demand.get(pid);
+      const weeks = demand.get(pid) ?? [];
       skus.push({
         productId: pid,
-        sku: r.sku as string,
-        picks: d?.picks ?? 0,
-        weeklyUnits: d?.weekly ?? new Array<number>(windowWeeks).fill(0),
-        currentCellId: r.cell_id as string,
+        sku: r.sku,
+        picks: weeks.reduce((sum, w) => sum + w.picks, 0),
+        weeklyUnits: weeklyUnits(weeks),
+        currentCellId: r.cell_id,
         stockWeightKg: unitW != null ? unitW * qty : null,
         stockVolumeM3: unitV != null ? unitV * qty : null,
         unitWeightKg: unitW,
+        size: productSize(r.attributes),
         fixed: fixedReason(pid, r),
       });
     }
 
     // Eligible: the main cell of one product alone, or an empty cell that no open task uses.
-    const mainCells = new Set([...best.values()].map((r) => r.cell_id as string));
+    const mainCells = new Set([...best.values()].map((r) => r.cell_id));
     const cells: SlotCell[] = cellRows
       .filter((c) => {
         const inside = productsIn.get(c.id as string) ?? 0;
@@ -388,14 +524,17 @@ export class SlottingService {
         level: c.level,
         maxWeightKg: c.max_weight != null ? Number(c.max_weight) : null,
         maxVolumeM3: c.max_volume != null ? Number(c.max_volume) : null,
+        size: cellSize({ length_cm: c.length_cm, width_cm: c.width_cm, height_cm: c.height_cm }),
       }));
     return {
+      settings,
       skus,
       cells,
       freeCells: cells.filter((c) => !productsIn.has(c.cellId)),
       codes: new Map(cellRows.map((c) => [c.id as string, c.code as string])),
       quantityByProduct,
       open,
+      unaddressedCells: cellRows.filter((c) => !c.aisle || !c.bay).length,
     };
   }
 }

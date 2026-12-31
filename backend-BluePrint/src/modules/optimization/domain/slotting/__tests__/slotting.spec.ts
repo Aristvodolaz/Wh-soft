@@ -1,4 +1,4 @@
-import { classifyAbcXyz, coefficientOfVariation } from '../abc-xyz';
+import { classifyAbcXyz, coefficientOfVariation, weeklyUnits } from '../abc-xyz';
 import { hungarian } from '../hungarian';
 import {
   SlotCell,
@@ -24,6 +24,7 @@ function cell(
     level: String(level),
     maxWeightKg: 1000,
     maxVolumeM3: 10,
+    size: { length: 100, width: 100, height: 100 },
     ...extra,
   };
 }
@@ -38,6 +39,7 @@ function sku(id: string, picks: number, cellId: string, extra: Partial<SlotSku> 
     stockWeightKg: 10,
     stockVolumeM3: 0.1,
     unitWeightKg: 1,
+    size: { length: 10, width: 10, height: 10, upright: false },
     ...extra,
   };
 }
@@ -105,6 +107,29 @@ describe('ABC/XYZ', () => {
         .flatMap((r) => Object.values(r))
         .reduce((s, v) => s + v, 0),
     ).toBe(4);
+  });
+
+  it('puts the 6 oldest of 90 days on the scale of a week', () => {
+    const steady = Array.from({ length: 90 }, (_, age) => ({
+      week: Math.floor(age / 7),
+      units: 2,
+    }));
+    expect(weeklyUnits(steady)).toEqual(Array(13).fill(14));
+    expect(weeklyUnits([])).toEqual(Array(13).fill(0));
+  });
+
+  it('explains the class in numbers and says when there is no history', () => {
+    const { items } = classifyAbcXyz([
+      { productId: 'a', sku: 'A', picks: 90, weeklyUnits: [10, 10] },
+      { productId: 'b', sku: 'B', picks: 10, weeklyUnits: [0, 4] },
+      { productId: 'c', sku: 'C', picks: 0, weeklyUnits: [0, 0] },
+    ]);
+    const text = items.map((i) => i.reason.replace(/\u00a0/g, ' '));
+    expect(text[0]).toBe(
+      'Строк отбора: 90 (90 % всех), входит в первые 80 % отборов. Спрос по неделям колеблется на 0 % (X — до 50 %).',
+    );
+    expect(text[1]).toContain('входит в отборы от 80 % до 95 %');
+    expect(text[2]).toBe('За 90 дней отгрузок не было. Класс CZ — до появления истории.');
   });
 
   it('cv of constant series is 0 and of zero series is Infinity', () => {
@@ -184,15 +209,82 @@ describe('planSlotting', () => {
     expect(plan.blocked.find((b) => b.productId === 'fast')!.reasons[0].code).toBe('OVER_WEIGHT');
   });
 
-  it('soft constraints surface as warnings on the move, not as blocks', () => {
+  it('never sends heavy goods above the safe height', () => {
     const levels = cells.map((c) =>
       c.cellId === 'A1' ? { ...c, level: '4' } : { ...c, level: '2' },
     );
     const skus = [sku('fast', 900, 'C4', { unitWeightKg: 30 }), sku('o', 1, 'B1')];
     const plan = planSlotting({ skus, cells: levels, minSavingsM: 1 });
     const fast = plan.moves.find((m) => m.productId === 'fast')!;
-    expect(fast.toCellId).toBe('A1');
-    expect(fast.warnings.map((w) => w.code)).toContain('HEAVY_ABOVE_WAIST');
+    expect(fast.toCellId).toBe('A2');
+    expect(fast.warnings).toEqual([]);
+  });
+
+  it.each([250, 0])(
+    'brings heavy goods down even without demand (exact solver up to %i)',
+    (exactLimit) => {
+      const two = [cell('top', 'A', 1, 5), cell('low', 'C', 4, 1)];
+      const plan = planSlotting({
+        skus: [sku('safe', 0, 'top', { unitWeightKg: 40 })],
+        cells: two,
+        exactLimit,
+      });
+      expect(plan.moves).toEqual([
+        expect.objectContaining({
+          toCellId: 'low',
+          reason: 'Тяжёлый товар переезжает на безопасную высоту; серебряная зона вместо бронзовой',
+        }),
+      ]);
+    },
+  );
+
+  it('gives the golden shelves of a rack to the goods picked most often', () => {
+    const rack = [1, 2, 3, 4, 5].map((level) => cell(`L${level}`, 'A', 1, level));
+    const skus = [
+      sku('rare', 10, 'L2'),
+      sku('often', 400, 'L5'),
+      sku('mid', 200, 'L4'),
+      sku('none', 0, 'L3'),
+    ];
+    for (const exactLimit of [250, 0]) {
+      const plan = planSlotting({ skus, cells: rack, exactLimit, minSavingsM: 1 });
+      const often = plan.moves.find((m) => m.productId === 'often');
+      // The greedy solver only fills free shelves: L1 is the best of them.
+      expect(often?.toCellId).toMatch(exactLimit ? /L[23]/ : /L1/);
+    }
+    const zones = planSlotting({ skus, cells: rack }).classified.map((c) => [c.productId, c.zone]);
+    expect(Object.fromEntries(zones)).toEqual({
+      rare: 'GOLD',
+      often: 'BRONZE',
+      mid: 'SILVER',
+      none: 'GOLD',
+    });
+  });
+
+  it('keeps goods out of a cell they do not go into, and moves them out of one', () => {
+    const long = { size: { length: 200, width: 30, height: 30, upright: false } };
+    const wide = cells.map((c) =>
+      c.cellId === 'B1' ? { ...c, size: { length: 250, width: 60, height: 60 } } : c,
+    );
+    const plan = planSlotting({ skus: [sku('pipe', 50, 'A1', long)], cells: wide });
+    expect(plan.moves).toEqual([
+      expect.objectContaining({
+        toCellId: 'B1',
+        reason: 'Товар 200×30×30 см не помещается в ячейку A-1-2: 100×100×100 см',
+      }),
+    ]);
+    expect(plan.moves[0].savedTravelM).toBeLessThan(0);
+    expect(planSlotting({ skus: [sku('pipe', 50, 'C4', long)], cells }).moves).toEqual([]);
+  });
+
+  it('warns about missing sizes but still plans', () => {
+    const plan = planSlotting({ skus: [sku('fast', 900, 'C4', { size: null })], cells });
+    expect(plan.moves[0].warnings).toEqual([
+      {
+        code: 'DIMENSIONS_UNKNOWN',
+        message: 'Не указаны размеры товара: проверьте, что товар поместится',
+      },
+    ]);
   });
 
   it('does not relocate volatile (Z) SKUs for marginal gains', () => {
