@@ -61,6 +61,18 @@ describe('CellStock', () => {
   });
 });
 
+it('keeps apart products and cells whose codes hold the separator', () => {
+  const odd = usual.map((m) => ({ ...m, productId: 'x|y' }));
+  const cells = new CellStock([
+    ...odd,
+    { ...move(91, 'in', 100), productId: 'x|y' },
+    { ...move(0, 'stock', 0, 'y|A'), productId: 'x' },
+  ]);
+  expect(cells.at('x|y', ORIGIN)?.stock).toBe(35);
+  expect(cells.hadStockout('x|y', ORIGIN, 7)).toBe(false);
+  expect(cells.hadStockout('x', ORIGIN, 7)).toBe(true);
+});
+
 describe('CellStock on a large warehouse', () => {
   it('keeps only the days something happened, and still knows the quiet ones', () => {
     // 60 000 cells with one count a year ago: a record per day would be 22 million.

@@ -3,9 +3,9 @@ import { fitHoltWinters, forecast } from '../domain/forecasting/holt-winters';
 import { rng, syntheticDemand } from '../domain/forecasting/synthetic-demand';
 
 /**
- * How the method of rare sales was chosen (docs/business-plan/FORECAST_ACCURACY_REPORT.md). Run by a developer:
+ * The experiment with rare sales, off in the live forecast (docs/business-plan/FORECAST_ACCURACY_REPORT.md). Run by a developer:
  *   npm run forecast:tuning                       settings on the tuning seeds, and behaviour when the demand changes
- *   npm run forecast:tuning -- --control 9101 9110   the chosen setting on seeds not looked at before
+ *   npm run forecast:tuning -- --control 9101 9110   the live forecast and the hybrid on seeds not looked at before
  */
 const TUNING = [101, 102, 103, 104, 105];
 const SHIFTS = [1.5, 2, 2.5, 3, 4, Infinity];
@@ -18,7 +18,7 @@ type Cell = { group: string; n: number; error: number };
 async function errors(
   seeds: number[],
   rareShift?: number,
-): Promise<{ skus: Cell[]; report: BacktestReport[] }> {
+): Promise<{ before: Cell[]; after: Cell[]; report: BacktestReport[] }> {
   const report: BacktestReport[] = [];
   for (const seed of seeds) {
     const rows = syntheticDemand(seed);
@@ -27,29 +27,29 @@ async function errors(
         own: [],
         loaded: rows.map((r) => ({ productId: r.sku, day: r.day, qty: r.qty })),
         products: new Map(rows.map((r) => [r.sku, { sku: r.sku, group: r.group }])),
-        fit: { rareShift },
+        rareShift,
       }),
     );
   }
-  const skus = report.flatMap((r) =>
-    r.skus.map((s) => ({
-      group: s.group,
-      n: s.depleted,
-      error: (s.methods.model.depletionError ?? 0) * s.depleted,
-    })),
-  );
-  return { skus, report };
+  const cells = (method: 'model' | 'hybrid') =>
+    report.flatMap((r) =>
+      r.skus.map((s) => ({
+        group: s.group,
+        n: s.depleted,
+        error: (s.methods[method].depletionError ?? 0) * s.depleted,
+      })),
+    );
+  return { before: cells('model'), after: cells('hybrid'), report };
 }
 const total = (cells: Cell[]) =>
   cells.reduce((s, c) => s + c.error, 0) / cells.reduce((s, c) => s + c.n, 0);
 
 async function control(seeds: number[]): Promise<void> {
-  const before = await errors(seeds, 0);
-  const after = await errors(seeds);
+  const { before, after, report } = await errors(seeds);
   const random = rng(1);
-  for (const group of ['', ...new Set(before.skus.map((s) => s.group))]) {
+  for (const group of ['', ...new Set(before.map((s) => s.group))]) {
     const pick = (cells: Cell[]) => cells.filter((c) => !group || c.group === group);
-    const [b, a] = [pick(before.skus), pick(after.skus)];
+    const [b, a] = [pick(before), pick(after)];
     if (!b.some((c) => c.n)) continue;
     const draws = Array.from({ length: 2000 }, () => {
       const at = b.map(() => Math.floor(random() * b.length));
@@ -59,18 +59,20 @@ async function control(seeds: number[]): Promise<void> {
       `${group || 'Все'}: до ${pct(total(b))}, после ${pct(total(a))}, разница ${pct(total(a) - total(b))} [${pct(draws[50])}; ${pct(draws[1949])}]`,
     );
   }
-  const sum = (key: 'depleted' | 'censored' | 'cases' | 'zeroDemand') =>
-    after.report.reduce((s, r) => s + r.total[key], 0);
+  const sum = (key: 'depleted' | 'censored' | 'cases' | 'zeroDemand' | 'urgent') =>
+    report.reduce((s, r) => s + r.total[key], 0);
   out(
-    `Опустела ${sum('depleted')}, не опустела ${sum('censored')}, пар ${sum('cases')}, без продаж ${sum('zeroDemand')}`,
+    `Опустела ${sum('depleted')}, не опустела ${sum('censored')}, пар ${sum('cases')}, без продаж ${sum('zeroDemand')}, за 36 ч опустела ${sum('urgent')}`,
   );
-  for (const [name, { report }] of Object.entries({ before, after })) {
+  for (const name of ['model', 'hybrid'] as const) {
     const avg = (get: (r: BacktestReport) => number | null) =>
       pct(mean(report.map((r) => get(r) ?? 0)));
     const model = (key: keyof BacktestReport['total']['methods']['model']) =>
-      avg((r) => r.total.methods.model[key]);
+      avg((r) => r.total.methods[name][key]);
+    const count = (key: 'tasks' | 'missed') =>
+      report.reduce((s, r) => s + (r.total.methods[name][key] ?? 0), 0);
     out(
-      `${name}: медиана ${model('depletionErrorMedian')}, до 11,4 % ${model('withinTarget')}, верно «дольше 7» ${model('censoredAgreed')}, спрос за неделю ${model('wapeWeek')}, раньше/позже ${model('early')}/${model('late')}; 7 дней ${avg((r) => r.total.methods.mean7.depletionError)}, 28 дней ${avg((r) => r.total.methods.mean28.depletionError)}, SBA ${avg((r) => r.total.methods.sba.depletionError)}, TSB ${avg((r) => r.total.methods.tsb.depletionError)}`,
+      `${name}: медиана ${model('depletionErrorMedian')}, до 11,4 % ${model('withinTarget')}, верно «дольше 7» ${model('censoredAgreed')}, спрос за неделю ${model('wapeWeek')}, раньше/позже ${model('early')}/${model('late')}; заданий ${count('tasks')}, опустела без задания ${count('missed')}; 7 дней ${avg((r) => r.total.methods.mean7.depletionError)}, 28 дней ${avg((r) => r.total.methods.mean28.depletionError)}, SBA ${avg((r) => r.total.methods.sba.depletionError)}, TSB ${avg((r) => r.total.methods.tsb.depletionError)}`,
     );
   }
 }
@@ -116,9 +118,9 @@ async function main(argv: string[]): Promise<void> {
     return;
   }
   for (const rareShift of [0, ...SHIFTS]) {
-    const { skus } = await errors(TUNING, rareShift);
+    const { after } = await errors(TUNING, rareShift);
     out(
-      `порог ${rareShift}: все ${pct(total(skus))}, редкий ${pct(total(skus.filter((s) => s.group === 'Редкий спрос')))}`,
+      `порог ${rareShift}: все ${pct(total(after))}, редкий ${pct(total(after.filter((s) => s.group === 'Редкий спрос')))}`,
     );
   }
   changes();
