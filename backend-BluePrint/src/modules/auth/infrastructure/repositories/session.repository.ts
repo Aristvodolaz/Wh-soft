@@ -12,6 +12,7 @@ export interface OpenAccess {
   read_warehouse_ids: string[] | null;
   subscription_status: string;
   trial_ends_at: Date | null;
+  license_ends_at: Date | null;
   is_active: boolean;
   activated_at: Date | null;
   plan_modules: string[] | null;
@@ -55,7 +56,7 @@ export class SessionRepository {
   async findOpenAccess(sid: string, userId: string, tenantId: string): Promise<OpenAccess | null> {
     const rows: OpenAccess[] = await this.repo.query(
       `SELECT u.email, u.role, u.can_write, u.read_warehouse_ids,
-              t.subscription_status, t.trial_ends_at, t.is_active, t.activated_at, t.plan_modules,
+              t.subscription_status, t.trial_ends_at, t.license_ends_at, t.is_active, t.activated_at, t.plan_modules,
               $4::boolean AND (u.role = 'SUPER_ADMIN' OR EXISTS (
                 SELECT 1 FROM platform_admins pa WHERE pa.user_id = u.id AND pa.revoked_at IS NULL
               )) AND NOT EXISTS (

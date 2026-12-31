@@ -64,11 +64,16 @@ describe('Platform administration (e2e)', () => {
     await app.close();
   });
 
+  // One sign-in per account: the sign-in limit counts every test of a full run from one address.
+  const tokens = new Map<string, string>();
   async function login(email: string): Promise<string> {
+    const known = tokens.get(email);
+    if (known) return known;
     const res = await request(app.getHttpServer())
       .post('/api/v1/auth/login')
       .send({ email, password, tenantSlug: `synthetic-e2e-p-${tag}` })
       .expect(200);
+    tokens.set(email, res.body.data.accessToken);
     return res.body.data.accessToken as string;
   }
 
@@ -94,6 +99,26 @@ describe('Platform administration (e2e)', () => {
     expect(res.body.data.permissions).toEqual(
       expect.arrayContaining(['ORGANIZATIONS_VIEW', 'PLATFORM_ADMINS_MANAGE']),
     );
+  });
+
+  it('shows the licence state and refuses a text that is not a signed licence', async () => {
+    const token = await login(`platform-${tag}@example.invalid`);
+    const url = `/api/v1/platform/organizations/${platformTenant}/license`;
+    const state = await request(app.getHttpServer())
+      .get(url)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(state.body.data).toMatchObject({ organizationId: platformTenant, licenses: [] });
+    const refused = await request(app.getHttpServer())
+      .post(url)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ license: 'INVLIC1.bm90LWEtbGljZW5zZQ.bm8', reason: 'проверка' });
+    expect(refused.status).toBeGreaterThanOrEqual(400);
+    expect(refused.body.code).toMatch(/^LICENSE_(NO_KEY|INVALID)$/);
+    await request(app.getHttpServer())
+      .get(url)
+      .set('Authorization', `Bearer ${await login(`tenant-${tag}@example.invalid`)}`)
+      .expect(403);
   });
 
   it('lists an organisation created through the API and finds it by search', async () => {

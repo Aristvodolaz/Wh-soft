@@ -45,6 +45,7 @@ export function SubscriptionDialog({
   const [untilDate, setUntilDate] = useState('')
   const [modules, setModules] = useState<PlanModule[]>([])
   const [zone, setZone] = useState(browserTimeZone)
+  const [license, setLicense] = useState('')
   const [reason, setReason] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -52,7 +53,7 @@ export function SubscriptionDialog({
   const [attemptKey, setAttemptKey] = useState(newActionKey)
 
   const selected = choice || options[0]?.value || ''
-  const action = toSubscriptionAction(selected, untilDate, modules, zone)
+  const action = toSubscriptionAction(selected, untilDate, modules, zone, license)
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -61,8 +62,9 @@ export function SubscriptionDialog({
     setNotice(null)
     try {
       const r = await act.mutateAsync({ id: organization.id, action, reason: reason.trim(), idempotencyKey: attemptKey })
-      setNotice(r.changed ? 'Изменение применено.' : 'Без изменений: организация уже в этом состоянии.')
+      setNotice(r.overLimit ? 'Лицензия установлена. Пользователей или складов больше, чем в ней указано: работа продолжается, но добавить новых нельзя.' : r.changed ? 'Изменение применено.' : 'Без изменений: организация уже в этом состоянии.')
       setReason('')
+      setLicense('')
       setAttemptKey(newActionKey())
     } catch (err) {
       setError(errorMessage(err))
@@ -85,6 +87,9 @@ export function SubscriptionDialog({
             <span className="text-neutral-600 dark:text-neutral-400">
               Пробный период до: {organization.trialEndsAt ? formatDate(organization.trialEndsAt) : '—'}
             </span>
+            {organization.licenseEndsAt && (
+              <span className="text-neutral-600 dark:text-neutral-400">Лицензия до: {formatDate(organization.licenseEndsAt)}</span>
+            )}
             <span className="text-neutral-600 dark:text-neutral-400">Тариф: {describePlan(organization.plan, organization.planModules)}</span>
             <span className="text-neutral-600 dark:text-neutral-400">Часовой пояс: {organization.timeZone}</span>
           </div>
@@ -117,6 +122,14 @@ export function SubscriptionDialog({
                   <p className="text-sm text-neutral-600 dark:text-neutral-400">
                     По нему считаются сутки в отчётах, прогнозах и на главной панели. Прошлые периоды тоже пересчитаются.
                   </p>
+                </>
+              )}
+              {selected === 'license' && (
+                <>
+                  <p className="text-sm text-neutral-600 dark:text-neutral-400">
+                    Номер организации для запроса лицензии: <code className="select-all break-all font-mono-sku text-xs">{organization.id}</code>
+                  </p>
+                  <Input label="Текст лицензии" value={license} onChange={(e) => setLicense(e.target.value)} required autoComplete="off" />
                 </>
               )}
               {selected.startsWith('plan:') && (
@@ -179,7 +192,7 @@ export function SubscriptionDialog({
                   <li key={h.id} className="rounded-md border border-neutral-200 px-3 py-2 dark:border-neutral-700">
                     <div className="font-medium text-neutral-900 dark:text-neutral-50">{HISTORY_LABELS[h.operation] ?? h.operation}</div>
                     <div className="text-neutral-600 dark:text-neutral-400">
-                      {formatDateTime(h.createdAt)} · {h.actorEmail ?? h.actorUserId}
+                      {formatDateTime(h.createdAt)} · {h.actorEmail ?? (/^[0-]+$/.test(h.actorUserId) ? 'система' : h.actorUserId)}
                     </div>
                     {(h.previousValues || h.newValues) && (
                       <div className="text-neutral-600 dark:text-neutral-400">{describeChange(h.previousValues, h.newValues)}</div>
@@ -210,6 +223,7 @@ export function describeChange(prev: Record<string, unknown> | null, next: Recor
     if (v && 'plan' in v) parts.push(describePlan(v.plan, v.modules))
     if (typeof v?.timeZone === 'string') parts.push(v.timeZone)
     if (typeof v?.trialEndsAt === 'string') parts.push(`до ${formatDate(v.trialEndsAt)}`)
+    if (typeof v?.licenseEndsAt === 'string') parts.push(`лицензия до ${formatDate(v.licenseEndsAt)}`)
     return parts.join(', ') || '—'
   }
   return `${show(prev)} → ${show(next)}`

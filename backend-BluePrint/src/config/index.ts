@@ -54,6 +54,9 @@ export const validationSchema = Joi.object({
     .when('TWO_FACTOR_REQUIRED', { is: 'true', then: Joi.required() }),
   TWO_FACTOR_REQUIRED: Joi.string().valid('true', 'false').empty('').default('false'),
 
+  /** true: plans, trial extensions and the commercial status come only from a signed licence. */
+  LICENSE_REQUIRED: Joi.string().valid('true', 'false').empty('').default('false'),
+
   // Mobile PIN
   MOBILE_PIN_EXPIRES_IN: Joi.string()
     .pattern(/^\d+[smhd]$/)

@@ -10,6 +10,7 @@ export interface KeyAccess {
   can_write: boolean;
   subscription_status: string;
   trial_ends_at: Date | null;
+  license_ends_at: Date | null;
   is_active: boolean;
   activated_at: Date | null;
 }
@@ -66,7 +67,7 @@ export class IntegrationKeysService {
     if (!/^inv_[A-Za-z0-9_-]{43}$/.test(key)) return null;
     return runAsSystem(async () => {
       const [row] = await this.db.query(
-        `SELECT k.id, k.tenant_id, k.can_write, t.subscription_status, t.trial_ends_at, t.is_active, t.activated_at
+        `SELECT k.id, k.tenant_id, k.can_write, t.subscription_status, t.trial_ends_at, t.license_ends_at, t.is_active, t.activated_at
            FROM integration_keys k JOIN tenants t ON t.id = k.tenant_id
           WHERE k.key_hash = $1 AND k.revoked_at IS NULL`,
         [hash(key)],

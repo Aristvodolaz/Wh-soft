@@ -7,9 +7,9 @@ import { ShiftList } from '../shift-list'
 import { StaffForm } from '../staff-form'
 import { WorkloadPanel } from '../workload-panel'
 
-const none = { completed: 0, failed: 0, factMinutes: 0, normMinutes: 0, speedPct: null, qualityPct: null }
+const none = { completed: 0, failed: 0, timed: 0, factMinutes: 0, normMinutes: 0, speedPct: null, qualityPct: null }
 const person = (name: string, over: Partial<EmployeeLive> = {}): EmployeeLive => ({
-  userId: name, name, shiftStart: '2026-12-24T05:00:00Z', shiftEnd: '2026-12-24T14:00:00Z',
+  queuedMinutes: 0, capacityMinutes: 100, userId: name, name, shiftStart: '2026-12-24T05:00:00Z', shiftEnd: '2026-12-24T14:00:00Z',
   current: null, queue: 0, loadPct: 10, idleMinutes: 0, alerts: [], shift: none, ...over,
 })
 const live = (employees: EmployeeLive[], over: Partial<WorkforceLive> = {}): WorkforceLive => ({

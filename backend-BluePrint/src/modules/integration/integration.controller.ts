@@ -27,11 +27,13 @@ import { ApiKeyGuard, IntegrationRequest } from './api-key.guard';
 import {
   CreateKeyDto,
   IntegrationOrderDto,
+  LogQueryDto,
   OrderFeedQueryDto,
   StockQueryDto,
   UpsertProductsDto,
 } from './integration.dto';
 import { IntegrationKeysService } from './integration-keys.service';
+import { IntegrationLogService } from './integration-log.service';
 import { IntegrationService } from './integration.service';
 
 /** Exchange with external systems. The contract is in docs/integration/API.md; integration.migrated.pg.spec.ts holds it. */
@@ -87,11 +89,20 @@ export class IntegrationController {
 @Roles(Role.SUPER_ADMIN)
 @Controller('integration-keys')
 export class IntegrationKeysController {
-  constructor(private readonly keys: IntegrationKeysService) {}
+  constructor(
+    private readonly keys: IntegrationKeysService,
+    private readonly journal: IntegrationLogService,
+  ) {}
 
   @Get()
   list(@CurrentUser() user: JwtPayload) {
     return this.keys.list(user.tenantId);
+  }
+
+  /** Exchange journal of the last 90 days. */
+  @Get('log')
+  log(@CurrentUser() user: JwtPayload, @Query() q: LogQueryDto) {
+    return this.journal.list(user.tenantId, q);
   }
 
   @Post()

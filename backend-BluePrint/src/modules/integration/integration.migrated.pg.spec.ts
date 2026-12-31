@@ -1,4 +1,6 @@
 import { randomUUID } from 'crypto';
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import { INestApplication } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
@@ -9,6 +11,9 @@ import jwtConfig from '../../config/jwt.config';
 import { runAsSystem, runRequest } from '../../shared/database/tenant-context';
 import { JwtAuthGuard } from '../../shared/guards/jwt-auth.guard';
 import { SubscriptionGuard } from '../../shared/subscription/subscription.guard';
+import { exchange } from '../../../test/integration/exchange-client';
+import { Test1cFile, toRequests } from '../../../test/integration/test-1c-adapter';
+import { IntegrationLogService } from './integration-log.service';
 import { IntegrationKeysService } from './integration-keys.service';
 
 /**
@@ -105,6 +110,7 @@ import { IntegrationKeysService } from './integration-keys.service';
             'orders',
             'inventory_items',
             'products',
+            'integration_log',
             'integration_keys',
           ]) {
             await sql(`DELETE FROM ${table} WHERE tenant_id = $1`, [t]);
@@ -261,6 +267,105 @@ import { IntegrationKeysService } from './integration-keys.service';
       expect(
         (await sql(`SELECT name FROM products WHERE tenant_id = $1 AND sku = 'A-1'`, [a]))[0].name,
       ).toBe('Болт М8');
+    });
+
+    const journal = (t: string, q = {}) =>
+      runAsSystem(async () => app.get(IntegrationLogService).list(t, q)) as Promise<
+        Record<string, unknown>[]
+      >;
+    /** The row is written after the answer has left. */
+    const row = async (t: string, wanted: Record<string, unknown>) => {
+      for (let i = 0; i < 50; i++) {
+        const found = (await journal(t)).find((r) =>
+          Object.entries(wanted).every(([k, v]) => r[k] === v),
+        );
+        if (found) return found;
+        await new Promise((done) => setTimeout(done, 50));
+      }
+      throw new Error(`no journal row ${JSON.stringify(wanted)}`);
+    };
+
+    it('the journal keeps refusals without the key, the body or the customer, and settles them on success', async () => {
+      const secret = 'Иванов Иван Иванович';
+      const bad = order({
+        number: 'ERP-400',
+        customerName: secret,
+        notes: secret,
+        items: [{ sku: 'LATE-1', quantity: 1 }],
+      });
+      await post(bad);
+      await post({ number: 'ERP-401', customerName: secret });
+      await put([{ sku: 'X', name: secret }], readA);
+      await get('stock?warehouse=NONE');
+      const open = await row(a, { reference: 'ERP-400', status: 422 });
+      expect(open).toMatchObject({
+        operation: 'POST orders',
+        keyName: 'ERP',
+        items: 1,
+        code: 'UNPROCESSABLE_ENTITY',
+        resolvedAt: null,
+      });
+      await row(a, { reference: 'ERP-401', status: 400 });
+      await row(a, { operation: 'PUT products', code: 'API_KEY_READ_ONLY' });
+      await row(a, { operation: 'GET stock', status: 404 });
+
+      await put([{ sku: 'LATE-1', name: 'Поздний' }]);
+      expect((await post(bad)).status).toBe(201);
+      await row(a, { reference: 'ERP-400', status: 201 });
+      const settled = async () =>
+        (await journal(a, { errors: 'true' })).every((r) => r.reference !== 'ERP-400');
+      for (let i = 0; i < 50 && !(await settled()); i++)
+        await new Promise((done) => setTimeout(done, 50));
+      expect(await settled()).toBe(true);
+
+      const stored = JSON.stringify(
+        await sql(`SELECT * FROM integration_log WHERE tenant_id = $1`, [a]),
+      );
+      for (const hidden of [secret, writeA, readA]) expect(stored).not.toContain(hidden);
+      expect(stored).not.toContain(
+        '"operation":"GET stock","reference":null,"items":null,"status":200',
+      );
+      expect((await journal(b)).every((r) => r.reference !== 'ERP-400')).toBe(true);
+      expect((await http().get('/api/v1/integration-keys/log')).status).toBe(401);
+    });
+
+    it('TEST adapter of 1C: what is refused is sent again after the correction, nothing doubles', async () => {
+      await app.listen(0, '127.0.0.1');
+      const { port } = app.getHttpServer().address();
+      const options = {
+        url: `http://127.0.0.1:${port}/api/v1/integration`,
+        key: writeA,
+        pauseMs: 1,
+      };
+      const example = readFileSync(
+        join(__dirname, '../../../test/integration/test-1c-example.json'),
+        'utf8',
+      );
+      const requests = toRequests(JSON.parse(example) as Test1cFile);
+      const first = await exchange(requests, options);
+      expect(first).toMatchObject({
+        sent: 2,
+        failed: [{ status: 422, request: { body: { number: 'T1C-000002' } } }],
+      });
+      await put([{ sku: 'T1C-3', name: 'Шайба' }]);
+      const again = first.failed.map((f) => f.request);
+      expect(await exchange(again, options)).toEqual({ sent: 1, failed: [] });
+      expect(await exchange(requests, options)).toEqual({ sent: 3, failed: [] });
+      const [{ n }] = await sql(
+        `SELECT count(*)::int n FROM orders WHERE tenant_id = $1 AND order_number LIKE 'T1C-%'`,
+        [a],
+      );
+      expect(n).toBe(2);
+    });
+
+    it('a finished licence reads and does not write', async () => {
+      await sql(`UPDATE tenants SET license_ends_at = now() - interval '1 minute' WHERE id = $1`, [
+        b,
+      ]);
+      expect((await get('stock', writeB)).status).toBe(200);
+      expect((await put([{ sku: 'A-9', name: 'x' }], writeB)).body.code).toBe(
+        'SUBSCRIPTION_READ_ONLY',
+      );
     });
 
     it('an expired trial reads and does not write; a revoked key stops at once', async () => {

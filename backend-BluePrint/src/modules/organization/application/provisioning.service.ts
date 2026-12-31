@@ -246,6 +246,7 @@ export class ProvisioningService {
               t.is_active AS "isActive",
               t.activated_at AS "activatedAt",
               t.trial_ends_at AS "trialEndsAt",
+              t.license_ends_at AS "licenseEndsAt",
               t.time_zone AS "timeZone",
               CASE WHEN t.plan_assigned_at IS NOT NULL THEN t.plan END AS "plan",
               t.plan_modules AS "planModules",
