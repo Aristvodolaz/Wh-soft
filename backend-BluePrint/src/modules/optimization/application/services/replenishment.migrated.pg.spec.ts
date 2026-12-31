@@ -405,6 +405,11 @@ describePg('replenishment (PostgreSQL, ordinary role, row-level security)', () =
     expect(await w.item()).toMatchObject({ pickCellId: w.reserveCell, needsReplenishment: false });
   });
 
+  it('does not refill an empty cell from which nothing was ever shipped', async () => {
+    const w = await world({ pick: 0, shipped: false });
+    expect(await w.item()).toMatchObject({ pickCellId: w.reserveCell, needsReplenishment: false });
+  });
+
   it('does not take the days after an old file for days without sales', async () => {
     const w = await world({ lastDay: 30, shipped: false });
     expect((await w.item()).avgDailyDemand).toBeCloseTo(10, 1);

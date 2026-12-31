@@ -341,7 +341,8 @@ export class ReplenishmentService {
       ), ranked AS (
         SELECT s.*, SUM(s.usable) OVER (PARTITION BY s.product_id) - s.usable AS reserve,
                ROW_NUMBER() OVER (PARTITION BY s.product_id
-                 ORDER BY (s.qty > 0 OR l.last_shipped > COALESCE(l.last_moved, '-infinity')) DESC,
+                 -- NULL (never shipped from) would sort first.
+                 ORDER BY COALESCE(s.qty > 0 OR l.last_shipped > COALESCE(l.last_moved, '-infinity'), false) DESC,
                           COALESCE(l.shipped, 0) DESC, s.qty DESC, s.cell_id) AS n
         FROM stock s LEFT JOIN left_cell l USING (product_id, cell_id)
       )
