@@ -721,7 +721,9 @@ describe('Warehouse cycle (e2e)', () => {
         orders: [{ orderId: org.sale, stop: 1 }],
         acceptWarnings: true,
       });
-      expect(await scan(org.workers[1], taskId, {})).toBe('APPLIED');
+      // The terminal sends how many boxes were marked; without the count the server refuses a planned load.
+      const { quantity } = await ok('get', `tasks/${taskId}`, org.manager);
+      expect(await scan(org.workers[1], taskId, { quantity })).toBe('APPLIED');
     }),
   );
 
