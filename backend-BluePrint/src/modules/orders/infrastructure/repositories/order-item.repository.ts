@@ -24,8 +24,4 @@ export class OrderItemRepository {
   save(item: OrderItem): Promise<OrderItem> {
     return this.repo.save(item);
   }
-
-  async remove(id: string, tenantId: string): Promise<void> {
-    await this.repo.delete({ id, tenantId });
-  }
 }

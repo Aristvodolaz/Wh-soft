@@ -155,7 +155,7 @@ export class StockCountService {
          JOIN inventory_items i ON i.id = l.inventory_item_id AND i.tenant_id = l.tenant_id
          JOIN products p ON p.id = i.product_id AND p.tenant_id = i.tenant_id
          LEFT JOIN cells c ON c.id = i.cell_id AND c.tenant_id = i.tenant_id
-         WHERE l.tenant_id = $1 AND l.count_id = $2 ORDER BY l.inventory_item_id`,
+         WHERE l.tenant_id = $1 AND l.count_id = $2 ORDER BY i.id FOR UPDATE OF i`,
         [ref.tenantId, ref.countId],
       )) as Array<{
         inventory_item_id: string;

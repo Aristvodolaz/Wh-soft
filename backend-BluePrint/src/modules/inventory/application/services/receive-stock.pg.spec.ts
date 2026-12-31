@@ -96,7 +96,8 @@ describePg('postgres inbound receipt', () => {
       lot_number varchar, serial_number varchar, expiry_date date)`);
     await db.query(`CREATE TABLE inbound_receipts (
       id uuid PRIMARY KEY, tenant_id uuid NOT NULL, order_id uuid NOT NULL, order_item_id uuid NOT NULL,
-      inventory_item_id uuid, expected_quantity int NOT NULL, accepted int NOT NULL, discrepancy int NOT NULL)`);
+      inventory_item_id uuid, expected_quantity int NOT NULL, accepted int NOT NULL, discrepancy int NOT NULL,
+      closes_line boolean NOT NULL DEFAULT false, performed_by uuid, note text, created_at timestamptz DEFAULT now())`);
     await db.query(
       `INSERT INTO products (id, tenant_id, is_active, weight, volume) VALUES ($1,$2,true,1,1)`,
       [PRODUCT, TENANT],

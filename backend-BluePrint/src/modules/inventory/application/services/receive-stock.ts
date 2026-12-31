@@ -1,10 +1,11 @@
 import { randomUUID } from 'crypto';
 import { AppException } from '../../../../shared/exceptions/app.exception';
-import { Sql } from './stock-move';
+import { lockMoveRows, Sql } from './stock-move';
 import { planReceipt } from './receive-plan';
 
 interface ReceiptRow {
   id: string;
+  order_item_id: string;
   inventory_item_id: string | null;
   accepted: number | string;
   discrepancy: number | string;
@@ -39,17 +40,31 @@ export async function applyReceipt(
     serialNumber?: string | null;
     /** Receive straight into this cell. Without it the units stay unplaced until applyPlace. */
     cellId?: string | null;
+    /** Nothing more will come on this line: what is missing is its shortage. */
+    closeLine?: boolean;
     performedBy: string;
   },
 ): Promise<ReceiptResult> {
+  // The order row first: two sends of one command wait for each other, and the second finds the first receipt.
+  const orders = list<{ id: string; status: string; type: string; warehouse_id: string }>(
+    await sql.query(
+      `SELECT id, status, type, warehouse_id FROM orders WHERE id = $1 AND tenant_id = $2 FOR NO KEY UPDATE`,
+      [input.orderId, input.tenantId],
+    ),
+  );
+  const order = orders[0];
+  if (!order) throw AppException.notFound('Order', input.orderId);
   const existing = list<ReceiptRow>(
     await sql.query(
-      `SELECT id, inventory_item_id, accepted, discrepancy, expected_quantity
+      `SELECT id, order_item_id, inventory_item_id, accepted, discrepancy, expected_quantity
        FROM inbound_receipts WHERE id = $1 AND tenant_id = $2`,
       [input.commandId, input.tenantId],
     ),
   );
   if (existing[0]) {
+    if (existing[0].order_item_id !== input.orderItemId) {
+      throw AppException.conflict('Command id was already used for another order');
+    }
     return {
       expected: Number(existing[0].expected_quantity),
       received: Number(existing[0].expected_quantity) - Number(existing[0].discrepancy),
@@ -60,14 +75,6 @@ export async function applyReceipt(
     };
   }
 
-  const orders = list<{ id: string; status: string; type: string; warehouse_id: string }>(
-    await sql.query(
-      `SELECT id, status, type, warehouse_id FROM orders WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
-      [input.orderId, input.tenantId],
-    ),
-  );
-  const order = orders[0];
-  if (!order) throw AppException.notFound('Order', input.orderId);
   if (order.warehouse_id !== input.warehouseId) {
     throw AppException.unprocessable('The supply belongs to another warehouse');
   }
@@ -85,13 +92,19 @@ export async function applyReceipt(
   );
   const line = lines[0];
   if (!line) throw AppException.notFound('OrderItem', input.orderItemId);
-  const already = list<{ received: number | string }>(
+  const already = list<{ received: number | string; closed: boolean }>(
     await sql.query(
-      `SELECT COALESCE(SUM(accepted), 0) AS received FROM inbound_receipts
+      `SELECT COALESCE(SUM(accepted), 0) AS received, COALESCE(bool_or(closes_line), false) AS closed
+       FROM inbound_receipts
        WHERE order_item_id = $1 AND tenant_id = $2`,
       [input.orderItemId, input.tenantId],
     ),
   );
+  if (already[0]?.closed) {
+    throw AppException.unprocessable(
+      'Строка поставки закрыта с недостачей: больше по ней не принимают',
+    );
+  }
   const plan = planReceipt({
     expected: Number(line.requested_quantity),
     actual: input.actualQuantity,
@@ -162,8 +175,9 @@ export async function applyReceipt(
   }
   await sql.query(
     `INSERT INTO inbound_receipts (
-       id, tenant_id, order_id, order_item_id, inventory_item_id, expected_quantity, accepted, discrepancy
-     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+       id, tenant_id, order_id, order_item_id, inventory_item_id, expected_quantity, accepted, discrepancy,
+       closes_line, performed_by
+     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
     [
       input.commandId,
       input.tenantId,
@@ -173,6 +187,8 @@ export async function applyReceipt(
       Number(line.requested_quantity),
       plan.accepted,
       plan.discrepancy,
+      input.closeLine === true,
+      input.performedBy,
     ],
   );
   return {
@@ -183,6 +199,51 @@ export async function applyReceipt(
     inventoryItemId,
     placed: 0,
   };
+}
+
+/**
+ * A worker refused the rest of a receiving task: the goods still missing go to the receipt history with the
+ * reason. The line is not closed for good, because the reason may be a full cell and not a shortage: a manager
+ * may still receive it or close it. Caller holds the order row lock.
+ */
+export async function recordReceiptRefusal(
+  sql: Sql,
+  input: {
+    id: string;
+    tenantId: string;
+    orderId: string;
+    orderItemId?: string | null;
+    productId?: string | null;
+    note?: string | null;
+    performedBy: string;
+  },
+): Promise<void> {
+  await sql.query(
+    `INSERT INTO inbound_receipts (id, tenant_id, order_id, order_item_id, expected_quantity, accepted, discrepancy,
+                                   note, performed_by)
+     SELECT $1, line.tenant_id, line.order_id, line.id, line.requested_quantity, 0, line.missing, $6, $7
+     FROM (
+       SELECT oi.tenant_id, oi.order_id, oi.id, oi.requested_quantity, count(*) OVER () AS matches,
+              oi.requested_quantity - COALESCE(r.received, 0) AS missing, COALESCE(r.closed, false) AS closed
+       FROM order_items oi
+       LEFT JOIN LATERAL (
+         SELECT SUM(accepted)::int AS received, bool_or(closes_line) AS closed
+         FROM inbound_receipts WHERE order_item_id = oi.id AND tenant_id = oi.tenant_id
+       ) r ON true
+       WHERE oi.tenant_id = $2 AND oi.order_id = $3
+         AND CASE WHEN $4::uuid IS NULL THEN oi.product_id = $5::uuid ELSE oi.id = $4::uuid END
+     ) line
+     WHERE line.matches = 1 AND line.missing > 0 AND NOT line.closed`,
+    [
+      input.id,
+      input.tenantId,
+      input.orderId,
+      input.orderItemId ?? null,
+      input.productId ?? null,
+      input.note ?? null,
+      input.performedBy,
+    ],
+  );
 }
 
 /**
@@ -235,6 +296,15 @@ export async function assertCellAccepts(
     exceptItemId?: string;
   },
 ): Promise<void> {
+  // Rows before the cell, as every stock command does. A placed item has locked its rows already.
+  if (!input.exceptItemId) {
+    await sql.query(
+      `SELECT id FROM inventory_items
+       WHERE tenant_id = $1 AND warehouse_id = $2 AND product_id = $3 AND cell_id = $4 ORDER BY id FOR UPDATE`,
+      [input.tenantId, input.warehouseId, input.productId, input.cellId],
+    );
+  }
+  // NO KEY: a foreign key check holds KEY SHARE on the cell, and two of them could not both upgrade to FOR UPDATE.
   const cells = list<{
     id: string;
     is_active: boolean;
@@ -243,7 +313,7 @@ export async function assertCellAccepts(
   }>(
     await sql.query(
       `SELECT id, is_active, max_weight, max_volume FROM cells
-       WHERE id = $1 AND tenant_id = $2 AND warehouse_id = $3 FOR UPDATE`,
+       WHERE id = $1 AND tenant_id = $2 AND warehouse_id = $3 FOR NO KEY UPDATE`,
       [input.cellId, input.tenantId, input.warehouseId],
     ),
   );
@@ -300,6 +370,7 @@ export async function applyPlace(
     reference?: string | null;
   },
 ): Promise<{ quantity: number; cellId: string }> {
+  await lockMoveRows(sql, { ...input, toCellId: input.cellId });
   const items = list<{
     id: string;
     quantity: number | string;

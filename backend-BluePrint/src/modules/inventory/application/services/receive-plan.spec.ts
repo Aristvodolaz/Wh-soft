@@ -11,7 +11,9 @@ describe('planReceipt', () => {
       discrepancy: 0,
     });
     expect(() => planReceipt({ expected: 10, actual: 3, receivedSoFar: 8 })).toThrow(/осталось/);
-    expect(planReceipt({ expected: 10, actual: 10, receivedSoFar: 10 }).accepted).toBe(0);
+    expect(() => planReceipt({ expected: 10, actual: 10, receivedSoFar: 10 })).toThrow(
+      /уже принята/,
+    );
     expect(planReceipt({ expected: 10, actual: 12, receivedSoFar: 0 }).accepted).toBe(12);
   });
 });

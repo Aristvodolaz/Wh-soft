@@ -1,6 +1,6 @@
 import { Role } from '../../../../shared/types/role.enum';
-import { TaskStatus } from '../../domain/entities/task.entity';
-import { decideTaskAccess, TaskAction, TaskActor } from './task-access.policy';
+import { TaskStatus, TaskType } from '../../domain/entities/task.entity';
+import { canPerformTask, decideTaskAccess, TaskAction, TaskActor } from './task-access.policy';
 
 const TENANT = 'tenant-a';
 const actor = (role: string, id = 'user-a', tenantId = TENANT): TaskActor => ({
@@ -59,6 +59,42 @@ describe('task access policy', () => {
       expect(decideTaskAccess(actor(Role.MANAGER, 'user-a', ''), action, own)).toBe('deny');
       expect(decideTaskAccess(actor(Role.SUPER_ADMIN), action, foreign)).toBe('deny');
       expect(decideTaskAccess(actor(Role.WORKER), action, foreign)).toBe('deny');
+    }
+  });
+});
+
+describe('which role may do which task', () => {
+  const FLOOR = [
+    TaskType.RECEIVE,
+    TaskType.PUT_AWAY,
+    TaskType.PICK,
+    TaskType.PACK,
+    TaskType.LOAD,
+    TaskType.TRANSFER,
+    TaskType.REPLENISH,
+    TaskType.INSPECT,
+  ];
+  const ALL = Object.values(TaskType);
+  const allowed: Record<string, TaskType[]> = {
+    [Role.SUPER_ADMIN]: ALL,
+    [Role.WAREHOUSE_ADMIN]: ALL,
+    [Role.MANAGER]: ALL,
+    // A count changes the stock and a shipment writes it off: both need a manager.
+    [Role.WORKER]: FLOOR,
+    [Role.ANALYST]: [],
+    INTERN: [],
+  };
+
+  it.each(Object.keys(allowed))('%s', (role) => {
+    expect(ALL.filter((type) => canPerformTask(role, type)).sort()).toEqual(
+      [...allowed[role]].sort(),
+    );
+  });
+
+  it('a worker does not see a free task they could not finish', () => {
+    for (const type of ALL) {
+      const expected = FLOOR.includes(type) ? 'allow' : 'deny';
+      expect(decideTaskAccess(actor(Role.WORKER), 'read', { ...free, type })).toBe(expected);
     }
   });
 });

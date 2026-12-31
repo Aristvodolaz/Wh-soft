@@ -4,7 +4,8 @@ import { useEffect } from 'react'
 import { Role } from '@/entities/auth/types'
 import { useAuthStore } from '@/features/auth/store/auth-store'
 import {
-  useClearDemand, useCreateReplenishment, useDemandHistory, useImportDemand, useReplenishmentForecast,
+  useClearDemand, useCreateReplenishment, useDemandHistory, useForecastAccuracy, useImportDemand,
+  useReplenishmentForecast, useReplenishmentSettings, useSaveReplenishmentSettings,
 } from '@/features/optimization/api/use-demand'
 import { useApplySlotting, useSlottingPlan } from '@/features/optimization/api/use-slotting'
 import { useWarehouses } from '@/features/warehouses/api/use-warehouses'
@@ -16,7 +17,9 @@ import { QueryError } from '@/shared/ui/query-error'
 import { Select } from '@/shared/ui/select'
 import { Skeleton } from '@/shared/ui/skeleton'
 import { DemandHistory } from '@/widgets/optimization/demand-history'
+import { ForecastAccuracy } from '@/widgets/optimization/forecast-accuracy'
 import { PlanReview } from '@/widgets/optimization/plan-review'
+import { ReplenishmentSettings } from '@/widgets/optimization/replenishment-settings'
 import { StockForecast } from '@/widgets/optimization/stock-forecast'
 
 export default function RecommendationsPage() {
@@ -35,6 +38,9 @@ export default function RecommendationsPage() {
   const importDemand = useImportDemand(warehouseId)
   const clearDemand = useClearDemand(warehouseId)
   const replenish = useCreateReplenishment(warehouseId)
+  const settings = useReplenishmentSettings(warehouseId)
+  const saveSettings = useSaveReplenishmentSettings(warehouseId)
+  const accuracy = useForecastAccuracy(warehouseId)
   const canApply = useHasRole(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER)
   const failed = warehouses.isError ? warehouses : plan.isError ? plan : null
 
@@ -70,13 +76,29 @@ export default function RecommendationsPage() {
           onClear={() => clearDemand.mutateAsync()}
         />
       )}
+      {settings.isLoadingError && <QueryError query={settings} title="Не удалось загрузить настройку пополнения" />}
+      {settings.data && (
+        <ReplenishmentSettings
+          settings={settings.data}
+          canEdit={canApply}
+          saving={saveSettings.isPending}
+          onSave={saveSettings.mutateAsync}
+        />
+      )}
       {forecast.data ? (
         <StockForecast
           items={forecast.data}
           canCreate={canApply}
           creating={replenish.isPending}
           onCreate={() => replenish.mutate()}
-        />
+        >
+          <ForecastAccuracy
+            report={accuracy.data}
+            checking={accuracy.isFetching}
+            failed={accuracy.isError}
+            onCheck={() => accuracy.refetch()}
+          />
+        </StockForecast>
       ) : (
         forecast.isError && (
           <ErrorState

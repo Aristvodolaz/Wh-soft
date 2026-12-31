@@ -71,8 +71,11 @@ describe('OrdersService', () => {
   let orderRepository: jest.Mocked<OrderRepository>;
   let orderItemRepository: jest.Mocked<OrderItemRepository>;
   let eventBus: jest.Mocked<EventBusService>;
+  /** The status under the row lock, which may differ from the one read before. */
+  let lockedStatus: OrderStatus;
 
   beforeEach(async () => {
+    lockedStatus = OrderStatus.DRAFT;
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         OrdersService,
@@ -91,7 +94,7 @@ describe('OrdersService', () => {
             findByOrder: jest.fn(),
             findById: jest.fn(),
             save: jest.fn(),
-            remove: jest.fn(),
+            delete: jest.fn(),
           },
         },
         {
@@ -119,6 +122,7 @@ describe('OrdersService', () => {
                     if (params?.[0] === 'missing-product') return [];
                     return [{ id: params?.[0], is_active: true }];
                   }
+                  if (text.includes('SELECT status FROM orders')) return [{ status: lockedStatus }];
                   if (text.includes('INSERT INTO orders')) return [{ id: ORDER_ID }];
                   if (text.includes('INSERT INTO order_items')) return [{ id: ITEM_ID }];
                   return [];
@@ -252,13 +256,29 @@ describe('OrdersService', () => {
   // ── removeItem ────────────────────────────────────────────────────────────────
 
   describe('removeItem', () => {
+    const removed = () => (orderItemRepository as unknown as { delete: jest.Mock }).delete;
+
     it('removes an item from a DRAFT order', async () => {
       orderRepository.findById.mockResolvedValueOnce(makeOrder());
       orderItemRepository.findById.mockResolvedValueOnce(makeItem());
-      orderItemRepository.remove.mockResolvedValueOnce(undefined);
 
       await expect(service.removeItem(TENANT, ORDER_ID, ITEM_ID)).resolves.toBeUndefined();
-      expect(orderItemRepository.remove).toHaveBeenCalledWith(ITEM_ID, TENANT);
+      expect(removed()).toHaveBeenCalledWith({ id: ITEM_ID, tenantId: TENANT });
+    });
+
+    it('changes nothing when the order was confirmed after it was read', async () => {
+      lockedStatus = OrderStatus.CONFIRMED;
+      orderRepository.findById.mockImplementation(async () => makeOrder());
+      orderItemRepository.findById.mockResolvedValueOnce(makeItem());
+
+      await expect(service.removeItem(TENANT, ORDER_ID, ITEM_ID)).rejects.toThrow(/DRAFT/);
+      await expect(
+        service.addItem(TENANT, ORDER_ID, { productId: PRODUCT_ID, requestedQuantity: 1 }),
+      ).rejects.toThrow(/DRAFT/);
+      await expect(service.updateOrder(TENANT, ORDER_ID, { notes: 'x' })).rejects.toThrow(/DRAFT/);
+      expect(removed()).not.toHaveBeenCalled();
+      expect(orderItemRepository.save).not.toHaveBeenCalled();
+      expect(orderRepository.save).not.toHaveBeenCalled();
     });
 
     it('throws 404 when item not found', async () => {

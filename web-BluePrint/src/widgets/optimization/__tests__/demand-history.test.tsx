@@ -48,20 +48,21 @@ describe('DemandHistory', () => {
 describe('StockForecast', () => {
   const item = (sku: string, over: Partial<ForecastItem>): ForecastItem => ({
     productId: sku, sku, name: 'Товар', availableQty: 25, pickQty: 5, reserveQty: 20, avgDailyDemand: 2, hoursToZeroConservative: 30,
-    needsReplenishment: true, recommendedQty: 9, openReplenishTask: false, ...over,
+    needsReplenishment: true, recommendedQty: 9, openReplenishTask: false,
+    sourceCellCode: 'B-01', reason: 'Хватит на 30 ч', confidence: { level: 'MEDIUM', weeklyErrorPct: 25 }, ...over,
   })
 
   it('names each state in text and counts only what still needs a task', () => {
     render(
       <StockForecast
-        items={[item('A', {}), item('B', { openReplenishTask: true }), item('C', { needsReplenishment: false, hoursToZeroConservative: null }), item('D', { avgDailyDemand: 0 }), item('E', { reserveQty: 0 })]}
+        items={[item('A', {}), item('B', { openReplenishTask: true }), item('C', { needsReplenishment: false, hoursToZeroConservative: null }), item('D', { avgDailyDemand: 0 }), item('E', { reserveQty: 0, sourceCellCode: null, confidence: null })]}
         canCreate creating={false} onCreate={jest.fn()}
       />,
     )
-    expect(screen.getByRole('row', { name: /A · Товар.*30 ч.*Нужно 9/ })).toBeInTheDocument()
-    expect(screen.getByRole('row', { name: /B · .*Задание создано/ })).toBeInTheDocument()
-    expect(screen.getByRole('row', { name: /C · .*Больше 60 дней.*Не нужно/ })).toBeInTheDocument()
-    expect(screen.getByRole('row', { name: /E · .*Нет запаса на складе/ })).toBeInTheDocument()
+    expect(screen.getByRole('row', { name: /A · Товар 5 2 30 ч 9 .*Нужно пополнить B-01, всего в запасе 20 Хватит на 30 ч Средняя, ±25 % за неделю/ })).toBeInTheDocument()
+    expect(screen.getByRole('row', { name: /B · .* 9 .*Задание создано/ })).toBeInTheDocument()
+    expect(screen.getByRole('row', { name: /C · .*Больше 60 дней — .*Не нужно/ })).toBeInTheDocument()
+    expect(screen.getByRole('row', { name: /E · .*Нет запаса на складе.*Мало данных/ })).toBeInTheDocument()
     expect(screen.queryByRole('row', { name: /D · / })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Создать пополнения (1)' })).toBeInTheDocument()
   })

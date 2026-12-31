@@ -1,13 +1,18 @@
 import { AppException } from '../../../../shared/exceptions/app.exception';
 import { Role } from '../../../../shared/types/role.enum';
-import { TaskStatus } from '../../domain/entities/task.entity';
+import {
+  hasStockPermission,
+  StockPermission,
+  stockPermissionForMovement,
+} from '../../../../shared/authz/stock-permissions';
+import { TaskStatus, TaskType } from '../../domain/entities/task.entity';
 
 /**
  * One task-access policy for REST, sync, and later event handlers.
  *
  * Read every task in the tenant: SUPER_ADMIN, WAREHOUSE_ADMIN, MANAGER, ANALYST.
  * Overdue list: the same roles except ANALYST.
- * A WORKER reads only their assignment, or a PENDING task with no assignee.
+ * A WORKER reads only their assignment, or a PENDING task with no assignee that their role may finish.
  * Claim and auto-assign (self only): those managers plus WORKER, and only a free task.
  * Start, complete, fail: WORKER only when assignedTo is themselves.
  * Managers may do those three for any assignee in the same tenant.
@@ -28,6 +33,28 @@ export type TaskAction =
   | 'fail'
   | 'cancel';
 
+/**
+ * The right that finishing a task of each type needs. Nobody is given, offered or lets themselves take a task
+ * without it. PICK, PACK, INSPECT and LOAD change no stock: they are floor work, like a transfer.
+ */
+export const TASK_PERMISSION: Record<TaskType, StockPermission> = {
+  [TaskType.RECEIVE]: stockPermissionForMovement('INBOUND'),
+  [TaskType.PUT_AWAY]: 'stock.transfer',
+  [TaskType.TRANSFER]: 'stock.transfer',
+  [TaskType.REPLENISH]: 'stock.transfer',
+  [TaskType.PICK]: 'stock.transfer',
+  [TaskType.PACK]: 'stock.transfer',
+  [TaskType.INSPECT]: 'stock.transfer',
+  [TaskType.LOAD]: 'stock.transfer',
+  [TaskType.COUNT]: 'stock.adjust',
+  // The same right as POST /orders/:id/ship.
+  [TaskType.SHIP]: stockPermissionForMovement('OUTBOUND'),
+};
+
+export function canPerformTask(role: string | null | undefined, type: TaskType): boolean {
+  return hasStockPermission(role, TASK_PERMISSION[type]);
+}
+
 export interface TaskActor {
   id: string;
   tenantId: string;
@@ -46,6 +73,7 @@ export interface TaskSubject {
   warehouseId?: string;
   assignedTo?: string | null;
   status?: string;
+  type?: TaskType;
 }
 
 const MANAGERS = new Set<string>([Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER]);
@@ -95,8 +123,8 @@ export function decideTaskAccess(
     if (READERS.has(actor.role)) return 'allow';
     if (actor.role !== Role.WORKER) return 'deny';
     if (subject.assignedTo === actor.id) return 'allow';
-    if (!subject.assignedTo && subject.status === TaskStatus.PENDING) return 'allow';
-    return 'deny';
+    if (subject.assignedTo || subject.status !== TaskStatus.PENDING) return 'deny';
+    return !subject.type || canPerformTask(actor.role, subject.type) ? 'allow' : 'deny';
   }
   if (ON_BEHALF.has(action)) {
     if (!subject) return 'deny';

@@ -218,6 +218,35 @@ describePg('MICRO stock flow (PostgreSQL, migrated schema)', () => {
     expect((await micro.summary(a.tenantId)).lowStockCount).toBe(1);
   });
 
+  it('concurrent issues with different keys stop at zero and leave the reserve of an order', async () => {
+    const a = await newMicroTenant();
+    const { product } = await micro.createProduct(a.tenantId, a.userId, {
+      idempotencyKey: randomUUID(),
+      name: 'Contested',
+      openingBalance: 10,
+    });
+    await ds.query(`UPDATE inventory_items SET reserved_quantity = 3 WHERE tenant_id = $1`, [
+      a.tenantId,
+    ]);
+    const results = await Promise.allSettled(
+      Array.from({ length: 6 }, () =>
+        micro.issue(a.tenantId, a.userId, {
+          idempotencyKey: randomUUID(),
+          productId: product.id,
+          quantity: 2,
+        }),
+      ),
+    );
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(3);
+    for (const r of results) {
+      if (r.status === 'rejected') expect(r.reason).toMatchObject({ status: 422 });
+    }
+    expect(await micro.getProduct(a.tenantId, product.id)).toMatchObject({
+      quantity: 4,
+      reserved: 3,
+    });
+  });
+
   it('duplicate SKU in one tenant is a conflict; the same SKU in another tenant is fine', async () => {
     const a = await newMicroTenant();
     const b = await newMicroTenant();
