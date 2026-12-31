@@ -41,6 +41,8 @@ export interface FinishedTask {
 export interface Performance {
   completed: number;
   failed: number;
+  /** Completed tasks with a usable duration: factMinutes, normMinutes and speedPct come from them. */
+  timed: number;
   factMinutes: number;
   normMinutes: number;
   /** Norm / fact, %: above 100 is faster than the warehouse norm. Null without timed tasks. */
@@ -56,6 +58,10 @@ export interface EmployeeLive {
   shiftEnd: Date | null;
   current: { title: string; type: string; minutes: number; normMinutes: number } | null;
   queue: number;
+  /** Minutes the open tasks still need, at this employee's pace. */
+  queuedMinutes: number;
+  /** Working minutes left before the shift ends. Null off shift. */
+  capacityMinutes: number | null;
   /** Work due before the shift ends against the working time left, %. Null off shift. */
   loadPct: number | null;
   /** Minutes without a task in progress; null while working or off shift. */
@@ -84,6 +90,7 @@ export function performance(
   return {
     completed: done.length,
     failed,
+    timed: timed.length,
     factMinutes: Math.round(fact),
     normMinutes: Math.round(norm),
     speedPct: fact > 0 ? Math.round((norm / fact) * 100) : null,
@@ -117,12 +124,14 @@ export function liveLoad(args: {
       ? args.finished.filter((f) => f.userId === e.userId && f.finishedAt >= e.shiftStart!)
       : [];
 
+    const queued = own.reduce((s, t) => s + remaining(t), 0);
+    let capacityMinutes: number | null = null;
     let loadPct: number | null = null;
     let idleMinutes: number | null = null;
     const alerts: LoadAlert[] = [];
     if (e.shiftStart && e.shiftEnd) {
       const capacity = minutesBetween(now, e.shiftEnd) * DEFAULT_WORKLOAD_PARAMS.utilization;
-      const queued = own.reduce((s, t) => s + remaining(t), 0);
+      capacityMinutes = Math.max(0, Math.floor(capacity));
       const due = own
         .filter((t) => !t.dueAt || t.dueAt <= e.shiftEnd!)
         .reduce((s, t) => s + remaining(t), 0);
@@ -151,6 +160,8 @@ export function liveLoad(args: {
           }
         : null,
       queue: own.length - (current ? 1 : 0),
+      queuedMinutes: Math.round(queued),
+      capacityMinutes,
       loadPct,
       idleMinutes,
       alerts,

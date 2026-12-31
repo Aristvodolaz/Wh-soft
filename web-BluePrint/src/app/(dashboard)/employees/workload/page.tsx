@@ -1,7 +1,8 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { CalendarPlus, Users } from 'lucide-react'
+import Link from 'next/link'
+import { CalendarPlus, LineChart, Shuffle, Users } from 'lucide-react'
 import { Role } from '@/entities/auth/types'
 import { useAuthStore } from '@/features/auth/store/auth-store'
 import { useAddShift, useCancelShift, useWarehouseStaff, useWorkload } from '@/features/employees/api/use-workload'
@@ -15,6 +16,7 @@ import { QueryError } from '@/shared/ui/query-error'
 import { Modal } from '@/shared/ui/modal'
 import { Select } from '@/shared/ui/select'
 import { Skeleton } from '@/shared/ui/skeleton'
+import { DistributionModal } from '@/widgets/employees/distribution-modal'
 import { ShiftForm } from '@/widgets/employees/shift-form'
 import { ShiftList } from '@/widgets/employees/shift-list'
 import { StaffForm } from '@/widgets/employees/staff-form'
@@ -32,7 +34,7 @@ export default function WorkloadPage() {
 
   const warehouseId = selectedWarehouseId ?? ''
   const [idleMinutes, setIdleMinutes] = useState(15)
-  const [open, setOpen] = useState<'shift' | 'staff' | null>(null)
+  const [open, setOpen] = useState<'shift' | 'staff' | 'distribution' | null>(null)
   const live = useWorkload(warehouseId, idleMinutes)
   const addShift = useAddShift(warehouseId)
   const cancelShift = useCancelShift(warehouseId)
@@ -54,8 +56,17 @@ export default function WorkloadPage() {
             <Select label="Предупреждать без задачи" value={idleMinutes} onChange={(e) => setIdleMinutes(Number(e.target.value))}>
               {IDLE_LIMITS.map((m) => <option key={m} value={m}>{`через ${m} мин`}</option>)}
             </Select>
+            <Link
+              href="/employees/forecast"
+              className="inline-flex h-9 items-center gap-2 rounded-[var(--ds-radius-control)] px-3 text-sm font-medium text-[color:var(--ds-color-text-secondary)] hover:bg-[var(--ds-color-interactive-hover)]"
+            >
+              <LineChart aria-hidden className="h-4 w-4" /> Прогноз на неделю
+            </Link>
             {canEdit && live.data && (
               <>
+                <Button variant="secondary" onClick={() => setOpen('distribution')} disabled={!live.data.unassignedTasks}>
+                  <Shuffle aria-hidden className="h-4 w-4" /> Распределить задания
+                </Button>
                 <Button variant="secondary" onClick={() => setOpen('staff')}>
                   <Users aria-hidden className="h-4 w-4" /> Сотрудники склада
                 </Button>
@@ -89,6 +100,9 @@ export default function WorkloadPage() {
         <Modal open onClose={() => setOpen(null)} title="Сотрудники склада" size="sm">
           <QueryError query={users} />
         </Modal>
+      )}
+      {open === 'distribution' && (
+        <DistributionModal warehouseId={warehouseId} onClose={() => setOpen(null)} />
       )}
       {open === 'shift' && live.data && (
         <ShiftForm

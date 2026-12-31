@@ -10,6 +10,7 @@ import { useUsers } from '@/features/users/api/use-users'
 import { Button } from '@/shared/ui/button'
 import { QueryError } from '@/shared/ui/query-error'
 import { Select } from '@/shared/ui/select'
+import { StaffOptions } from '@/widgets/employees/staff-options'
 
 /** The server accepts only active people attached to the task's warehouse, so only they are listed. */
 export function AssignTaskForm({ task, onClose }: { task: Task; onClose: () => void }) {
@@ -46,9 +47,7 @@ export function AssignTaskForm({ task, onClose }: { task: Task; onClose: () => v
         }
       >
         <option value="">{staff ? 'Выберите сотрудника' : 'Загрузка…'}</option>
-        {staff?.map((s) => (
-          <option key={s.userId} value={s.userId}>{s.name}</option>
-        ))}
+        <StaffOptions staff={staff} type={task.type} />
       </Select>
       <div className="flex justify-end gap-3 pt-2">
         <Button variant="secondary" type="button" onClick={onClose}>
