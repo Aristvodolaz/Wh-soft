@@ -51,6 +51,7 @@ jest.mock('@/features/tasks/api/use-tasks', () => ({
 }))
 
 jest.mock('@/features/employees/api/use-workload', () => ({
+  useEmployeeCard: jest.fn(() => ({ data: undefined, error: null })),
   useWorkload: jest.fn((warehouseId: string) => ({
     data: { staff: [{ userId: `staff-${warehouseId}`, name: `Кладовщик ${warehouseId}` }] },
   })),

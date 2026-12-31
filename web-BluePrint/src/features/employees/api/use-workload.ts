@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { isAxiosError } from 'axios'
 import toast from 'react-hot-toast'
-import type { TaskType } from '@/entities/task/types'
+import type { TaskPriority, TaskType } from '@/entities/task/types'
+import type { Role } from '@/entities/auth/types'
 import { apiClient } from '@/shared/api'
 
 export type LoadAlert = 'OVERLOAD' | 'UNDERLOAD' | 'IDLE'
@@ -9,6 +10,7 @@ export type LoadAlert = 'OVERLOAD' | 'UNDERLOAD' | 'IDLE'
 export interface Performance {
   completed: number
   failed: number
+  timed: number
   factMinutes: number
   normMinutes: number
   speedPct: number | null
@@ -22,10 +24,28 @@ export interface EmployeeLive {
   shiftEnd: string | null
   current: { title: string; type: TaskType; minutes: number; normMinutes: number } | null
   queue: number
+  queuedMinutes: number
+  capacityMinutes: number | null
   loadPct: number | null
   idleMinutes: number | null
   alerts: LoadAlert[]
   shift: Performance
+}
+
+/** What to know about a person before giving them a task. */
+export interface StaffLoad {
+  userId: string
+  name: string
+  role: Role
+  /** End of the running shift; null off shift. */
+  shiftEnd: string | null
+  tasks: number
+  queuedMinutes: number
+  capacityMinutes: number | null
+  loadPct: number | null
+  coefficient: number
+  /** Task types this person may finish. */
+  allowedTypes: TaskType[]
 }
 
 export interface PlannedShift {
@@ -38,7 +58,7 @@ export interface PlannedShift {
 export interface WorkforceLive {
   generatedAt: string
   employees: EmployeeLive[]
-  staff: Array<{ userId: string; name: string }>
+  staff: StaffLoad[]
   shifts: PlannedShift[]
   unassignedTasks: number
   offShiftTasks: number
@@ -63,6 +83,138 @@ export function useWorkload(warehouseId: string, idleMinutes: number) {
       })).data,
     enabled: !!warehouseId,
     refetchInterval: 30_000, // idle time grows without any event
+  })
+}
+
+export interface DistributionTask {
+  id: string
+  title: string
+  type: TaskType
+  priority: TaskPriority
+  dueAt: string | null
+  normMinutes: number
+  userId: string | null
+  reason: 'NO_RIGHT' | 'NO_TIME' | null
+}
+
+export interface DistributionProposal {
+  generatedAt: string
+  employees: StaffLoad[]
+  tasks: DistributionTask[]
+  freeTasks: number
+}
+
+export interface TypeForecast {
+  tasks: number
+  expectedTasks: number
+  normMinutes: number
+  minutes: number
+  uncoveredMinutes: number
+}
+
+export interface DayForecast {
+  day: string
+  tasks: number
+  expectedTasks: number | null
+  normMinutes: number
+  projectedMinutes: number
+  capacityMinutes: number
+  loadPct: number
+  fteNeeded: number
+  fteAvailable: number
+  fteShortage: number
+  fteSurplus: number
+  status: 'OK' | 'HIGH' | 'OVERLOAD'
+  byType: Partial<Record<TaskType, TypeForecast>>
+  employees: Array<{
+    userId: string
+    name: string
+    coefficient: number
+    assignedTasks: number
+    projectedMinutes: number
+    capacityMinutes: number
+    plan: Array<{ type: TaskType; minutes: number }>
+  }>
+}
+
+export interface WorkloadForecast {
+  generatedAt: string
+  historyWeeks: number
+  days: DayForecast[]
+}
+
+export interface CardResult extends Performance {
+  avgMinutes: number | null
+  avgNormMinutes: number | null
+}
+
+export interface EmployeeCard {
+  name: string
+  role: Role
+  isActive: boolean
+  timeZone: string
+  access: Array<{ id: string; name: string }> | null
+  attached: Array<{ id: string; name: string }>
+  minTimedTasks: number
+  days: number
+  total: CardResult
+  rejectedOperations: number | null
+  coefficient: { value: number; shiftsUsed: number; tasksUsed: number } | null
+  byType: Array<CardResult & { type: TaskType }>
+  weeks: Array<CardResult & { week: string }>
+  currentShift: (CardResult & { id: string; startsAt: string; endsAt: string }) | null
+  nextShift: { id: string; startsAt: string; endsAt: string } | null
+  shifts: Array<CardResult & { id: string; startsAt: string; endsAt: string }>
+}
+
+const workforceUrl = (warehouseId: string) => `/optimization/warehouses/${warehouseId}/workforce`
+
+export function useWorkloadForecast(warehouseId: string) {
+  return useQuery({
+    queryKey: ['tasks', 'forecast', warehouseId],
+    queryFn: async () => (await apiClient.get<WorkloadForecast>(`${workforceUrl(warehouseId)}/forecast`)).data,
+    enabled: !!warehouseId,
+  })
+}
+
+export function useEmployeeCard(warehouseId: string, userId: string, days: number) {
+  return useQuery({
+    queryKey: ['tasks', 'card', warehouseId, userId, days],
+    queryFn: async () =>
+      (await apiClient.get<EmployeeCard>(`${workforceUrl(warehouseId)}/employees/${userId}`, { params: { days } })).data,
+    enabled: !!warehouseId,
+  })
+}
+
+/** Not under ['tasks']: a live refresh would wipe the corrections the manager is making. */
+export function useDistribution(warehouseId: string) {
+  return useQuery({
+    queryKey: ['distribution', warehouseId],
+    queryFn: async () => (await apiClient.get<DistributionProposal>(`${workforceUrl(warehouseId)}/distribution`)).data,
+    staleTime: Infinity,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  })
+}
+
+export function useApplyDistribution(warehouseId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (assignments: Array<{ userId: string; taskIds: string[] }>) =>
+      (await apiClient.post<{ assigned: number; skipped: string[] }>(`${workforceUrl(warehouseId)}/distribution`, {
+        assignments,
+      })).data,
+    onSuccess: ({ assigned, skipped }) => {
+      const text = `Назначено заданий: ${assigned}`
+      if (skipped.length) toast(`${text}. Уже заняты или закрыты: ${skipped.length}`)
+      else toast.success(text)
+    },
+    onError: (err) => {
+      const message = isAxiosError(err) ? err.response?.data?.message : undefined
+      toast.error(typeof message === 'string' ? message : 'Не удалось назначить задания')
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: ['tasks'] }),
   })
 }
 

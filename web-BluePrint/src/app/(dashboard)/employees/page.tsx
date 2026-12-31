@@ -23,6 +23,9 @@ import { Skeleton, TableSkeleton } from '@/shared/ui/skeleton'
 import { EmptyState } from '@/shared/ui/empty-state'
 import { QueryError } from '@/shared/ui/query-error'
 import { Table } from '@/shared/ui/table'
+import { EmployeeCardPanel } from '@/widgets/employees/employee-card-panel'
+import { StaffOptions } from '@/widgets/employees/staff-options'
+import { useWorkload } from '@/features/employees/api/use-workload'
 import { AssignTaskForm } from '@/widgets/tasks/assign-task-form'
 import { WarehouseAccessForm } from '@/widgets/employees/warehouse-access-form'
 import {
@@ -479,6 +482,14 @@ function QuickAssignModal({
   const assignTask = useAssignTask()
   const users = (useUsers().data ?? []).filter((u) => u.isActive)
   const [assigneeId, setAssigneeId] = useState(employee.isActive ? employee.id : '')
+  const selectedWarehouseId = useAuthStore((s) => s.selectedWarehouseId)
+  // Load and rights are known per warehouse; without the workforce module only names are shown.
+  const staff = useWorkload(selectedWarehouseId ?? '', 15).data?.staff
+  const loadOf = new Map(staff?.map((s) => [s.userId, s]))
+  const refused = (t: Task) => {
+    const allowed = t.warehouseId === selectedWarehouseId ? loadOf.get(assigneeId)?.allowedTypes : undefined
+    return !!allowed && !allowed.includes(t.type)
+  }
 
   const pending = (tasks ?? []).filter(
     (t) => t.status === TaskStatus.PENDING && !t.assignedTo,
@@ -503,9 +514,9 @@ function QuickAssignModal({
       <div className="p-6 space-y-4">
         <Select label="Сотрудник" required value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)}>
           <option value="">Выберите сотрудника</option>
-          {users.map((u) => (
-            <option key={u.id} value={u.id}>{u.firstName} {u.lastName}</option>
-          ))}
+          <StaffOptions
+            staff={users.map((u) => loadOf.get(u.id) ?? { userId: u.id, name: `${u.firstName} ${u.lastName}` })}
+          />
         </Select>
         {isLoading ? (
           <div className="space-y-2">
@@ -542,7 +553,8 @@ function QuickAssignModal({
                   <Button
                     size="xs"
                     onClick={() => handleAssign(t)}
-                    disabled={!assigneeId || assignTask.isPending}
+                    disabled={!assigneeId || refused(t) || assignTask.isPending}
+                    title={refused(t) ? 'Роль сотрудника не позволяет выполнить это задание' : undefined}
                   >
                     <Zap className="h-3 w-3" /> Назначить
                   </Button>
@@ -626,7 +638,7 @@ function EmployeeDetail({
   const [tab, setTab] = useState<DetailTab>('kpi')
 
   const tabs: { key: DetailTab; label: string; icon: React.ReactNode }[] = [
-    { key: 'kpi', label: 'KPI', icon: <BarChart2 className="h-4 w-4" /> },
+    { key: 'kpi', label: 'Показатели', icon: <BarChart2 className="h-4 w-4" /> },
     { key: 'tasks', label: 'Задачи', icon: <ListTodo className="h-4 w-4" /> },
     { key: 'profile', label: 'Профиль', icon: <UserCircle className="h-4 w-4" /> },
   ]
@@ -687,7 +699,9 @@ function EmployeeDetail({
 
         {/* Tab content */}
         <div className="p-6 overflow-y-auto max-h-[60vh]">
-          {tab === 'kpi' && <EmployeeKpiPanel employeeId={employee.id} />}
+          {tab === 'kpi' && (
+            <EmployeeCardPanel employeeId={employee.id} fallback={<EmployeeKpiPanel employeeId={employee.id} />} />
+          )}
           {tab === 'tasks' && <EmployeeTasksPanel employeeId={employee.id} />}
           {tab === 'profile' && (
             <div className="grid grid-cols-2 gap-4 text-sm">

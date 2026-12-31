@@ -7,16 +7,12 @@ import { Badge } from '@/shared/ui/badge'
 import { Card, CardContent, CardHeader } from '@/shared/ui/card'
 import { KpiCard } from '@/shared/ui/kpi-card'
 import { Table } from '@/shared/ui/table'
+import { duration, percent } from './format'
 
 const muted = 'text-sm text-[color:var(--ds-color-text-secondary)]'
 const heading = 'text-lg font-semibold text-[color:var(--ds-color-text-primary)]'
 
 const time = (iso: string) => new Date(iso).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
-const percent = (value: number | null) => (value === null ? '—' : `${value}%`)
-function duration(minutes: number): string {
-  if (minutes < 60) return `${minutes} мин`
-  return minutes % 60 ? `${Math.floor(minutes / 60)} ч ${minutes % 60} мин` : `${minutes / 60} ч`
-}
 
 const ALERTS: Record<LoadAlert, { variant: 'failed' | 'pending' | 'in-progress'; label: (e: EmployeeLive) => string }> = {
   OVERLOAD: { variant: 'failed', label: () => 'Перегрузка' },
