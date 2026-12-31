@@ -167,9 +167,9 @@ const table = (head, rows) => [`| ${head.join(' | ')} |`, `|---|${'---:|'.repeat
 
 function markdown(r) {
   const out = [`# Замер ${r.stand.at}`, `## Стенд\n\n${Object.entries(r.stand).map(([k, v]) => `- ${k}: ${v}`).join('\n')}\n- процессор до начала занят на ${r.backgroundCpuPct}%`,
-    `## REST: ${PARALLEL} запросов постоянно в работе, прогонов ${r.rest.length} по ${SECONDS} с\n\nВремя в мс. «Пауза» — сколько раз клиент ждал, чтобы не превысить лимит запросов.\n\n${table(
-      ['Прогон', ...COLUMNS.map((c) => c[1]), 'CPU машины, %', 'Ядер у API', 'CPU API на запрос, мс', 'RAM API, МБ', 'Подключений PG', 'из них активных', 'Пауза'],
-      r.rest.map((run, i) => [i + 1, ...COLUMNS.map(([k]) => run.all[k]), run.load.machineCpuPct, run.load.apiCores, run.load.apiCpuMsPerRequest, run.load.apiRssMb, run.load.pgConnections, run.load.pgActive, run.paused]))}`,
+    `## REST: ${PARALLEL} запросов постоянно в работе, прогонов ${r.rest.length} до ${SECONDS} с\n\nВремя в мс. Прогон кончается раньше, если сервер ответил на все запросы, которые ограничитель разрешает за окно.\n\n${table(
+      ['Прогон', ...COLUMNS.map((c) => c[1]), 'CPU машины, %', 'Ядер у API', 'CPU API на запрос, мс', 'RAM API, МБ', 'Подключений PG', 'из них активных', 'Длился, с', 'Лимит выбран'],
+      r.rest.map((run, i) => [i + 1, ...COLUMNS.map(([k]) => run.all[k]), run.load.machineCpuPct, run.load.apiCores, run.load.apiCpuMsPerRequest, run.load.apiRssMb, run.load.pgConnections, run.load.pgActive, run.seconds, run.limitSpent ? 'да' : 'нет']))}`,
     `**p95, медиана прогонов: ${r.verdict.p95Median} мс, худший прогон: ${r.verdict.p95Worst} мс. Цель ≤ ${TARGET_MS} мс: ${r.verdict.ok ? 'достигнута во всех прогонах' : 'НЕ достигнута во всех прогонах'}.**`,
     `### По каждому запросу, все прогоны вместе\n\n${table(['Запрос', ...COLUMNS.map((c) => c[1]), 'без нагрузки, p50'],
       Object.entries(r.routes).map(([name, s]) => [name, ...COLUMNS.map(([k]) => s[k]), s.alone]))}`];
@@ -211,26 +211,33 @@ async function main() {
     'склады': [managers, '/warehouses'],
   };
   const names = Object.keys(routes);
-  let paused = 0;
   /** One request within the limit; when every user has spent the window for this route, waits as a client must. */
   const request = async (name) => {
     const [who, url, counter = name] = routes[name];
     let token = budget.take(who, counter);
-    for (; !token; token = budget.take(who, counter)) { paused += 1; await wait(100); }
+    for (; !token; token = budget.take(who, counter)) await wait(100);
     return { name, ...(await call('GET', url, token)) };
   };
-  /** `PARALLEL` requests are always in flight: the next one starts when one ends. */
+  /**
+   * `PARALLEL` requests are always in flight: the next one starts when one ends. A fast server spends the limit before
+   * `seconds` pass; the run ends there, because waiting for the next window would no longer be 100 in parallel.
+   */
   const pressure = async (seconds) => {
     const results = [];
-    const until = performance.now() + seconds * 1000;
+    const started = performance.now();
     let n = 0;
+    let spent = false;
     await Promise.all(Array.from({ length: PARALLEL }, async () => {
-      while (performance.now() < until) {
-        const { text: _text, reply: _reply, ...rest } = await request(names[n++ % names.length]);
-        results.push(rest);
+      while (!spent && performance.now() - started < seconds * 1000) {
+        const name = names[n++ % names.length];
+        const [who, url, counter = name] = routes[name];
+        const token = budget.take(who, counter);
+        if (!token) { spent = true; break; }
+        const { status, ms } = await call('GET', url, token);
+        results.push({ name, status, ms });
       }
     }));
-    return results;
+    return { results, seconds: (performance.now() - started) / 1000, spent };
   };
 
   const report = { stand: await describeStand(db, budget.limit + 1), backgroundCpuPct: idle.machineCpuPct, rest: [] };
@@ -246,21 +253,22 @@ async function main() {
   }
 
   const everything = [];
+  let measured = 0;
   for (let run = 1; run <= RUNS; run += 1) {
     await wait(WINDOW_MS); // every run starts with a full window of the limiter
-    paused = 0;
-    const { result, load } = await observe(db, () => pressure(SECONDS));
-    everything.push(...result);
+    const { result: { results, seconds, spent }, load } = await observe(db, () => pressure(SECONDS));
+    everything.push(...results);
+    measured += seconds;
     // Unlike the times, the CPU cost of a request hardly depends on what else the machine does: compare versions by it.
-    load.apiCpuMsPerRequest = load.apiCores && Math.round((load.apiCores * SECONDS * 1e5) / result.length) / 100;
-    report.rest.push({ all: summary(result, SECONDS), load, paused,
-      routes: Object.fromEntries(names.map((name) => [name, summary(result.filter((r) => r.name === name), SECONDS)])) });
-    console.log(`REST, прогон ${run}/${RUNS}`, { ...report.rest.at(-1).all, ...load, paused });
+    load.apiCpuMsPerRequest = load.apiCores && Math.round((load.apiCores * seconds * 1e5) / results.length) / 100;
+    report.rest.push({ all: summary(results, seconds), load, seconds: Math.round(seconds * 10) / 10, limitSpent: spent,
+      routes: Object.fromEntries(names.map((name) => [name, summary(results.filter((r) => r.name === name), seconds)])) });
+    console.log(`REST, прогон ${run}/${RUNS}`, { ...report.rest.at(-1).all, ...load, seconds, limitSpent: spent });
   }
   const p95 = report.rest.map((r) => r.all.p95);
   report.verdict = { p95Median: median(p95), p95Worst: Math.max(...p95), ok: report.rest.every((r) => r.all.p95 <= TARGET_MS && !r.all.errors) };
   report.routes = Object.fromEntries(['ВСЕ', ...names].map((name) => {
-    const s = summary(everything.filter((r) => name === 'ВСЕ' || r.name === name), SECONDS * RUNS);
+    const s = summary(everything.filter((r) => name === 'ВСЕ' || r.name === name), measured);
     return [name, { ...s, alone: alone[name] }];
   }));
   console.table(report.routes);
