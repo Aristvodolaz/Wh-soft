@@ -46,6 +46,7 @@ const SELF_SCOPED = [
   'PATCH employees/:id/role',
   'PATCH inventory/products/:productId',
   'PATCH tasks/:taskId/assign',
+  'POST employees/:id/activate', // same check as PATCH employees
   'POST employees/:id/deactivate', // same check as PATCH employees
   'POST employees/:id/pin', // same check as PATCH employees
   'POST inventory/products',

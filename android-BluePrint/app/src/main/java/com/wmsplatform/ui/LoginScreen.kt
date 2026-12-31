@@ -180,7 +180,7 @@ fun LoginScreen(
             OutlinedTextField(
                 value = pin,
                 onValueChange = { raw ->
-                    pin = raw.filter { it.isDigit() }.take(8)
+                    pin = raw.filter { it.isDigit() }.take(6)
                     localError = null
                 },
                 modifier = Modifier.fillMaxWidth(),
@@ -193,7 +193,7 @@ fun LoginScreen(
             PinKeypad(
                 enabled = !loading,
                 onDigit = { digit ->
-                    if (pin.length < 8) {
+                    if (pin.length < 6) {
                         pin += digit
                         localError = null
                     }
