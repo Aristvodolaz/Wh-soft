@@ -123,7 +123,7 @@ export default function OrderDetailPage() {
           {canPick && order.status === OrderStatus.IN_PICKING && (
             <Link
               href={`/orders/${order.id}/picking`}
-              className="inline-flex h-8 items-center rounded-md bg-primary-500 px-3 text-sm font-medium text-white hover:bg-primary-600"
+              className="inline-flex h-8 items-center rounded-md bg-primary-600 px-3 text-sm font-medium text-white hover:bg-primary-700"
             >
               Лист сборки
             </Link>
@@ -208,6 +208,7 @@ export default function OrderDetailPage() {
             {!order.items?.length ? (
               <EmptyState title="Нет позиций" className="py-8" />
             ) : (
+              <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-neutral-100 dark:border-neutral-700">
@@ -245,6 +246,7 @@ export default function OrderDetailPage() {
                   ))}
                 </tbody>
               </table>
+              </div>
             )}
           </CardContent>
         </Card>

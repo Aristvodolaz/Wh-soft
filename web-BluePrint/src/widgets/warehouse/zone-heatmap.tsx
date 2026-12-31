@@ -32,9 +32,9 @@ export function ZoneHeatmap({ zones, occupancy }: ZoneHeatmapProps) {
   return (
     <Card>
       <CardHeader>
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">Тепловая карта зон</h3>
-          <div className="flex items-center gap-3 text-xs text-neutral-500">
+          <div className="flex flex-wrap items-center gap-3 text-xs text-neutral-500">
             <span className="flex items-center gap-1"><span className="w-3 h-3 rounded-sm bg-primary-200 inline-block" />{'<'}40%</span>
             <span className="flex items-center gap-1"><span className="w-3 h-3 rounded-sm bg-success-400 inline-block" />40–70%</span>
             <span className="flex items-center gap-1"><span className="w-3 h-3 rounded-sm bg-warning-400 inline-block" />70–85%</span>
@@ -52,16 +52,19 @@ export function ZoneHeatmap({ zones, occupancy }: ZoneHeatmapProps) {
                 key={zone.id}
                 className={cn(
                   'rounded-lg border-2 p-4 transition-all hover:scale-105 cursor-default',
-                  load ? utilizationColor(pct) : 'bg-neutral-50 border-neutral-200 dark:bg-neutral-800 dark:border-neutral-700'
+                  // The heat colours are the same in both themes, so their text stays dark; a card without data follows the theme.
+                  load
+                    ? cn(utilizationColor(pct), 'text-neutral-900')
+                    : 'bg-neutral-50 border-neutral-200 text-neutral-900 dark:bg-neutral-800 dark:border-neutral-700 dark:text-neutral-100'
                 )}
               >
-                <div className="font-semibold text-sm text-neutral-900 truncate">{zone.name}</div>
-                <div className="font-mono-sku text-xs text-neutral-600 mb-2">{zone.code}</div>
-                <div className="text-xs text-neutral-600 mb-2">{ZONE_TYPE_LABELS[zone.type]}</div>
+                <div className="font-semibold text-sm truncate">{zone.name}</div>
+                <div className="font-mono-sku text-xs mb-2">{zone.code}</div>
+                <div className="text-xs mb-2">{ZONE_TYPE_LABELS[zone.type]}</div>
                 {load ? (
                   <>
                     <div className={cn('text-2xl font-bold', utilizationTextColor(pct))}>{pct}%</div>
-                    <div className="text-xs text-neutral-600 mt-1">
+                    <div className="text-xs mt-1">
                       Занято {load.occupied} из {load.active} ячеек
                     </div>
                     <div className="mt-1 h-1.5 bg-white/40 rounded-full overflow-hidden">

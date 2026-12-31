@@ -222,7 +222,7 @@ function CellPrintModal({ cells, zoneName, onClose }: PrintModalProps) {
                 className={[
                   'w-7 h-7 rounded text-xs font-medium border transition-colors',
                   cols === n
-                    ? 'bg-primary-500 text-white border-primary-500'
+                    ? 'bg-primary-600 text-white border-primary-600'
                     : 'border-neutral-200 dark:border-neutral-700 text-neutral-600 hover:border-primary-300',
                 ].join(' ')}
               >
@@ -417,7 +417,7 @@ export default function WarehousePage() {
 
       {/* Zones */}
       <div>
-        <div className="flex items-center justify-between mb-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
           <h2 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">
             Зоны склада {!zLoading && zones && `(${zones.length})`}
           </h2>

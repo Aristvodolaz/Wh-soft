@@ -29,11 +29,11 @@ export function Pagination({
   if (total === 0) return null
 
   return (
-    <div className={cn('flex items-center justify-between px-4 py-3', className)}>
+    <div className={cn('flex flex-wrap items-center justify-between gap-2 px-4 py-3', className)}>
       <p className="text-sm text-neutral-500">
         {start}–{end} из {total}
       </p>
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         {onPageSizeChange && (
           <select
             value={pageSize}
@@ -71,7 +71,7 @@ export function Pagination({
               className={cn(
                 'h-8 w-8 flex items-center justify-center rounded border text-sm',
                 p === page
-                  ? 'bg-primary-500 text-white border-primary-500'
+                  ? 'bg-primary-600 text-white border-primary-600'
                   : 'border-neutral-200 dark:border-neutral-700 text-neutral-600 hover:bg-neutral-50 dark:text-neutral-300 dark:hover:bg-neutral-700'
               )}
             >

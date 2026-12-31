@@ -592,7 +592,7 @@ function EmployeeDetail({
         {/* Header info */}
         <div className="px-6 py-4 border-b border-neutral-100 dark:border-neutral-700 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="h-10 w-10 rounded-full bg-primary-100 dark:bg-primary-900/30 flex items-center justify-center text-primary-600 dark:text-primary-300 font-bold text-sm">
+            <div className="h-10 w-10 rounded-full bg-primary-100 dark:bg-primary-900/30 flex items-center justify-center text-primary-700 dark:text-primary-300 font-bold text-sm">
               {employee.firstName[0]}{employee.lastName[0]}
             </div>
             <div>
@@ -843,7 +843,7 @@ export default function EmployeesPage() {
       </div>
 
       {/* Summary KPIs */}
-      {!usersQuery.isLoadingError && <div className="grid grid-cols-3 gap-4">
+      {!usersQuery.isLoadingError && <div className="grid gap-4 sm:grid-cols-3">
         <KpiCard
           title="Всего сотрудников"
           value={employees.length}
@@ -940,7 +940,7 @@ export default function EmployeesPage() {
               header: 'Сотрудник',
               render: (e) => (
                 <div className="flex items-center gap-3">
-                  <div className="h-8 w-8 rounded-full bg-primary-100 dark:bg-primary-900/30 flex items-center justify-center text-primary-600 dark:text-primary-300 font-bold text-xs shrink-0">
+                  <div className="h-8 w-8 rounded-full bg-primary-100 dark:bg-primary-900/30 flex items-center justify-center text-primary-700 dark:text-primary-300 font-bold text-xs shrink-0">
                     {e.firstName[0]}{e.lastName[0]}
                   </div>
                   <div>
