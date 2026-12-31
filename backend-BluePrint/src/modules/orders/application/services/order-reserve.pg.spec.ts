@@ -95,6 +95,8 @@ describePg('postgres order reserve', () => {
     await db.query(`CREATE TABLE order_reservations (
       id uuid PRIMARY KEY, tenant_id uuid NOT NULL, order_id uuid NOT NULL, order_item_id uuid NOT NULL,
       inventory_item_id uuid NOT NULL, quantity int NOT NULL, released boolean NOT NULL)`);
+    await db.query(`CREATE TABLE inbound_receipts (order_id uuid, tenant_id uuid, accepted int)`);
+    await db.query(`CREATE TABLE order_picks (order_id uuid, tenant_id uuid, shipped_quantity int)`);
     await db.query(
       `INSERT INTO products (id, tenant_id, is_active) VALUES ($1,$2,true), ($3,$2,true)`,
       [PRODUCT, TENANT, PRODUCT_CANCEL],
