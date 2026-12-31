@@ -46,6 +46,26 @@
 | REVIEW Независимое ревью | 5, 6 | 14 | DONE | `1c423222`, `4c0c0756` |
 | DOCS Документы и матрица 31 | 7 | 13 | DONE | [FINAL_REPORT.md](FINAL_REPORT.md), [TEST_PROTOCOLS.md](TEST_PROTOCOLS.md) |
 
+## Волны 8–11 (с 31.12.2026, от ревизии `1ab8ad05`)
+
+Правила агентов: `D:\work_another\bp-wt\WAVE8_RULES.md` в дополнение к `AGENT_RULES.md`. Исходно закрыты 22 из 31 требований; открыты BP-12–17, 25, 29, 30.
+
+| ID | Агент, дерево | Файлы | Зависит от | Критерий | Статус | Доказательство |
+|---|---|---|---|---|---|---|
+| W8A-1 Проверка вставки HTML | оркестратор, fix2 | `escape-html.test.ts` | — | Комментарий не считается нарушением, вставка считается | IMPLEMENTED | 3 теста |
+| W8A-2 Приёмка в браузере | 08/12, qa | `QA_ACCEPTANCE.md` | W8B–W9C | Сценарии после прежнего прогона пройдены | TODO | |
+| W8B Прогноз обнуления | 04, forecast | `modules/optimization`, `FORECAST_ACCURACY_REPORT.md` | — | Сравнение моделей на контрольной выборке, проверка истории клиента | IN_PROGRESS | |
+| W8C Android и погрузка | 03/07, android | `android-BluePrint`, `ANDROID_FIELD_TESTS.md` | — | Смена против сервера выполнена, SQLite проверен, набор для полевых испытаний готов | IN_PROGRESS | |
+| W8D Безопасность и эксплуатация | 09/10, devops | `websocket`, `auth`, `deploy`, `SECURITY_REPORT.md` | — | Токена нет в URL, зависимости и копии проверены | IN_PROGRESS | |
+| W9A Склад и интерфейсы | 01/05, license | `inventory`, `warehouse`, импорт CSV | — | Занятость ячейки равна остатку, задания не заводят в тупик | IN_PROGRESS | |
+| W9B-1 Три месяца → 30 дней | оркестратор | брендбук, `research/lead-generation` | — | Обещаний трёх месяцев нет | IMPLEMENTED | Брендбук в Git; `research` и русский брендбук только в рабочей папке |
+| W9B-2 Лицензирование | 11, license | `modules/licensing`, `LICENSING.md` | — | Все случаи проверены на временных ключах | IN_PROGRESS | |
+| W9C Обмен с 1С | 11, license | `modules/integration` | — | Лента без потерь и дублей | IN_PROGRESS | |
+| W10 Замеры, установка, смена | 02/10/12, perf | `PERFORMANCE_REPORT.md` | W8, W9 | Методика повторена на текущей ревизии | TODO | |
+| W11 Ревью и передача | 14, review | документы | всё | Замечания закрыты, CI зелёный | TODO | |
+
+Точка возобновления: ветки `orch/forecast`, `orch/android`, `orch/devops`, `orch/license` ещё не слиты.
+
 ## Решения владельца
 
 | Дата | Решение | Где |
