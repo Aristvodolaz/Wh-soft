@@ -390,6 +390,32 @@ describePg('replenishment (PostgreSQL, ordinary role, row-level security)', () =
     ).toEqual([]);
   });
 
+  it('checks the time to zero on the real stock of the cell, restored from the movements', async () => {
+    const w = await world({ firstDay: 0, pick: 40, reserve: 5000, shipped: false });
+    const move = (type: string, quantity: number, from: string, to: string | null, where: string) =>
+      owner.query(
+        `INSERT INTO inventory_movements (tenant_id, warehouse_id, product_id, inventory_item_id, type, status, quantity, from_cell_id, to_cell_id, notes, completed_at)
+         SELECT $1,$2,$3,$4,$5::movement_type_enum,'COMPLETED',$6,$7,$8,
+                CASE WHEN $5 = 'ADJUSTMENT' THEN 'before=40;after=37;reason=бой' END, now() - n * interval '1 day'
+         FROM generate_series(1, 110) n WHERE ${where}`,
+        [w.tenantId, w.warehouseId, w.productId, w.pickItem, type, quantity, from, to],
+      );
+    await move('OUTBOUND', 10, w.pickCell, null, 'true');
+    await move('TRANSFER', 50, w.reserveCell, w.pickCell, 'n % 5 = 0');
+    const check = () =>
+      runAsTenant(w.tenantId, () =>
+        apps[0].service.accuracy(w.tenantId, w.warehouseId, { maxWindows: 2, actualStock: true }),
+      );
+    const report = await check();
+    expect(report.actualStock).toMatchObject({ used: 2, interrupted: 0, unknown: 0, broken: 0 });
+    // A refill in the checked week changes neither the forecast nor the fact.
+    expect(report.total.methods.model.depletionError).toBeCloseTo(0, 2);
+    expect(report.total).toMatchObject({ depleted: 1, censored: 1 }); // 60 and 80 units, 70 sold in a week
+
+    await move('ADJUSTMENT', 3, w.pickCell, w.pickCell, 'n = 7'); // the first day of the last week
+    expect((await check()).actualStock).toMatchObject({ used: 1, interrupted: 1 });
+  });
+
   it('refills a cell emptied by shipments, but not the old cell after a relocation', async () => {
     const w = await world({ pick: 0 });
     expect(await w.item()).toMatchObject({

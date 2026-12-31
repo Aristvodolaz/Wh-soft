@@ -4,6 +4,7 @@ import {
   forecast,
   observedPeriod,
   timeToDepletion,
+  crostonSba,
 } from '../holt-winters';
 
 /** Deterministic pseudo-random generator (mulberry32). */
@@ -165,5 +166,29 @@ describe('observedPeriod', () => {
     });
     expect(observedPeriod([], today, false)).toEqual({ end: today, length: 1, idle: 0 });
     expect(observedPeriod([today], today, true)).toEqual({ end: today, length: 1, idle: 0 });
+  });
+});
+
+describe('rare sales', () => {
+  const rare = (n: number, from = 0, to = n) =>
+    Array.from({ length: n }, (_, t) => (t >= from && t < to && (t * 7) % 10 < 2 ? 5 : 0));
+
+  it('forecasts the share of days with a sale times its usual size, whatever the last days were', () => {
+    const y = rare(90); // 5 units on two days of ten
+    expect(forecast(fitHoltWinters(y), 1)[0]).toBeGreaterThan(0.6);
+    expect(forecast(fitHoltWinters(y), 1)[0]).toBeLessThan(1.5);
+    expect(fitHoltWinters(y).residualStd).toBeGreaterThan(1.5); // the risk stays in the conservative estimate
+  });
+
+  it('fades when the sales stop, while Croston does not notice', () => {
+    const stopped = rare(90, 0, 50);
+    expect(forecast(fitHoltWinters(stopped), 1)[0]).toBeLessThan(0.25);
+    expect(crostonSba(stopped)).toBeGreaterThan(0.7);
+    expect(crostonSba([0, 0])).toBe(0);
+  });
+
+  it('does not take a new product sold every day for a rare one', () => {
+    const fresh = [...Array<number>(70).fill(0), ...Array<number>(20).fill(10)];
+    expect(forecast(fitHoltWinters(fresh), 1)[0]).toBeCloseTo(10, 0);
   });
 });
