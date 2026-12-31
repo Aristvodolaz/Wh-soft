@@ -80,7 +80,7 @@ export function PerformancePanels({ data, failed, onRetry, forecast, plan }: Per
         <KpiCard title="Отгружено за 30 дней" value={data?.shippedMonth ?? 0} loading={!data} />
         <KpiCard
           title="Оборачиваемость за 30 дней"
-          value={data ? (data.stockTurnover === null ? NONE : `${formatNumber(data.stockTurnover)} раза`) : ''}
+          value={data ? (data.stockTurnover === null ? NONE : formatNumber(data.stockTurnover)) : ''}
           loading={!data}
         />
         <KpiCard title="Загрузка персонала в сменах" value={data ? percent(data.staffLoadPct) : ''} loading={!data} />

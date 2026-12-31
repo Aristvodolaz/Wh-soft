@@ -383,7 +383,7 @@ const REPORTS: Record<
         FROM inventory_movements m JOIN tenants t ON t.id = m.tenant_id
         WHERE m.tenant_id = $1 AND m.warehouse_id = $2 AND m.status = 'COMPLETED' AND ${within(MOVED_AT)}
       )
-      SELECT json_build_array(v.name, v.value, v.unit) AS row
+      SELECT json_build_array(v.name, COALESCE(to_json(v.value), to_json('нет данных'::text)), v.unit) AS row
       FROM created, shipped, work, refill, accuracy, stock, staff, cell, units, moved, LATERAL (VALUES
         (1, 'Создано заказов', created.orders::numeric, 'шт.'),
         (2, 'Отгружено заказов', shipped.orders, 'шт.'),
