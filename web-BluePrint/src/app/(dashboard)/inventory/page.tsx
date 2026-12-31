@@ -66,6 +66,8 @@ export default function InventoryPage() {
   const failed = [warehousesQuery, inventoryQuery].find((q) => q.isLoadingError)
 
   const filtered = (items ?? []).filter((item) => {
+    // A move leaves an empty row in the old cell.
+    if (!item.quantity && !item.reservedQuantity) return false
     if (!search) return true
     const q = search.toLowerCase()
     return (

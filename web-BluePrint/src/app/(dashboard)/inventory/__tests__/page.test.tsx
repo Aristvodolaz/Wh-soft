@@ -47,6 +47,19 @@ it('moves goods of a row to a cell named by its code, and an unknown code moves 
   })
 })
 
+it('hides a row without stock and reserve, keeps a fully reserved or an empty reserved one', async () => {
+  signIn(Role.MANAGER)
+  const row = (code: string, quantity: number, reservedQuantity: number) => ({
+    ...item, id: code, cellId: code, cell: { id: code, code }, quantity, reservedQuantity, availableQuantity: quantity - reservedQuantity,
+  })
+  jest.mocked(inventoryApi.listInventory).mockResolvedValue({ items: [row('A-0', 0, 0), row('A-5', 5, 5), row('A-R', 0, 1)], nextCursor: null } as never)
+  render(<InventoryPage />)
+  expect(await screen.findByText('A-5')).toBeInTheDocument()
+  expect(screen.getByText('A-R')).toBeInTheDocument()
+  expect(screen.queryByText('A-0')).not.toBeInTheDocument()
+  expect(screen.getByText('Позиций: 2')).toBeInTheDocument()
+})
+
 it('an analyst only looks', async () => {
   signIn(Role.ANALYST)
   render(<InventoryPage />)
