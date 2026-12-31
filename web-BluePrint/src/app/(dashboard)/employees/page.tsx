@@ -19,6 +19,8 @@ import { Select } from '@/shared/ui/select'
 import { Button } from '@/shared/ui/button'
 import { Badge } from '@/shared/ui/badge'
 import { Modal } from '@/shared/ui/modal'
+import { CsvImportModal } from '@/shared/ui/csv-import-modal'
+import { parseRow } from '@/shared/lib/parse-row'
 import { Skeleton, TableSkeleton } from '@/shared/ui/skeleton'
 import { EmptyState } from '@/shared/ui/empty-state'
 import { QueryError } from '@/shared/ui/query-error'
@@ -33,7 +35,7 @@ import {
 } from 'recharts'
 import {
   Users, Search, CheckCircle, XCircle, Clock, Target,
-  Plus, Pencil, UserCheck, UserX, BarChart2, ListTodo, UserCircle,
+  Plus, Upload, Pencil, UserCheck, UserX, BarChart2, ListTodo, UserCircle,
   X, Zap, ClipboardList, Warehouse,
 } from 'lucide-react'
 import { formatDate } from '@/shared/lib/format'
@@ -62,7 +64,7 @@ import type { Task } from '@/entities/task/types'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { employeeSchema } from './form-schema'
+import { employeeSchema, importSchema } from './form-schema'
 import toast from 'react-hot-toast'
 
 // ─── helpers ─────────────────────────────────────────────────────────────────
@@ -692,6 +694,7 @@ export default function EmployeesPage() {
 
   const [search, setSearch] = useState('')
   const [showAdd, setShowAdd] = useState(false)
+  const [importOpen, setImportOpen] = useState(false)
   const [editEmployee, setEditEmployee] = useState<EmployeeProfile | null>(null)
   const [detailEmployee, setDetailEmployee] = useState<EmployeeProfile | null>(null)
   const [assignEmployee, setAssignEmployee] = useState<EmployeeProfile | null>(null)
@@ -845,11 +848,33 @@ export default function EmployeesPage() {
           <Button variant="secondary" onClick={() => setAssignOpen(true)}>
             <Zap className="h-4 w-4" /> Назначить задачу
           </Button>
+          <Button variant="secondary" onClick={() => (warehouseId ? setImportOpen(true) : toast.error('Выберите склад'))}>
+            <Upload className="h-4 w-4" /> Импорт CSV
+          </Button>
           <Button onClick={() => setShowAdd(true)}>
             <Plus className="h-4 w-4" /> Добавить сотрудника
           </Button>
         </div>
       </div>
+
+      {importOpen && warehouseId && (
+        <CsvImportModal
+          title="Импорт сотрудников из CSV"
+          headers={['email', 'lastName', 'firstName', 'role', 'password', 'pin']}
+          hint={
+            <>
+              Сотрудники попадут на склад «{warehouses?.find((w) => w.id === warehouseId)?.name ?? 'выбранный'}».
+              Роль: {Object.values(Role).map((r) => `${r} (${ROLE_LABELS[r]})`).join(', ')}; пустая — рабочий.
+              Пароль от 8 символов, PIN от 4 до 6 цифр, его можно не указывать. В файле пароли открыты: удалите его после импорта.
+            </>
+          }
+          preview={['email', 'lastName', 'firstName', 'role']}
+          required={['email', 'lastName', 'firstName', 'password']}
+          importRow={async (row) => employeesApi.create({ ...parseRow(importSchema, row), warehouseId })}
+          onImported={() => queryClient.invalidateQueries({ queryKey: userKeys.all })}
+          onClose={() => setImportOpen(false)}
+        />
+      )}
 
       {/* Summary KPIs */}
       {!usersQuery.isLoadingError && <div className="grid gap-4 sm:grid-cols-3">
