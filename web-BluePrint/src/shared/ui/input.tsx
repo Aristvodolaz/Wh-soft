@@ -24,7 +24,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
             className="text-sm font-medium text-neutral-700 dark:text-neutral-200"
           >
             {label}
-            {props.required && <span className="text-danger-500 ml-1">*</span>}
+            {props.required && <span className="text-[color:var(--ds-color-status-danger-text)] ml-1">*</span>}
           </label>
         )}
         <div className="relative">

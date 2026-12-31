@@ -257,6 +257,10 @@ const TEXTS: Record<string, string> = {
 const PATTERNS: Array<[RegExp, string]> = [
   [/^Validation failed \(/, 'Адрес или идентификатор указан неверно. Обновите страницу'],
   [/^Cannot (?:GET|POST|PUT|PATCH|DELETE) /, 'Такого адреса нет'],
+  [
+    /^Insufficient available quantity of (.+): requested (\d+), available (\d+)$/,
+    'Не хватает свободного товара $1: нужно $2, есть $3',
+  ],
   [/^Insufficient available stock\. Available: (.+)$/, 'Не хватает свободного товара: есть $1'],
   [/^Order "(.+)" already exists with other contents$/, 'Заказ $1 уже есть с другим содержимым'],
   [/^SKU "(.+)" appears twice in the order$/, 'Артикул $1 повторяется в заказе'],

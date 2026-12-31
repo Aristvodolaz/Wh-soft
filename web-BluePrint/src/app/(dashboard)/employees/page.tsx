@@ -34,9 +34,10 @@ import {
 import {
   Users, Search, CheckCircle, XCircle, Clock, Target,
   Plus, Pencil, Trash2, BarChart2, ListTodo, UserCircle,
-  X, Zap, ClipboardList, Shuffle, Copy, Check, Warehouse,
+  X, Zap, ClipboardList, Warehouse,
 } from 'lucide-react'
 import { formatDate } from '@/shared/lib/format'
+import { errorMessage } from '@/features/micro/lib/format'
 import type { EmployeeKpi } from '@/entities/analytics/types'
 
 // Backend returns byType as { PICK: n, ... }; MSW may return [{ type, completed, failed }]
@@ -117,31 +118,15 @@ function EmployeeFormModal({
   onClose,
 }: {
   initial?: EmployeeProfile
-  onSave: (data: EmployeeForm) => void
+  onSave: (data: EmployeeForm) => Promise<void>
   onClose: () => void
 }) {
-  const [copied, setCopied] = useState(false)
-
   const form = useForm<z.input<typeof employeeSchema>, unknown, EmployeeForm>({
     resolver: zodResolver(employeeSchema),
     defaultValues: initial
-      ? { ...initial }
+      ? { ...initial, pin: '' }
       : { role: Role.WORKER, isActive: true },
   })
-
-  const handleGenerateUuid = useCallback(() => {
-    const newId = crypto.randomUUID()
-    form.setValue('id', newId, { shouldValidate: true })
-  }, [form])
-
-  const handleCopyUuid = useCallback(() => {
-    const id = form.getValues('id')
-    if (!id) return
-    navigator.clipboard.writeText(id).then(() => {
-      setCopied(true)
-      setTimeout(() => setCopied(false), 1500)
-    })
-  }, [form])
 
   return (
     <Modal
@@ -150,7 +135,7 @@ function EmployeeFormModal({
       title={initial ? 'Редактировать сотрудника' : 'Новый сотрудник'}
       size="lg"
     >
-      <form onSubmit={form.handleSubmit(onSave)} className="p-6 space-y-4">
+      <form onSubmit={form.handleSubmit((data) => onSave(data).catch((error) => { toast.error(errorMessage(error)) }))} className="p-6 space-y-4">
         <div className="grid grid-cols-2 gap-4">
           <Input
             label="Имя"
@@ -166,61 +151,12 @@ function EmployeeFormModal({
           />
         </div>
 
-        {/* UUID field with generate / copy actions */}
-        <div className="space-y-1">
-          <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300">
-            UUID сотрудника <span className="text-danger-500">*</span>
-          </label>
-          <div className="flex gap-2">
-            <input
-              className={[
-                'flex-1 h-9 px-3 text-sm rounded-lg border bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100',
-                'focus:outline-none focus:ring-2 focus:ring-primary-400 focus:border-transparent',
-                'placeholder:text-neutral-400 font-mono',
-                initial
-                  ? 'bg-neutral-50 dark:bg-neutral-800 cursor-not-allowed text-neutral-500'
-                  : '',
-                form.formState.errors.id
-                  ? 'border-danger-400'
-                  : 'border-neutral-200 dark:border-neutral-700',
-              ].join(' ')}
-              placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-              disabled={!!initial}
-              {...form.register('id')}
-            />
-            {!initial && (
-              <button
-                type="button"
-                onClick={handleGenerateUuid}
-                title="Сгенерировать UUID"
-                className="inline-flex items-center gap-1.5 px-3 h-9 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-sm text-neutral-700 dark:text-neutral-300 hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors whitespace-nowrap"
-              >
-                <Shuffle className="h-3.5 w-3.5 text-primary-500" />
-                Сгенерировать
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={handleCopyUuid}
-              title="Скопировать UUID"
-              className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors"
-            >
-              {copied
-                ? <Check className="h-3.5 w-3.5 text-success-500" />
-                : <Copy className="h-3.5 w-3.5 text-neutral-400" />}
-            </button>
-          </div>
-          {form.formState.errors.id && (
-            <p className="text-xs text-danger-500">{form.formState.errors.id.message}</p>
-          )}
-          <p className="text-xs text-neutral-400">
-            Должен совпадать с ID пользователя в системе, или сгенерируйте новый
-          </p>
-        </div>
         <Input
           label="Email"
           type="email"
           required
+          readOnly={!!initial}
+          helperText={initial ? 'Email для входа не меняется' : undefined}
           error={form.formState.errors.email?.message}
           {...form.register('email')}
         />
@@ -240,11 +176,18 @@ function EmployeeFormModal({
               <option key={r} value={r}>{ROLE_LABELS[r]}</option>
             ))}
           </Select>
-          <Input label="Телефон" placeholder="+7 (999) 000-00-00" {...form.register('phone')} />
+          <Input
+            label="PIN для терминала"
+            type="password"
+            inputMode="numeric"
+            autoComplete="new-password"
+            helperText={initial ? 'От 4 до 6 цифр. Пустое поле оставит прежний PIN.' : 'От 4 до 6 цифр. Нужен для входа в приложение на терминале.'}
+            error={form.formState.errors.pin?.message}
+            {...form.register('pin')}
+          />
         </div>
-        <div className="grid grid-cols-2 gap-4">
-          <Input label="Дата приёма" type="date" {...form.register('hiredAt')} />
-          <div className="flex items-center gap-2 pt-6">
+        {initial?.isActive && (
+          <div className="flex items-center gap-2">
             <input
               type="checkbox"
               id="isActive"
@@ -253,15 +196,10 @@ function EmployeeFormModal({
             />
             <label htmlFor="isActive" className="text-sm text-neutral-700 dark:text-neutral-300">Активен</label>
           </div>
-        </div>
-        <Input
-          label="Заметки"
-          placeholder="Любая дополнительная информация..."
-          {...form.register('notes')}
-        />
+        )}
         <div className="flex justify-end gap-3 pt-2">
           <Button variant="secondary" type="button" onClick={onClose}>Отмена</Button>
-          <Button type="submit">{initial ? 'Сохранить' : 'Добавить'}</Button>
+          <Button type="submit" loading={form.formState.isSubmitting}>{initial ? 'Сохранить' : 'Добавить'}</Button>
         </div>
       </form>
     </Modal>
@@ -654,7 +592,7 @@ function EmployeeDetail({
         {/* Header info */}
         <div className="px-6 py-4 border-b border-neutral-100 dark:border-neutral-700 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="h-10 w-10 rounded-full bg-primary-100 dark:bg-primary-900/30 flex items-center justify-center text-primary-600 dark:text-primary-300 font-bold text-sm">
+            <div className="h-10 w-10 rounded-full bg-primary-100 dark:bg-primary-900/30 flex items-center justify-center text-primary-700 dark:text-primary-300 font-bold text-sm">
               {employee.firstName[0]}{employee.lastName[0]}
             </div>
             <div>
@@ -710,8 +648,6 @@ function EmployeeDetail({
                 ['Имя', employee.firstName + ' ' + employee.lastName],
                 ['Email', employee.email],
                 ['Роль', ROLE_LABELS[employee.role]],
-                ['Телефон', employee.phone ?? '—'],
-                ['Дата приёма', employee.hiredAt ? formatDate(employee.hiredAt) : '—'],
                 ['Статус', employee.isActive ? 'Активен' : 'Неактивен'],
                 ['Добавлен', formatDate(employee.createdAt)],
               ].map(([label, value]) => (
@@ -720,12 +656,6 @@ function EmployeeDetail({
                   <p className="font-medium text-neutral-900 dark:text-neutral-100 break-all">{value}</p>
                 </div>
               ))}
-              {employee.notes && (
-                <div className="col-span-2">
-                  <p className="text-neutral-400 mb-0.5">Заметки</p>
-                  <p className="font-medium text-neutral-900 dark:text-neutral-100">{employee.notes}</p>
-                </div>
-              )}
             </div>
           )}
         </div>
@@ -851,6 +781,7 @@ export default function EmployeesPage() {
       lastName: data.lastName,
       role: data.role,
       warehouseId,
+      pin: data.pin || undefined,
     })
     await queryClient.invalidateQueries({ queryKey: userKeys.all })
     setShowAdd(false)
@@ -861,6 +792,7 @@ export default function EmployeesPage() {
     await employeesApi.updateProfile(editEmployee.id, { firstName: data.firstName, lastName: data.lastName })
     const serverRole = roleFromServer(tenantUsers, editEmployee.id, data.role)
     if (data.role !== serverRole) await employeesApi.changeRole(editEmployee.id, data.role)
+    if (data.pin) await employeesApi.setPin(editEmployee.id, data.pin)
     if (data.isActive === false && editEmployee.isActive) await employeesApi.deactivate(editEmployee.id)
     await queryClient.invalidateQueries({ queryKey: userKeys.all })
     setEditEmployee(null)
@@ -871,7 +803,12 @@ export default function EmployeesPage() {
 
   const handleDelete = async () => {
     if (!deleteConfirm) return
-    await employeesApi.deactivate(deleteConfirm.id)
+    try {
+      await employeesApi.deactivate(deleteConfirm.id)
+    } catch (error) {
+      toast.error(errorMessage(error))
+      return
+    }
     await queryClient.invalidateQueries({ queryKey: userKeys.all })
     setDeleteConfirm(null)
     if (detailEmployee?.id === deleteConfirm.id) setDetailEmployee(null)
@@ -906,7 +843,7 @@ export default function EmployeesPage() {
       </div>
 
       {/* Summary KPIs */}
-      {!usersQuery.isLoadingError && <div className="grid grid-cols-3 gap-4">
+      {!usersQuery.isLoadingError && <div className="grid gap-4 sm:grid-cols-3">
         <KpiCard
           title="Всего сотрудников"
           value={employees.length}
@@ -1003,7 +940,7 @@ export default function EmployeesPage() {
               header: 'Сотрудник',
               render: (e) => (
                 <div className="flex items-center gap-3">
-                  <div className="h-8 w-8 rounded-full bg-primary-100 dark:bg-primary-900/30 flex items-center justify-center text-primary-600 dark:text-primary-300 font-bold text-xs shrink-0">
+                  <div className="h-8 w-8 rounded-full bg-primary-100 dark:bg-primary-900/30 flex items-center justify-center text-primary-700 dark:text-primary-300 font-bold text-xs shrink-0">
                     {e.firstName[0]}{e.lastName[0]}
                   </div>
                   <div>

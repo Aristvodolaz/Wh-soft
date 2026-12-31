@@ -36,10 +36,10 @@ global.ResizeObserver = class {
 }
 
 const original = apiClient.defaults.adapter
-const fail = (status: number): AxiosAdapter => (config) =>
+const fail = (status: number, data: object = {}): AxiosAdapter => (config) =>
   Promise.reject(
     new AxiosError('failed', undefined, config, null, {
-      status, statusText: '', headers: {}, config, data: {},
+      status, statusText: '', headers: {}, config, data,
     } as AxiosResponse),
   )
 
@@ -94,4 +94,10 @@ it('tells a refusal from a failure', async () => {
   apiClient.defaults.adapter = fail(403)
   render(<WarehousesPage />)
   expect(await screen.findByText('Нет доступа к этим данным.')).toBeInTheDocument()
+})
+
+it('says that the organization is paused, not that the role is wrong', async () => {
+  apiClient.defaults.adapter = fail(403, { code: 'SUBSCRIPTION_SUSPENDED', message: 'Доступ для организации закрыт' })
+  render(<WarehousesPage />)
+  expect(await screen.findByText('Доступ для организации закрыт')).toBeInTheDocument()
 })

@@ -17,7 +17,7 @@ import { Input } from '@/shared/ui/input'
 import { Select } from '@/shared/ui/select'
 import { FullPageSpinner } from '@/shared/ui/spinner'
 import { EmptyState } from '@/shared/ui/empty-state'
-import { ZoneType } from '@/entities/warehouse/types'
+import { ZONE_TYPE_LABELS, ZoneType } from '@/entities/warehouse/types'
 import type { Zone, Cell } from '@/entities/warehouse/types'
 import { useHasRole } from '@/shared/hooks/use-permissions'
 import { Role } from '@/entities/auth/types'
@@ -36,15 +36,6 @@ import { CellMap } from '@/widgets/warehouse/cell-map'
 import { Warehouse3D } from '@/widgets/warehouse/warehouse-3d'
 import { ErrorState } from '@/shared/ui/error-state'
 import { QueryError } from '@/shared/ui/query-error'
-
-const ZONE_TYPE_LABELS: Record<ZoneType, string> = {
-  [ZoneType.STORAGE]: 'Хранение',
-  [ZoneType.RECEIVING]: 'Приёмка',
-  [ZoneType.SHIPPING]: 'Отгрузка',
-  [ZoneType.QUARANTINE]: 'Карантин',
-  [ZoneType.PICKING]: 'Сборка',
-  [ZoneType.PACKING]: 'Упаковка',
-}
 
 const createZoneSchema = z.object({
   name: z.string().min(1, 'Обязательное поле'),
@@ -231,7 +222,7 @@ function CellPrintModal({ cells, zoneName, onClose }: PrintModalProps) {
                 className={[
                   'w-7 h-7 rounded text-xs font-medium border transition-colors',
                   cols === n
-                    ? 'bg-primary-500 text-white border-primary-500'
+                    ? 'bg-primary-600 text-white border-primary-600'
                     : 'border-neutral-200 dark:border-neutral-700 text-neutral-600 hover:border-primary-300',
                 ].join(' ')}
               >
@@ -426,7 +417,7 @@ export default function WarehousePage() {
 
       {/* Zones */}
       <div>
-        <div className="flex items-center justify-between mb-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
           <h2 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">
             Зоны склада {!zLoading && zones && `(${zones.length})`}
           </h2>

@@ -207,6 +207,15 @@ export async function completeTask(
     if (done > Number(task.quantity)) {
       throw AppException.unprocessable('Перемещено больше, чем в задании');
     }
+    // The terminal sends the source cell; the destination is as good a proof.
+    const scannedCell = input.scan?.cellId;
+    if (
+      scannedCell &&
+      task.from_cell_id &&
+      ![task.from_cell_id, task.to_cell_id].includes(scannedCell)
+    ) {
+      throw AppException.unprocessable('Отсканированная ячейка не совпадает с заданием');
+    }
     const sourceId = itemId ?? (await findMoveSource(sql, input, task, done));
     await applyStockMove(sql, {
       tenantId: input.tenantId,

@@ -606,6 +606,10 @@ describe('Warehouse cycle (e2e)', () => {
       expect(await ok('post', path, org.manager, ship)).toMatchObject({ deducted: 4 });
       expect(await ok('post', path, org.manager, ship)).toMatchObject({ deducted: 0 });
       await assertBooks(org, 10);
+      const { items } = await order(org, org.sale);
+      expect(
+        items.reduce((sum: number, i: { shippedQuantity: number }) => sum + i.shippedQuantity, 0),
+      ).toBe(4);
 
       const left = await freeTasks(org, 'PICK');
       expect(left.map((t) => t.quantity).sort()).toEqual([1, 1, 2]);

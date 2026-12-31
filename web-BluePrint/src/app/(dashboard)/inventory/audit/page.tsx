@@ -202,7 +202,7 @@ export default function InventoryAuditPage() {
       )}
 
       {/* Summary cards */}
-      {!failed && <div className="grid grid-cols-3 gap-4">
+      {!failed && <div className="grid gap-4 sm:grid-cols-3">
         <Card className="p-4 flex items-center gap-3">
           <div className="h-9 w-9 rounded-lg bg-primary-50 flex items-center justify-center shrink-0">
             <ClipboardCheck className="h-5 w-5 text-primary-600" />
@@ -325,7 +325,7 @@ export default function InventoryAuditPage() {
                           </span>
                         )}
                         {delta === 0 && (
-                          <span className="text-neutral-300 text-sm">0</span>
+                          <span className="text-neutral-400 text-sm">0</span>
                         )}
                       </td>
                       <td className="px-4 py-2.5 text-center">

@@ -76,7 +76,20 @@ export class OrdersService {
   async getOrder(tenantId: string, orderId: string): Promise<OrderResponseDto> {
     const order = await this.orderRepository.findById(orderId, tenantId);
     if (!order) throw AppException.notFound('Order', orderId);
-    return this.toOrderResponse(order);
+    const shipped: Array<{ itemId: string; units: number }> = await this.dataSource.query(
+      `SELECT order_item_id AS "itemId", SUM(shipped_quantity)::int AS units
+       FROM order_picks WHERE tenant_id = $1 AND order_id = $2 GROUP BY order_item_id`,
+      [tenantId, orderId],
+    );
+    const units = new Map(shipped.map((row) => [row.itemId, row.units]));
+    const response = this.toOrderResponse(order);
+    return {
+      ...response,
+      items: response.items?.map((item) => ({
+        ...item,
+        shippedQuantity: units.get(item.id) ?? 0,
+      })),
+    };
   }
 
   /** Every receipt of a supply, with the shortage or surplus it left. A refusal has accepted 0 and a note. */

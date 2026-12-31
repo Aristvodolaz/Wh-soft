@@ -24,7 +24,7 @@ export function ActiveTasksPanel() {
     <Card className="h-full flex flex-col">
       <CardHeader className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">Задачи в работе</h3>
-        <Link href="/tasks" className="text-sm text-primary-600 hover:underline">
+        <Link href="/tasks" className="text-sm text-[color:var(--ds-color-text-link)] hover:underline">
           Все задачи
         </Link>
       </CardHeader>

@@ -31,6 +31,7 @@ const LABELS: Record<string, string> = {
   inventoryItemId: 'Позиция на складе',
   items: 'Строки',
   lastName: 'Фамилия',
+  license: 'Текст лицензии',
   lotNumber: 'Партия',
   maxStockLevel: 'Максимальный остаток',
   minStockLevel: 'Минимальный остаток',

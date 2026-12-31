@@ -47,11 +47,11 @@ export function Topbar() {
       {/* Left — search trigger */}
       <button
         onClick={handleSearchClick}
-        className="flex items-center gap-2 h-9 px-3 rounded-md text-sm text-neutral-400 dark:text-neutral-500 bg-neutral-100 dark:bg-neutral-700 hover:bg-neutral-200 dark:hover:bg-neutral-600 transition-colors w-56 min-w-0 shrink"
+        className="flex items-center gap-2 h-9 px-3 rounded-md text-sm text-[color:var(--ds-color-text-secondary)] bg-neutral-100 dark:bg-neutral-700 hover:bg-neutral-200 dark:hover:bg-neutral-600 transition-colors w-56 min-w-0 shrink"
       >
         <Search className="h-4 w-4 shrink-0" />
         <span className="flex-1 text-left">Поиск...</span>
-        <kbd className="hidden sm:inline text-xs bg-neutral-200 dark:bg-neutral-600 text-neutral-500 dark:text-neutral-400 px-1.5 py-0.5 rounded font-mono-sku">⌘K</kbd>
+        <kbd className="hidden sm:inline text-xs bg-neutral-200 dark:bg-neutral-600 text-[color:var(--ds-color-text-secondary)] px-1.5 py-0.5 rounded font-mono-sku">⌘K</kbd>
       </button>
 
       {/* Right */}

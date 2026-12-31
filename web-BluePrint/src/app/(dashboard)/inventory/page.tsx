@@ -135,7 +135,7 @@ export default function InventoryPage() {
       key: 'reservedQuantity' as const,
       header: 'Резерв',
       render: (row: InventoryItem) => (
-        <span className="text-warning-600">{row.reservedQuantity}</span>
+        <span className="text-[color:var(--ds-color-status-warning-text)]">{row.reservedQuantity}</span>
       ),
     },
     {
@@ -146,7 +146,7 @@ export default function InventoryPage() {
           {row.availableQuantity === 0 && (
             <AlertTriangle className="h-3.5 w-3.5 text-danger-500" />
           )}
-          <span className={row.availableQuantity === 0 ? 'text-danger-600 font-medium' : ''}>
+          <span className={row.availableQuantity === 0 ? 'text-[color:var(--ds-color-status-danger-text)] font-medium' : ''}>
             {row.availableQuantity}
           </span>
         </div>
@@ -161,7 +161,7 @@ export default function InventoryPage() {
             {new Date(row.expiryDate).toLocaleDateString('ru-RU')}
           </span>
         ) : (
-          <span className="text-neutral-300">—</span>
+          <span className="text-neutral-400">—</span>
         ),
     },
     {

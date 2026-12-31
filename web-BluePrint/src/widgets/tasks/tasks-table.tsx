@@ -31,8 +31,8 @@ const STATUS_BADGE: Record<TaskStatus, 'active' | 'pending' | 'in-progress' | 'c
 const PRIORITY_COLORS: Record<TaskPriority, string> = {
   [TaskPriority.LOW]: 'text-neutral-400',
   [TaskPriority.NORMAL]: 'text-neutral-600 dark:text-neutral-300',
-  [TaskPriority.HIGH]: 'text-warning-600 font-medium',
-  [TaskPriority.URGENT]: 'text-danger-600 font-bold',
+  [TaskPriority.HIGH]: 'text-[color:var(--ds-color-status-warning-text)] font-medium',
+  [TaskPriority.URGENT]: 'text-[color:var(--ds-color-status-danger-text)] font-bold',
 }
 
 interface TasksTableProps {
@@ -90,7 +90,7 @@ export function TasksTable({ tasks = [], loading, readOnly, onStart, onComplete,
         row.dueAt ? (
           <span className="text-sm text-neutral-500">{formatDateTime(row.dueAt)}</span>
         ) : (
-          <span className="text-neutral-300">—</span>
+          <span className="text-neutral-400">—</span>
         ),
     },
     {

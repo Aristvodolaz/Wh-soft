@@ -49,6 +49,11 @@
     --topbar-height: 56px;
   }
 
+  /* Native parts (date and time icons, scrollbars, option lists) follow the theme. */
+  .dark {
+    color-scheme: dark;
+  }
+
   html {
     font-family: 'DM Sans', system-ui, sans-serif;
     -webkit-font-smoothing: antialiased;
@@ -111,5 +116,11 @@
 @layer utilities {
   .font-mono-sku {
     font-family: 'IBM Plex Mono', Menlo, monospace;
+  }
+
+  /* Grey text of older screens. One fixed grey is too pale in one of the themes; the token is readable in both. */
+  .text-neutral-400,
+  .text-neutral-500 {
+    color: var(--ds-color-text-muted);
   }
 }

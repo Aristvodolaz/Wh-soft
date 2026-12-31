@@ -67,7 +67,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   return (
     <div className="min-h-screen bg-neutral-50 text-neutral-900 dark:bg-neutral-900 dark:text-neutral-50">
-      <header className="flex items-center border-b border-neutral-200 bg-white px-6 py-3 dark:border-neutral-700 dark:bg-neutral-800">
+      <header className="flex flex-wrap items-center gap-y-1 border-b border-neutral-200 bg-white px-4 py-3 sm:px-6 dark:border-neutral-700 dark:bg-neutral-800">
         <span className="text-sm font-medium">Администрирование платформы</span>
         <span className="ml-3 text-sm text-neutral-500 dark:text-neutral-400">{roleLabel(me.data.role)}</span>
         <Link

@@ -6,6 +6,7 @@ import { useAssignTask, useTasks } from '@/features/tasks/api/use-tasks'
 import { useUsers } from '@/features/users/api/use-users'
 import { employeesApi } from '@/features/employees/api/employees-api'
 import { useAuthStore } from '@/features/auth/store/auth-store'
+import toast from 'react-hot-toast'
 import { Role } from '@/entities/auth/types'
 
 const searchParams = new URLSearchParams()
@@ -73,6 +74,7 @@ jest.mock('@/features/employees/api/employees-api', () => ({
     changeRole: jest.fn().mockResolvedValue(undefined),
     setWarehouseAccess: jest.fn().mockResolvedValue(undefined),
     deactivate: jest.fn().mockResolvedValue(undefined),
+    setPin: jest.fn().mockResolvedValue(undefined),
   },
 }))
 
@@ -226,8 +228,16 @@ describe('EmployeesPage', () => {
     fireEvent.change(screen.getByLabelText(/Фамилия/), { target: { value: 'Сотрудник' } })
     fireEvent.change(screen.getByLabelText(/Email/), { target: { value: 'new@acme.com' } })
     fireEvent.change(screen.getByLabelText(/Пароль/), { target: { value: 'secret-pass' } })
-    fireEvent.click(screen.getByText('Сгенерировать'))
+    fireEvent.change(screen.getByLabelText(/PIN/), { target: { value: '12' } })
     fireEvent.click(screen.getByText('Добавить'))
+    await screen.findByText('От 4 до 6 цифр')
+    expect(employeesApi.create).not.toHaveBeenCalled()
+    fireEvent.change(screen.getByLabelText(/PIN/), { target: { value: '1234' } })
+    // A refusal keeps the form open with what was typed, and the next attempt goes through.
+    jest.mocked(employeesApi.create).mockRejectedValueOnce(new Error('Этот email уже занят'))
+    fireEvent.click(screen.getByText('Добавить'))
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Этот email уже занят'))
+    fireEvent.click(await screen.findByText('Добавить'))
     await waitFor(() => {
       expect(employeesApi.create).toHaveBeenCalledWith(expect.objectContaining({
         email: 'new@acme.com',
@@ -236,6 +246,7 @@ describe('EmployeesPage', () => {
         lastName: 'Сотрудник',
         role: Role.WORKER,
         warehouseId: '00000000-0000-4000-8000-000000000165',
+        pin: '1234',
       }))
     })
 
@@ -244,6 +255,7 @@ describe('EmployeesPage', () => {
     await waitFor(() => screen.getByText('Редактировать сотрудника'))
     fireEvent.change(screen.getByLabelText(/Имя/), { target: { value: 'Иванка' } })
     fireEvent.change(document.getElementById('employee-role')!, { target: { value: Role.MANAGER } })
+    fireEvent.change(screen.getByLabelText(/PIN/), { target: { value: '4321' } })
     fireEvent.click(screen.getByText('Сохранить'))
     await waitFor(() => {
       expect(employeesApi.updateProfile).toHaveBeenCalledWith(sampleEmployee.id, {
@@ -251,6 +263,7 @@ describe('EmployeesPage', () => {
         lastName: 'Иванов',
       })
       expect(employeesApi.changeRole).toHaveBeenCalledWith(sampleEmployee.id, Role.MANAGER)
+      expect(employeesApi.setPin).toHaveBeenCalledWith(sampleEmployee.id, '4321')
     })
   })
 

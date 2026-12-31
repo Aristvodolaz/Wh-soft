@@ -11,8 +11,8 @@ import { dayLabel, duration } from './format'
 
 const muted = 'text-sm text-[color:var(--ds-color-text-secondary)]'
 const heading = 'text-lg font-semibold text-[color:var(--ds-color-text-primary)]'
-/** Rounded up like the shortage: 1.02 shown as 1 would contradict "2 people are missing". */
-const people = (value: number) => (Math.ceil(value * 10 - 1e-6) / 10).toLocaleString('ru-RU')
+/** Rounded up like the shortage: 1.02 shown as 1 would contradict "2 people are missing". `|| 0` drops "-0". */
+const people = (value: number) => (Math.ceil(value * 10 - 1e-6) / 10 || 0).toLocaleString('ru-RU')
 
 /** Tasks that exist and tasks that usually still arrive are different kinds of numbers, so both are named. */
 const volume = (known: number, expected: number | null) =>

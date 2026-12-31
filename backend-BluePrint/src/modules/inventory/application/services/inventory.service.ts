@@ -88,7 +88,7 @@ export class InventoryService {
       isActive: true,
     });
 
-    const saved = await this.productRepository.save(product);
+    const saved = await this.saveProduct(product);
     this.logger.log(`Product "${saved.sku}" created for tenant ${tenantId}`);
     return this.toProductResponse(saved);
   }
@@ -126,7 +126,18 @@ export class InventoryService {
     if (dto.attributes !== undefined) product.attributes = dto.attributes;
     if (dto.isActive !== undefined) product.isActive = dto.isActive;
 
-    return this.toProductResponse(await this.productRepository.save(product));
+    return this.toProductResponse(await this.saveProduct(product));
+  }
+
+  /** The index on the barcode is the check: a look-up first would still let two requests through. */
+  private async saveProduct(product: Product): Promise<Product> {
+    try {
+      return await this.productRepository.save(product);
+    } catch (error) {
+      if ((error as { constraint?: string }).constraint === 'uq_products_barcode_per_tenant')
+        throw AppException.conflict('A barcode already belongs to another product');
+      throw error;
+    }
   }
 
   // ── Inventory items ─────────────────────────────────────────────────────────

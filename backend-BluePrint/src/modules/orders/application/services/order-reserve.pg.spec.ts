@@ -78,7 +78,7 @@ describePg('postgres order reserve', () => {
     await db.query(`CREATE TABLE tenants (id uuid PRIMARY KEY, time_zone varchar NOT NULL)`);
     await db.query(`INSERT INTO tenants VALUES ($1, 'UTC')`, [TENANT]);
     await db.query(
-      `CREATE TABLE products (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, is_active boolean NOT NULL)`,
+      `CREATE TABLE products (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, sku text NOT NULL DEFAULT 'S-1', is_active boolean NOT NULL)`,
     );
     await db.query(`CREATE TABLE inventory_items (
       id uuid PRIMARY KEY, tenant_id uuid NOT NULL, warehouse_id uuid NOT NULL, product_id uuid NOT NULL,

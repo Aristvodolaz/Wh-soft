@@ -5,7 +5,7 @@ import { storage } from '@/shared/lib/storage'
 import { useAuthStore } from '@/features/auth/store/auth-store'
 import type { TokenResponse } from '@/entities/auth/types'
 
-const AUTH_PATHS = ['/auth/login', '/auth/refresh', '/auth/mobile-pin', '/auth/logout']
+const AUTH_PATHS = ['/auth/login', '/auth/refresh', '/auth/mobile-pin', '/auth/logout', '/auth/invitations/accept']
 
 /** Refresh goes out with the HttpOnly cookie and the CSRF header the API requires in cookie mode. */
 export const refreshClient = axios.create({

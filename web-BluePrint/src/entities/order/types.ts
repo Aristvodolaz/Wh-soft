@@ -22,6 +22,7 @@ export interface OrderItem {
   productId: string
   requestedQuantity: number
   pickedQuantity?: number
+  shippedQuantity?: number
   notes?: string
   // Populated
   product?: {
