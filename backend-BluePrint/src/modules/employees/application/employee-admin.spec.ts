@@ -1,6 +1,7 @@
 import { AppException } from '../../../shared/exceptions/app.exception';
 import { base, fakeDb, T } from './employee-admin.fake-db';
 import {
+  activateEmployee,
   addEmployeeShift,
   changeEmployeeRole,
   createEmployee,
@@ -131,6 +132,24 @@ describe('employee-admin role policy', () => {
     expect(db.users.get('new-WORKER')!.role).toBe('WORKER');
     expect(db.users.get('worker')!.isActive).toBe(false);
     expect(db.revoked).toEqual(['worker']);
+  });
+
+  it('whoever may deactivate may activate, nobody else', async () => {
+    const rows = base().map((r) =>
+      r.tenantId === T && r.id !== 'mgr' ? { ...r, isActive: false } : r,
+    );
+    const db = fakeDb(rows);
+    for (const userId of ['mgr2', 'wadmin', 'admin1', 'analyst', 'mgr']) {
+      await expectForbidden(activateEmployee(db.sql, { tenantId: T, actorId: 'mgr', userId }));
+    }
+    await expect(
+      activateEmployee(db.sql, { tenantId: T, actorId: 'mgr', userId: 'foreignWorker' }),
+    ).rejects.toMatchObject({ status: 404 });
+    expect(db.audits).toHaveLength(0);
+
+    await activateEmployee(db.sql, { tenantId: T, actorId: 'mgr', userId: 'worker' });
+    expect(db.users.get('worker')!.isActive).toBe(true);
+    expect(db.audits).toMatchObject([{ action: 'ACTIVATE', targetId: 'worker' }]);
   });
 
   it('the actor role is read from the database, not the token: a demoted manager is refused', async () => {

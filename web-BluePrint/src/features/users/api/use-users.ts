@@ -5,6 +5,7 @@ export const userKeys = {
   all: ['users'] as const,
 }
 
+/** Everyone, the deactivated too: check `isActive` before offering a person for work. */
 export function useUsers() {
   return useQuery({
     queryKey: userKeys.all,
@@ -13,7 +14,7 @@ export function useUsers() {
       const items: TenantUser[] = []
       let cursor: string | undefined
       do {
-        const page = await usersApi.list({ limit: 100, cursor })
+        const page = await usersApi.list({ limit: 100, cursor, includeInactive: true })
         items.push(...page.items)
         cursor = page.nextCursor ?? undefined
       } while (cursor)

@@ -30,14 +30,19 @@ export class UsersController {
   @ApiQuery({ name: 'search', required: false })
   @ApiQuery({ name: 'cursor', required: false })
   @ApiQuery({ name: 'limit', required: false })
+  @ApiQuery({ name: 'includeInactive', required: false, description: 'true: и отключённые' })
   @ApiOkResponse({ type: ListPageDto })
   async listUsers(
     @CurrentUser() user: JwtPayload,
     @Query('search') search?: string,
     @Query('cursor') cursor?: string,
     @Query('limit') limit?: string,
+    @Query('includeInactive') includeInactive?: string,
   ): Promise<{ items: UserResponseDto[]; nextCursor: string | null }> {
-    const users = await this.userRepository.findAllByTenant(user.tenantId);
+    const users = await this.userRepository.findAllByTenant(
+      user.tenantId,
+      includeInactive === 'true',
+    );
     const mapped = users.map((u) => ({
       id: u.id,
       email: u.email,

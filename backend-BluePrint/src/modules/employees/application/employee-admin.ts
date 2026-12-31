@@ -330,6 +330,25 @@ export async function deactivateEmployee(
   });
 }
 
+/** Whoever may deactivate may bring back. The plan limit is held by the trigger on users (enforce_plan_limit). */
+export async function activateEmployee(
+  sql: Sql,
+  input: { tenantId: string; actorId: string; userId: string; allowed?: string[] | null },
+): Promise<void> {
+  const target = await authorize(sql, { ...input, action: 'DEACTIVATE' });
+  await sql.query(`UPDATE users SET is_active = true WHERE id = $1 AND tenant_id = $2`, [
+    input.userId,
+    input.tenantId,
+  ]);
+  await audit(sql, {
+    tenantId: input.tenantId,
+    actorId: input.actorId,
+    action: 'ACTIVATE',
+    targetId: input.userId,
+    detail: { role: target!.role },
+  });
+}
+
 export async function setEmployeePin(
   sql: Sql,
   input: {
