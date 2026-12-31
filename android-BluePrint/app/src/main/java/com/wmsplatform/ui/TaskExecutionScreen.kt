@@ -63,6 +63,7 @@ import com.wmsplatform.data.TaskWorkflowStage
 import com.wmsplatform.data.buildTaskSteps
 import com.wmsplatform.data.leavesRemainder
 import com.wmsplatform.data.loadingPlanOf
+import com.wmsplatform.data.loadingPlanProblem
 import com.wmsplatform.data.failureReasonsFor
 import com.wmsplatform.data.fromCellName
 import com.wmsplatform.data.orderLabel
@@ -122,7 +123,7 @@ fun TaskExecutionScreen(
     var showFailurePanel by rememberSaveable(task.id) { mutableStateOf(false) }
     var selectedFailureReason by rememberSaveable(task.id) { mutableStateOf(failureReasonsFor(task.type).first()) }
     var failureDetails by rememberSaveable(task.id) { mutableStateOf("") }
-    var localError by rememberSaveable(task.id) { mutableStateOf<String?>(null) }
+    var localError by rememberSaveable(task.id) { mutableStateOf(loadingPlanProblem(task)) }
 
     val launchCameraScan = rememberBarcodeAndQrScanner(
         beepOnRead = false,

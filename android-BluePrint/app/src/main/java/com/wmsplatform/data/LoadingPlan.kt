@@ -75,6 +75,14 @@ fun loadingPlanOf(task: WorkerTask): LoadingPlan? {
     }.getOrNull()
 }
 
+/** The server did send a scheme, but it cannot be shown: the worker must know before loading by the plain checklist. */
+fun loadingPlanProblem(task: WorkerTask): String? =
+    if (LOADING_PLAN_KEY in task.metadata && loadingPlanOf(task) == null) {
+        "Схема погрузки не читается. Не грузите по памяти: нажмите «Обновить», а если не поможет, позовите руководителя"
+    } else {
+        null
+    }
+
 private fun JsonObject.size(key: String): Float = optionalDouble(key)?.toFloat() ?: error(key)
 
 /** Shift on the picture, right and up, for one centimetre of depth. */

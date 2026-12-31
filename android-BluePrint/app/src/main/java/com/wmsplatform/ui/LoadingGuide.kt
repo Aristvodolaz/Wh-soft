@@ -46,7 +46,8 @@ class LoadingProgress(context: Context) {
     fun read(taskId: String): Int = prefs.getInt(taskId, 0)
 
     fun write(taskId: String, loaded: Int) {
-        prefs.edit().putInt(taskId, loaded).apply()
+        // commit, not apply: a terminal that dies right after the tap must not lose the box.
+        prefs.edit().putInt(taskId, loaded).commit()
     }
 }
 
