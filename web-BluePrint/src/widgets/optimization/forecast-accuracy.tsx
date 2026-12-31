@@ -16,6 +16,7 @@ function describe({ windows, total, insufficientShare }: Report): string[] {
         (simple < model.depletionError ? ' и пока точнее прогноза.' : '.'),
     )
   }
+  lines.push('Остаток ячеек в этой проверке условный: 2, 4 и 6 дней среднего расхода.')
   if (model.wapeWeek !== null) lines.push(`Расход за неделю: ошибка прогноза ${pct(model.wapeWeek)}.`)
   return lines
 }

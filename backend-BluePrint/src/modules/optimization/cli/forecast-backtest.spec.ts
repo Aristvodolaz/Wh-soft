@@ -1,7 +1,9 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
-import { join } from 'path';
-import { addDays } from '../domain/forecasting/demand-history';
+import { join, resolve } from 'path';
+import { CellStock } from '../domain/forecasting/actual-stock';
+import { addDays, decodeCsv, parseDemandCsv } from '../domain/forecasting/demand-history';
+import { parseMovesCsv } from '../domain/forecasting/history-file';
 import { Score } from '../domain/forecasting/backtest';
 import { verdict } from './backtest-report';
 import { run } from './forecast-backtest';
@@ -30,6 +32,76 @@ describe('forecast-backtest command', () => {
     expect(read('md')).toContain('| Чай | 1 | 3 / 0 |');
     expect(read('md')).not.toContain('придуманы');
     expect(out[0]).toContain('Строка 2');
+  });
+
+  it('checks real cell stock from a file of movements, and says when the stock is assumed', async () => {
+    const end = new Date().toISOString().slice(0, 10);
+    const lines = [
+      'артикул;ячейка;дата;операция;количество',
+      `A1;C1;${addDays(end, -100)};Остаток;35`,
+    ];
+    for (let i = 100; i > 0; i -= 1) {
+      lines.push(
+        `A1;C1;${addDays(end, -i)};отгрузка;10`,
+        `A1;C1;${addDays(end, -i)};пополнение;10`,
+      );
+    }
+    lines.push(`A1;C1;${addDays(end, -1)};кража;1`);
+    const file = join(dir, 'moves.csv');
+    writeFileSync(file, lines.join('\n'));
+    const out: string[] = [];
+    await run(['--moves', file, '--out', dir], (text) => out.push(text));
+    expect(out[0]).toContain('Неизвестная операция: кража');
+    expect(read('md')).toContain('**Остаток настоящий**');
+    expect(JSON.parse(read('json'))).toMatchObject({
+      actualStock: { used: 1 },
+      total: { depleted: 1, methods: { model: { depletionError: 0 } } },
+    });
+    await run(['--synthetic', '--seed', '3', '--out', dir], () => undefined);
+    expect(read('md')).toContain('**Остаток модельный.**');
+  }, 30000);
+
+  it('says in Russian what is wrong with the file before any calculation', async () => {
+    const file = join(dir, 'short.csv');
+    const check = async (header: string, days: number[], tail = '') => {
+      const line = (n: number) => `A1;${addDays('2026-01-01', n)};5${tail}`;
+      writeFileSync(file, [header, ...days.map(line)].join('\n'));
+      const out: string[] = [];
+      await run(['--csv', file, '--check'], (text) => out.push(text));
+      return out.join('\n');
+    };
+    const days = (n: number) => Array.from({ length: n }, (_, i) => i);
+    await expect(check('артикул;дата;количество', days(96))).rejects.toThrow(
+      'Истории мало: отгрузки с 2026-01-01 по 2026-04-06, это 96 дн. Нужно не меньше 97',
+    );
+    await expect(check('артикул;дата;количество', [])).rejects.toThrow('ни одной верной строки');
+    await expect(check('товар;дата;количество', days(3))).rejects.toThrow('Нужны столбцы: артикул');
+    const text = await check(
+      'артикул;дата;количество;клиент',
+      days(97).filter((n) => n < 40 || n > 44),
+      ';Иванов',
+    );
+    expect(text).toContain('Лишние столбцы, проверка их не читает: клиент');
+    expect(text).toContain('Истории хватает на 1 окон');
+    expect(text).toContain('Есть 5 дн. подряд без единой отгрузки');
+    expect(text).toContain('Файл подходит.');
+  });
+
+  it('reads the templates for the client without an error, and their counts match the movements', () => {
+    const template = (name: string) =>
+      decodeCsv(
+        readFileSync(resolve(__dirname, '../../../../../docs/business-plan/templates', name)),
+      );
+    const today = '2026-12-31';
+    const sales = parseDemandCsv(template('forecast-sales.csv'), today);
+    expect([sales.errors, sales.rows.length]).toEqual([[], 4]);
+    const { rows, errors } = parseMovesCsv(template('forecast-moves.csv'), today);
+    expect([errors, rows.length]).toEqual([[], 12]);
+    const { stats } = new CellStock(
+      rows.map((r) => ({ ...r, productId: r.sku })),
+      '2026-06-07',
+    );
+    expect(stats).toMatchObject({ corrections: 0, broken: 0 });
   });
 
   it('marks invented data and never takes two sources', async () => {

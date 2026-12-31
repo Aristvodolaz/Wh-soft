@@ -31,7 +31,7 @@ const DAY_MS = 86_400_000;
 export const addDays = (day: string, n: number): string =>
   new Date(Date.parse(day) + n * DAY_MS).toISOString().slice(0, 10);
 
-function splitLine(line: string, delimiter: string): string[] {
+export function splitLine(line: string, delimiter: string): string[] {
   const cells: string[] = [];
   let cell = '';
   let quoted = false;
@@ -52,7 +52,7 @@ function splitLine(line: string, delimiter: string): string[] {
 }
 
 /** YYYY-MM-DD or DD.MM.YYYY; null when the date does not exist in the calendar. */
-function parseDay(raw: string): string | null {
+export function parseDay(raw: string): string | null {
   const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
   const local = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(raw);
   const day = iso ? raw : local ? `${local[3]}-${local[2]}-${local[1]}` : null;
@@ -61,7 +61,7 @@ function parseDay(raw: string): string | null {
   return !Number.isNaN(time) && new Date(time).toISOString().slice(0, 10) === day ? day : null;
 }
 
-function parseQuantity(raw: string): number | null {
+export function parseQuantity(raw: string): number | null {
   const text = raw.replace(/[\s\u00a0\u202f]/g, '').replace(',', '.');
   return /^\d{1,11}(\.\d+)?$/.test(text) ? Number(text) : null;
 }

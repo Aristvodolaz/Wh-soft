@@ -18,6 +18,8 @@ const NAMES: Record<Method, string> = {
   model: 'Прогноз «Инвентума»',
   mean7: 'Среднее за 7 дней',
   mean28: 'Среднее за 28 дней',
+  sba: 'Croston-SBA',
+  tsb: 'TSB',
 };
 const pct = (value: number | null) =>
   value === null ? '—' : `${(value * 100).toFixed(1).replace('.', ',')} %`;
@@ -35,6 +37,19 @@ export function verdict({ methods }: Score): string {
     return `${what}: прогноз ${result} (${pct(own)} против ${pct(other)}, лучшее простое: «${NAMES[best]}»).`;
   };
   return `${compare('depletionError', 'Срок обнуления')} ${compare('wapeWeek', 'Спрос за неделю')}`;
+}
+
+function stockNote({ actualStock: a }: BacktestReport): string[] {
+  if (!a) {
+    return [
+      '**Остаток модельный.** Известны только продажи, поэтому начальный остаток условный: 2, 4 и 6 дней среднего расхода. Это оценка метода, а не проверка срока обнуления настоящих ячеек.',
+    ];
+  }
+  return [
+    `**Остаток настоящий**, из движений ячейки. Проверок: ${a.used}. Не проверено: ячейка уже была пуста — ${a.empty}, товар ушёл из неё не продажей — ${a.interrupted}, остаток или продажи из ячейки неизвестны — ${a.unknown}.`,
+    '',
+    `Недель, когда товара не было на складе: ${a.stockoutWeeks}, ошибка спроса по ним не считается. Прогнозов, в чьи 90 дней попали такие дни: ${a.stockoutTraining}, они могут быть занижены. Пересчётов, не совпавших с движениями: ${a.corrections}. Ячеек, где ушло больше, чем было: ${a.broken}.`,
+  ];
 }
 
 export function toMarkdown(report: BacktestReport, source: ReportSource): string {
@@ -66,24 +81,26 @@ export function toMarkdown(report: BacktestReport, source: ReportSource): string
     '',
     verdict(total),
     '',
+    ...stockNote(report),
+    '',
     '## Итог',
     '',
     `Проверок срока: ячейка опустела за 7 дней — ${total.depleted}, не опустела — ${total.censored} (точный срок неизвестен, в ошибку не входят). Пар «товар и окно»: ${total.cases}, из них без продаж за 7 дней: ${total.zeroDemand}.`,
     '',
-    '| Способ | Ошибка срока, средняя | Ошибка срока, медиана | Случаев с ошибкой до 11,4 % | Верно «дольше 7 дней» | Ошибка спроса за неделю | Ошибка спроса за день |',
-    '|---|---:|---:|---:|---:|---:|---:|',
+    '| Способ | Ошибка срока, средняя | Ошибка срока, медиана | Случаев с ошибкой до 11,4 % | Раньше / позже факта | Смещение | Верно «дольше 7 дней» | Ошибка спроса за неделю | Ошибка спроса за день |',
+    '|---|---:|---:|---:|---:|---:|---:|---:|---:|',
     ...METHODS.map((method) => {
       const m = total.methods[method];
-      return `| ${NAMES[method]} | ${pct(m.depletionError)} | ${pct(m.depletionErrorMedian)} | ${pct(m.withinTarget)} | ${pct(m.censoredAgreed)} | ${pct(m.wapeWeek)} | ${pct(m.wapeDay)} |`;
+      return `| ${NAMES[method]} | ${pct(m.depletionError)} | ${pct(m.depletionErrorMedian)} | ${pct(m.withinTarget)} | ${pct(m.early)} / ${pct(m.late)} | ${pct(m.depletionBias)} | ${pct(m.censoredAgreed)} | ${pct(m.wapeWeek)} | ${pct(m.wapeDay)} |`;
     }),
     '',
     '## По группам',
     '',
-    '| Группа | Товаров | Ячейка опустела / нет | Ошибка срока: прогноз | 7 дней | 28 дней | Ошибка спроса за неделю: прогноз | 7 дней | 28 дней |',
-    '|---|---:|---:|---:|---:|---:|---:|---:|---:|',
+    `| Группа | Товаров | Ячейка опустела / нет | ${METHODS.map((m) => `Срок: ${NAMES[m]}`).join(' | ')} | Прогноз раньше / позже | ${METHODS.map((m) => `Спрос за неделю: ${NAMES[m]}`).join(' | ')} |`,
+    `|---|${'---:|'.repeat(3 + 2 * METHODS.length)}`,
     ...groups.map(
       (g) =>
-        `| ${escape(g.group)} | ${g.products} | ${g.depleted} / ${g.censored} | ${METHODS.map((m) => pct(g.methods[m].depletionError)).join(' | ')} | ${METHODS.map((m) => pct(g.methods[m].wapeWeek)).join(' | ')} |`,
+        `| ${escape(g.group)} | ${g.products} | ${g.depleted} / ${g.censored} | ${METHODS.map((m) => pct(g.methods[m].depletionError)).join(' | ')} | ${pct(g.methods.model.early)} / ${pct(g.methods.model.late)} | ${METHODS.map((m) => pct(g.methods[m].wapeWeek)).join(' | ')} |`,
     ),
     '',
     '## Товары с наибольшей ошибкой срока',
