@@ -32,6 +32,14 @@ export function useOrders(params?: {
   })
 }
 
+export function useOrderSearch(search: string, enabled: boolean) {
+  return useQuery({
+    enabled,
+    queryKey: [...orderKeys.all, 'search', search],
+    queryFn: () => ordersApi.list({ search, limit: 20 }),
+  })
+}
+
 export function useOrder(id: string) {
   return useQuery({
     queryKey: orderKeys.detail(id),

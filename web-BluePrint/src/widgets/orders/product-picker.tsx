@@ -2,24 +2,23 @@
 
 import { useState } from 'react'
 import { useProductSearch } from '@/features/inventory/api/use-inventory'
+import type { Product } from '@/entities/inventory/types'
 import { QueryError, SearchInput } from '@/shared/ui'
 
 interface ProductPickerProps {
   value: string
-  onChange: (productId: string) => void
+  onChange: (productId: string, product?: Product) => void
   error?: string
 }
 
 export function ProductPicker({ value, onChange, error }: ProductPickerProps) {
   const [search, setSearch] = useState('')
-  const query = useProductSearch(search)
+  const query = useProductSearch(search.trim())
   const found = query.data?.items ?? []
 
   const onSearch = (text: string) => {
-    const next = text.trim()
-    if (next === search) return
-    setSearch(next)
-    onChange('') // the chosen product may leave the list, and nobody would see what is being added
+    setSearch(text)
+    if (text.trim() !== search.trim()) onChange('') // the chosen product may leave the list, and nobody would see what is being added
   }
 
   return (
@@ -37,7 +36,7 @@ export function ProductPicker({ value, onChange, error }: ProductPickerProps) {
               key={p.id}
               className="flex cursor-pointer items-start gap-3 px-3 py-2 text-sm hover:bg-neutral-50 has-[:checked]:bg-primary-50 dark:hover:bg-neutral-700 dark:has-[:checked]:bg-primary-900"
             >
-              <input type="radio" name="product" className="mt-1" checked={value === p.id} onChange={() => onChange(p.id)} />
+              <input type="radio" name="product" className="mt-1" checked={value === p.id} onChange={() => onChange(p.id, p)} />
               <span className="min-w-0">
                 <span className="block break-words text-neutral-900 dark:text-neutral-100">{p.name}</span>
                 <span className="block break-words font-mono-sku text-xs text-neutral-500 dark:text-neutral-400">{p.sku}</span>

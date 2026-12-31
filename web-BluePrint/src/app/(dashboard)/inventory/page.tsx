@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react'
 import { useAuthStore } from '@/features/auth/store/auth-store'
-import { useInventory, useMoveInventory } from '@/features/inventory/api/use-inventory'
+import { inventoryKeys, useInventory, useMoveInventory } from '@/features/inventory/api/use-inventory'
 import { useWarehouses } from '@/features/warehouses/api/use-warehouses'
 import { Card } from '@/shared/ui/card'
 import { Table } from '@/shared/ui/table'
@@ -21,6 +21,8 @@ import { errorMessage } from '@/features/micro/lib/format'
 import { useHasRole } from '@/shared/hooks/use-permissions'
 import { Role } from '@/entities/auth/types'
 import { listTotal } from '@/shared/lib/all-pages'
+import { useListSearch } from '@/shared/lib/use-list-search'
+import { ListSearchNote } from '@/shared/ui/list-search-note'
 import { AlertTriangle, ArrowLeftRight, Barcode, ClipboardCheck, History } from 'lucide-react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -65,18 +67,14 @@ export default function InventoryPage() {
   const { data: items, isLoading } = inventoryQuery
   const failed = [warehousesQuery, inventoryQuery].find((q) => q.isLoadingError)
 
-  const filtered = (items ?? []).filter((item) => {
-    // A move leaves an empty row in the old cell.
-    if (!item.quantity && !item.reservedQuantity) return false
-    if (!search) return true
-    const q = search.toLowerCase()
-    return (
-      item.product?.name?.toLowerCase().includes(q) ||
-      item.product?.sku?.toLowerCase().includes(q) ||
-      item.cell?.code.toLowerCase().includes(q) ||
-      false
-    )
-  })
+  const { rows, server } = useListSearch(
+    items ?? [],
+    search,
+    (item, q) => [item.product?.name, item.product?.sku, item.cell?.code].some((text) => text?.toLowerCase().includes(q)),
+    { key: inventoryKeys.inventory(warehouseId), load: (page) => inventoryApi.listInventory(warehouseId, page) },
+  )
+  // A move leaves an empty row in the old cell.
+  const filtered = rows.filter((item) => item.quantity || item.reservedQuantity)
 
   const closeMove = () => { setSelectedItem(null); moveForm.reset() }
 
@@ -236,10 +234,11 @@ export default function InventoryPage() {
             placeholder="Поиск по товару, артикулу, ячейке..."
             className="max-w-sm"
           />
+          <ListSearchNote server={server} />
         </div>
         {failed ? (
           <QueryError query={failed} />
-        ) : isLoading ? (
+        ) : isLoading || (server.isLoading && !filtered.length) ? (
           <TableSkeleton rows={10} cols={7} />
         ) : !filtered.length ? (
           <EmptyState

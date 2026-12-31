@@ -5,11 +5,15 @@ import { Table } from '@/shared/ui/table'
 import { Badge } from '@/shared/ui/badge'
 import { buttonVariants } from '@/shared/ui/button'
 import { SearchInput } from '@/shared/ui/search-input'
+import { ListSearchNote } from '@/shared/ui/list-search-note'
+import { useListSearch } from '@/shared/lib/use-list-search'
+import { ordersApi } from '@/features/orders/api/orders-api'
+import { orderKeys } from '@/features/orders/api/use-orders'
 import { TableSkeleton } from '@/shared/ui/skeleton'
 import { EmptyState } from '@/shared/ui/empty-state'
 import { Card } from '@/shared/ui/card'
 import { Pagination } from '@/shared/ui/pagination'
-import type { Order } from '@/entities/order/types'
+import type { Order, OrderType } from '@/entities/order/types'
 import { OrderStatus, orderStatusLabel } from '@/entities/order/types'
 import { formatDateTime } from '@/shared/lib/format'
 import { Eye } from 'lucide-react'
@@ -31,22 +35,22 @@ const STATUS_BADGE_VARIANTS: Record<OrderStatus, 'active' | 'pending' | 'in-prog
 interface OrdersTableProps {
   orders?: Order[]
   loading?: boolean
+  /** What `orders` were chosen by: the server search keeps to the same. */
+  filters?: { warehouseId?: string; status?: OrderStatus; type?: OrderType }
 }
 
 const PAGE_SIZE = 25
 
-export function OrdersTable({ orders = [], loading }: OrdersTableProps) {
+export function OrdersTable({ orders = [], loading, filters }: OrdersTableProps) {
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
 
-  const filtered = orders.filter((o) => {
-    const q = search.toLowerCase()
-    return (
-      o.orderNumber?.toLowerCase().includes(q) ||
-      o.customerName?.toLowerCase().includes(q) ||
-      o.id.toLowerCase().includes(q)
-    )
-  })
+  const { rows: filtered, server } = useListSearch(
+    orders,
+    search,
+    (o, q) => [o.orderNumber, o.customerName, o.id].some((text) => text?.toLowerCase().includes(q)),
+    { key: orderKeys.list(filters), load: (page) => ordersApi.list({ ...filters, ...page }) },
+  )
 
   const paginated = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
 
@@ -125,8 +129,9 @@ export function OrdersTable({ orders = [], loading }: OrdersTableProps) {
           placeholder="Поиск по номеру заказа, клиенту..."
           className="max-w-sm"
         />
+        <ListSearchNote server={server} />
       </div>
-      {loading ? (
+      {loading || (server.isLoading && !filtered.length) ? (
         <TableSkeleton rows={PAGE_SIZE} cols={6} />
       ) : !filtered.length ? (
         <EmptyState title="Заказы не найдены" />

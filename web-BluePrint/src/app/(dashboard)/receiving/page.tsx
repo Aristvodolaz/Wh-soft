@@ -4,7 +4,6 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useWarehouses } from '@/features/warehouses/api/use-warehouses'
 import { useCreateOrder, useUpdateOrder, useAddOrderItem, useOrderTransition } from '@/features/orders/api/use-orders'
-import { useProducts } from '@/features/inventory/api/use-inventory'
 import { BarcodeScanner } from '@/widgets/inventory/barcode-scanner'
 import { Steps } from '@/shared/ui/steps'
 import { Button } from '@/shared/ui/button'
@@ -13,9 +12,11 @@ import { Select } from '@/shared/ui/select'
 import { QueryError } from '@/shared/ui/query-error'
 import { Card } from '@/shared/ui/card'
 import { Badge } from '@/shared/ui/badge'
-import { useForm } from 'react-hook-form'
+import { Controller, useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
+import type { Product } from '@/entities/inventory/types'
+import { ProductPicker } from '@/widgets/orders/product-picker'
 import { addItemSchema } from './form-schema'
 import { OrderType } from '@/entities/order/types'
 import type { Order, OrderItem } from '@/entities/order/types'
@@ -60,8 +61,7 @@ export default function ReceivingPage() {
 
   const warehousesQuery = useWarehouses()
   const warehouses = warehousesQuery.data
-  const productsQuery = useProducts()
-  const products = productsQuery.data
+  const [picked, setPicked] = useState<Product>()
   const createOrder = useCreateOrder()
   const updateOrder = useUpdateOrder()
   const addItem = useAddOrderItem()
@@ -79,7 +79,7 @@ export default function ReceivingPage() {
 
   const addItemForm = useForm<z.input<typeof addItemSchema>, unknown, AddItemForm>({
     resolver: zodResolver(addItemSchema),
-    defaultValues: { requestedQuantity: 1 },
+    defaultValues: { productId: '', requestedQuantity: 1 },
   })
 
   const onStep1 = (data: Step1Form) => {
@@ -123,9 +123,9 @@ export default function ReceivingPage() {
       {
         onSuccess: (newItem) => {
           // The answer carries only the product id; the list shows its name.
-          const item = { ...newItem, product: products?.find((p) => p.id === data.productId) } as OrderItem
+          const item = { ...newItem, product: picked } as OrderItem
           setOrder((prev) => (prev ? { ...prev, items: [...prev.items, item] } : prev))
-          addItemForm.reset({ requestedQuantity: 1 })
+          addItemForm.reset()
         },
       }
     )
@@ -133,7 +133,6 @@ export default function ReceivingPage() {
 
   const onScanBarcode = async (barcode: string) => {
     if (!order) return
-    // The list above holds only the first page of the catalogue, so the server looks the code up.
     let product
     try {
       product = (await inventoryApi.scan(barcode, warehouseId)).product
@@ -262,8 +261,6 @@ export default function ReceivingPage() {
               <Badge variant="pending">{order.orderNumber}</Badge>
             </div>
 
-            {productsQuery.isLoadingError && <QueryError query={productsQuery} title="Не удалось загрузить товары" className="py-4" />}
-
             <BarcodeScanner
               label="Сканер штрихкодов"
               onScan={onScanBarcode}
@@ -278,14 +275,19 @@ export default function ReceivingPage() {
               </div>
             </div>
 
-            <form onSubmit={addItemForm.handleSubmit(onAddItem)} className="flex flex-wrap gap-3 sm:flex-nowrap">
-              <div className="w-full sm:flex-1">
-                <Select aria-label="Товар" error={addItemForm.formState.errors.productId?.message} {...addItemForm.register('productId')}>
-                  <option value="">— Выберите товар —</option>
-                  {products?.map((p) => (
-                    <option key={p.id} value={p.id}>{p.name} ({p.sku})</option>
-                  ))}
-                </Select>
+            <form onSubmit={addItemForm.handleSubmit(onAddItem)} className="flex flex-wrap items-start gap-3">
+              <div className="w-full">
+                <Controller
+                  name="productId"
+                  control={addItemForm.control}
+                  render={({ field }) => (
+                    <ProductPicker
+                      value={field.value}
+                      onChange={(id, product) => { field.onChange(id); setPicked(product) }}
+                      error={addItemForm.formState.errors.productId?.message}
+                    />
+                  )}
+                />
               </div>
               <div className="w-24">
                 <Input
@@ -297,8 +299,9 @@ export default function ReceivingPage() {
                   {...addItemForm.register('requestedQuantity')}
                 />
               </div>
-              <Button type="submit" variant="secondary" aria-label="Добавить товар" loading={addItem.isPending}>
+              <Button type="submit" variant="secondary" loading={addItem.isPending}>
                 <Plus className="h-4 w-4" />
+                Добавить товар
               </Button>
             </form>
           </Card>

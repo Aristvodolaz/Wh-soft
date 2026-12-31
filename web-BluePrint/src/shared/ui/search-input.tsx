@@ -31,11 +31,13 @@ export function SearchInput({
   }, [externalValue])
 
   useEffect(() => {
+    // Only a change is reported: a new onChange on each render used to repeat the value and reset the table page.
+    if (internalValue === externalValue) return
     const timer = setTimeout(() => {
       onChange(internalValue)
     }, debounce)
     return () => clearTimeout(timer)
-  }, [internalValue, debounce, onChange])
+  }, [internalValue, externalValue, debounce, onChange])
 
   const handleChange = (e: ChangeEvent<HTMLInputElement>) => {
     setInternalValue(e.target.value)

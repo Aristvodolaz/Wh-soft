@@ -3,8 +3,8 @@
 import { useEffect, useState, useRef, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import { useWarehouses } from '@/features/warehouses/api/use-warehouses'
-import { useProducts } from '@/features/inventory/api/use-inventory'
-import { useOrders } from '@/features/orders/api/use-orders'
+import { useProductSearch } from '@/features/inventory/api/use-inventory'
+import { useOrderSearch } from '@/features/orders/api/use-orders'
 import { Search, Warehouse, Package, ShoppingCart, Truck, LayoutDashboard, X, Boxes, ClipboardList } from 'lucide-react'
 import { cn } from '@/shared/lib/cn'
 import { Button } from '@/shared/ui/button'
@@ -31,14 +31,24 @@ export function CommandPalette() {
 
   const { nav } = usePermissions()
   const isWorker = useHasRole(Role.WORKER)
-  // Whole lists: asked for when the search opens, and not for a role the server refuses.
+  // Not for a role the server refuses.
   const enabled = open && !isWorker
+  const typed = query.trim()
+  // The server is asked after a pause in typing.
+  const [term, setTerm] = useState('')
+  useEffect(() => {
+    const timer = setTimeout(() => setTerm(typed), 300)
+    return () => clearTimeout(timer)
+  }, [typed])
   const warehousesQuery = useWarehouses(enabled)
-  const productsQuery = useProducts(enabled)
-  const ordersQuery = useOrders(undefined, enabled)
+  const productsQuery = useProductSearch(term, enabled && !!term)
+  const ordersQuery = useOrderSearch(term, enabled && !!term)
   const warehouses = warehousesQuery.data
-  const products = productsQuery.data
-  const orders = ordersQuery.data
+  // Answers to an earlier text are not shown under a new one.
+  const products = term === typed ? productsQuery.data?.items : undefined
+  const orders = term === typed ? ordersQuery.data?.items : undefined
+  const searching = enabled && !!typed && (term !== typed || productsQuery.isLoading || ordersQuery.isLoading)
+  const more = [productsQuery, ordersQuery].some((q) => q.data?.nextCursor)
   // A role without access to a list (403) is normal here, not a failure to report.
   const failed = [warehousesQuery, productsQuery, ordersQuery].filter(
     (q) => q.isLoadingError && !(isAxiosError(q.error) && q.error.response?.status === 403),
@@ -57,24 +67,25 @@ export function CommandPalette() {
     isWorker ? id === 'myTasks' : id === 'inventory' ? nav.products : nav[id as keyof typeof nav],
   )
 
-  const dynamicItems: CommandItem[] = [
-    ...(warehouses?.map((w) => ({
+  const warehouseItems: CommandItem[] =
+    warehouses?.map((w) => ({
       id: `w-${w.id}`,
       label: w.name,
       sublabel: w.code,
       icon: <Warehouse className="h-4 w-4" />,
       href: `/warehouses/${w.id}`,
       group: 'Склады',
-    })) ?? []),
+    })) ?? []
+  const foundItems: CommandItem[] = [
     ...(products?.map((p) => ({
       id: `p-${p.id}`,
       label: p.name,
       sublabel: p.sku,
       icon: <Package className="h-4 w-4" />,
-      href: `/inventory/products`,
+      href: `/inventory/products?search=${encodeURIComponent(p.sku)}`,
       group: 'Товары',
     })) ?? []),
-    ...(orders?.slice(0, 20).map((o) => ({
+    ...(orders?.map((o) => ({
       id: `o-${o.id}`,
       label: o.orderNumber ?? `Заказ ${o.id.slice(0, 8)}`,
       sublabel: [orderStatusLabel(o), o.customerName].filter(Boolean).join(' · '),
@@ -84,15 +95,14 @@ export function CommandPalette() {
     })) ?? []),
   ]
 
-  const allItems = query.trim() === ''
+  const allItems = !typed
     ? staticItems
-    : [...staticItems, ...dynamicItems].filter((item) => {
-        const q = query.toLowerCase()
-        return (
-          item.label.toLowerCase().includes(q) ||
-          (item.sublabel?.toLowerCase().includes(q) ?? false)
-        )
-      })
+    : [
+        ...[...staticItems, ...warehouseItems].filter((item) =>
+          [item.label, item.sublabel].some((text) => text?.toLowerCase().includes(typed.toLowerCase())),
+        ),
+        ...foundItems,
+      ]
 
   // Group items
   const grouped = allItems.reduce<Record<string, CommandItem[]>>((acc, item) => {
@@ -181,14 +191,14 @@ export function CommandPalette() {
 
         {/* Results */}
         <div className="max-h-80 overflow-y-auto py-2">
-          {query.trim() !== '' && failed.length > 0 && (
+          {typed && failed.length > 0 && (
             <div role="alert" className="flex items-center justify-between gap-3 px-4 py-2 text-sm text-neutral-700 dark:text-neutral-200">
               Поиск неполный: часть данных не загружена
               <Button size="sm" variant="secondary" onClick={() => failed.forEach((q) => q.refetch())}>Повторить</Button>
             </div>
           )}
           {Object.entries(grouped).length === 0 ? (
-            <p className="px-4 py-8 text-center text-sm text-neutral-400">Ничего не найдено</p>
+            <p className="px-4 py-8 text-center text-sm text-neutral-400">{searching ? 'Ищем…' : 'Ничего не найдено'}</p>
           ) : (
             Object.entries(grouped).map(([group, items]) => (
               <div key={group}>
@@ -230,6 +240,10 @@ export function CommandPalette() {
             ))
           )}
         </div>
+
+        {typed && !searching && more && (
+          <p className="px-4 py-2 text-xs text-neutral-500 dark:text-neutral-400">Показаны первые 20 товаров и заказов. Уточните поиск, если нужного нет</p>
+        )}
 
         {/* Footer */}
         <div className="px-4 py-2 border-t border-neutral-100 dark:border-neutral-700 flex items-center gap-4 text-xs text-neutral-400 dark:text-neutral-500">

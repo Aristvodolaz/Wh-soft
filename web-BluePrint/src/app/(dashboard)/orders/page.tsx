@@ -18,7 +18,7 @@ import { createSchema } from './form-schema'
 import { Plus, Filter, Truck, X } from 'lucide-react'
 import { useHasRole } from '@/shared/hooks/use-permissions'
 import { Role } from '@/entities/auth/types'
-import { listTotal } from '@/shared/lib/all-pages'
+import { LIST_CAP, listTotal } from '@/shared/lib/all-pages'
 import { OrderType, OrderStatus, ORDER_STATUS_LABELS } from '@/entities/order/types'
 
 
@@ -30,9 +30,6 @@ export default function OrdersPage() {
   const warehousesQuery = useWarehouses()
   const warehouses = warehousesQuery.data
   const { selectedWarehouseId, setWarehouse } = useAuthStore()
-  const ordersQuery = useOrders({ warehouseId: selectedWarehouseId ?? undefined })
-  const { data: orders, isLoading } = ordersQuery
-  const failed = [warehousesQuery, ordersQuery].find((q) => q.isLoadingError)
   const canCreate = useHasRole(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER)
   const createOrder = useCreateOrder()
   const [createOpen, setCreateOpen] = useState(false)
@@ -54,7 +51,16 @@ export default function OrdersPage() {
 
   const hasFilters = statusFilter || typeFilter
 
-  // Apply URL filters on top of server data
+  const warehouseId = selectedWarehouseId ?? undefined
+  const allQuery = useOrders({ warehouseId })
+  // A cut list holds only the newest orders, so the server applies the filters to all of them.
+  const filters = { warehouseId, status: statusFilter ?? undefined, type: typeFilter ?? undefined }
+  const narrow = !!hasFilters && (allQuery.data?.length ?? 0) >= LIST_CAP
+  const narrowQuery = useOrders(filters, narrow)
+  const ordersQuery = narrow ? narrowQuery : allQuery
+  const { data: orders, isLoading } = ordersQuery
+  const failed = [warehousesQuery, ordersQuery].find((q) => q.isLoadingError)
+
   const filtered = (orders ?? []).filter((o) => {
     if (statusFilter && o.status !== statusFilter) return false
     if (typeFilter && o.type !== typeFilter) return false
@@ -90,7 +96,7 @@ export default function OrdersPage() {
         <div>
           <h1 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100">Заказы</h1>
           <p className="text-sm text-neutral-500 mt-0.5">
-            {!failed && `Показано: ${filtered.length} из ${listTotal(orders?.length ?? 0)}`}
+            {!failed && (narrow ? `Показано: ${listTotal(filtered.length)}` : `Показано: ${filtered.length} из ${listTotal(orders?.length ?? 0)}`)}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
@@ -153,7 +159,7 @@ export default function OrdersPage() {
         )}
       </div>
 
-      {failed ? <QueryError query={failed} /> : <OrdersTable orders={filtered} loading={isLoading} />}
+      {failed ? <QueryError query={failed} /> : <OrdersTable orders={filtered} loading={isLoading} filters={filters} />}
 
       <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Новый заказ">
         <form onSubmit={handleSubmit(onSubmit)} className="p-6 space-y-4">

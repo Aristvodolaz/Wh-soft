@@ -17,6 +17,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { createSchema } from './form-schema'
 import Link from 'next/link'
+import { useSearchParams } from 'next/navigation'
 import { Boxes, Plus, Upload, FileText, AlertTriangle, Check } from 'lucide-react'
 import type { Product } from '@/entities/inventory/types'
 import { ProductUnit } from '@/entities/inventory/types'
@@ -46,6 +47,8 @@ interface CsvRow {
 
 export default function ProductsPage() {
   const productsQuery = useProducts()
+  // The quick search leads here with the article it found.
+  const initialSearch = useSearchParams().get('search') ?? ''
   const { data: products, isLoading } = productsQuery
   const createProduct = useCreateProduct()
   const updateProduct = useUpdateProduct()
@@ -192,6 +195,8 @@ export default function ProductsPage() {
         <QueryError query={productsQuery} />
       ) : (
         <ProductTable
+          key={initialSearch}
+          initialSearch={initialSearch}
           products={products}
           loading={isLoading}
           onSelect={setSelected}
