@@ -392,9 +392,9 @@ describePg('terminal flow (PostgreSQL, migrated schema)', () => {
     const ambiguous = await move('REPLENISH', null, 2);
     expect(await complete(w, ambiguous, {})).toMatchObject({ outcome: 'REJECTED' });
     expect(await complete(w, ambiguous, { cellId: cellC })).toMatchObject({ outcome: 'APPLIED' });
-    expect(await complete(w, await move('TRANSFER', w.cellA, 6), {})).toMatchObject({
-      outcome: 'APPLIED',
-    });
+    const planned = await move('TRANSFER', w.cellA, 6);
+    expect(await complete(w, planned, { cellId: cellC })).toMatchObject({ outcome: 'REJECTED' });
+    expect(await complete(w, planned, { cellId: w.cellA })).toMatchObject({ outcome: 'APPLIED' });
     expect(await inCells()).toEqual(
       new Map([
         [cellC, 8],
