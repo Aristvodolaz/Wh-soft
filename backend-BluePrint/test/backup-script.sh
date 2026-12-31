@@ -33,6 +33,10 @@ expect 'trial restore' "$(run check)/$(said 'CHECK OK.*сверено табли
 expect 'nothing is left of it' "$(psql -XtAc "SELECT count(*) FROM pg_database WHERE datname = '${PGDATABASE}_backup_check'")" 0
 expect 'health' "$(run health)" 0
 expect 'status' "$(run status)/$(said 'копии в порядке')/$(said 'НЕ НАСТРОЕНА')" 0/1/1
+chmod 600 "$(last)"
+expect 'a closed copy: no warning' "$(run status)/$(said 'любой пользователь')" 0/0
+chmod 644 "$(last)"
+expect 'a copy open to everybody is noticed' "$(run status)/$(said 'любой пользователь')" 0/1
 
 old=$(last)
 touch -t "$(date -d "@$(($(date +%s) - 9 * 3600))" +%Y%m%d%H%M)" "$old"

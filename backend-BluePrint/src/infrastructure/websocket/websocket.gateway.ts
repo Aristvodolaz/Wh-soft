@@ -13,8 +13,8 @@ import { OnEvent } from '@nestjs/event-emitter';
 import { DataSource } from 'typeorm';
 import { DomainEvent } from '../../shared/domain/domain-event.base';
 import { parseCorsOrigins } from '../../bootstrap';
+import { pinRoleRaised } from '../../shared/decorators/current-user.decorator';
 import { SessionRepository } from '../../modules/auth/infrastructure/repositories/session.repository';
-import { readSocketToken } from './socket-token';
 import { eventsForTenant, mayReceive } from '../event-bus/event-outbox';
 import { runAsTenant } from '../../shared/database/tenant-context';
 import { OutboxWorker } from '../event-bus/outbox-worker.service';
@@ -32,13 +32,15 @@ interface AuthenticatedSocket extends Socket {
   userId?: string;
   tenantId?: string;
   warehouseId?: string;
+  pin?: boolean;
   readWarehouses?: string[] | null;
 }
 
 /**
  * WebSocket Gateway for real-time WMS events.
  *
- * Clients connect via: ws://localhost:3030/ws?token=<JWT>
+ * Socket.IO clients send the access token in the handshake: io(url, { auth: { token } }). A token in the address
+ * is refused: addresses end up in proxy logs.
  * Events are broadcast to all authenticated clients in the same tenant.
  */
 @WebSocketGateway({
@@ -81,11 +83,11 @@ export class WmsWebSocketGateway
   }
 
   /** Access of a session now; null when it is closed, the user is blocked or the organisation has no access. */
-  private async openAccess(sessionId: string, userId: string, tenantId: string) {
+  private async openAccess(sessionId: string, userId: string, tenantId: string, pin?: boolean) {
     const access = await runAsTenant(tenantId, () =>
       this.sessions.findOpenAccess(sessionId, userId, tenantId),
     );
-    if (!access || access.two_factor_missing) return null;
+    if (!access || access.two_factor_missing || pinRoleRaised(pin, access.role)) return null;
     // SUSPENDED, PENDING and archived organisations get no realtime events; read-only ones keep them.
     const status = effectiveSubscriptionStatus({
       subscriptionStatus: access.subscription_status,
@@ -101,7 +103,12 @@ export class WmsWebSocketGateway
   async recheckAccess(): Promise<void> {
     for (const client of [...this.connectedClients.values()]) {
       try {
-        const access = await this.openAccess(client.sessionId!, client.userId!, client.tenantId!);
+        const access = await this.openAccess(
+          client.sessionId!,
+          client.userId!,
+          client.tenantId!,
+          client.pin,
+        );
         if (access) client.readWarehouses = access.read_warehouse_ids ?? null;
         else client.disconnect();
       } catch (error) {
@@ -129,9 +136,8 @@ export class WmsWebSocketGateway
 
   async handleConnection(client: AuthenticatedSocket) {
     try {
-      // Extract token from query params: ?token=xxx
-      const token = readSocketToken(client.handshake);
-      if (!token) {
+      const token: unknown = client.handshake.auth?.token;
+      if (typeof token !== 'string' || !token) {
         this.logger.warn(`Client ${client.id} connected without token`);
         client.disconnect();
         return;
@@ -144,19 +150,25 @@ export class WmsWebSocketGateway
         sid?: string;
         tenantId?: string;
         warehouseId?: string;
+        pin?: boolean;
       }>(token, { secret });
       const { sid, sub, tenantId } = payload;
-      const access = sid && sub && tenantId ? await this.openAccess(sid, sub, tenantId) : null;
+      const access =
+        sid && sub && tenantId ? await this.openAccess(sid, sub, tenantId, payload.pin) : null;
       if (!access) {
         client.disconnect();
         return;
       }
+
+      // Gone while the database answered: its disconnect event has passed, so nobody would remove it from the list.
+      if (client.connected === false) return;
 
       // Attach user info to socket
       client.sessionId = sid;
       client.userId = payload.sub;
       client.tenantId = payload.tenantId;
       client.warehouseId = payload.warehouseId;
+      client.pin = payload.pin;
       client.readWarehouses = access.read_warehouse_ids ?? null;
 
       this.connectedClients.set(client.id, client);
