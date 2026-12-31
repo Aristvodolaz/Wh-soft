@@ -152,6 +152,10 @@ export class TasksController {
     if (dto.metadata?.loadingPlan) {
       throw AppException.unprocessable('Схему погрузки составляют в разделе «Погрузка машины»');
     }
+    // Reports and slotting trust these fields, so only the server writes them.
+    if (['source', 'slotting', 'savedTravelM'].some((key) => key in (dto.metadata ?? {}))) {
+      throw AppException.unprocessable('Перемещения по рекомендациям создают в разделе размещения');
+    }
     return this.tasksService.createTask(actorOf(user), dto);
   }
 

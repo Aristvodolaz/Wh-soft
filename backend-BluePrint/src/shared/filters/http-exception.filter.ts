@@ -62,6 +62,16 @@ export class HttpExceptionFilter implements ExceptionFilter {
       status = HttpStatus.CONFLICT;
       code = 'CONCURRENT_CHANGE';
       message = 'Данные изменились одновременно с вашим действием. Повторите ещё раз.';
+    } else if (
+      ['22003', '22021', '22007', '22008', '22P02'].includes(
+        String((exception as { code?: unknown } | null)?.code),
+      )
+    ) {
+      // The database cannot store such a value: too large a number, a zero byte, an unknown status or date.
+      status = HttpStatus.UNPROCESSABLE_ENTITY;
+      code = 'INVALID_VALUE';
+      message = 'Недопустимое значение в запросе. Проверьте числа, даты и текст.';
+      this.logger.warn(`Refused by the database: ${(exception as Error).message}`);
     } else if (exception instanceof Error) {
       this.logger.error(`Unhandled error: ${exception.message}`, exception.stack);
     }

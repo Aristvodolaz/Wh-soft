@@ -379,7 +379,7 @@ describe('AuthService', () => {
   });
 
   it('a PIN session lives 12 hours and keeps that after a refresh', async () => {
-    const user = makeUser();
+    const user = makeUser({ role: Role.WORKER });
     const hours = (at: Date) => Math.round((at.getTime() - Date.now()) / 3_600_000);
     await service.login(user, true);
     const created = sessions.create.mock.calls[0][0];
@@ -405,6 +405,24 @@ describe('AuthService', () => {
 
     await service.login(user);
     expect(hours(sessions.create.mock.calls[1][0].expiresAt)).toBe(24 * 7);
+  });
+
+  it('a PIN session does not outlive a raised role', async () => {
+    const user = makeUser({ role: Role.WORKER });
+    await service.login(user, true);
+    const { id } = sessions.create.mock.calls[0][0];
+    jwtService.verify.mockReturnValue({
+      sub: user.id,
+      tenantId: user.tenantId,
+      sid: id,
+      typ: 'refresh',
+      jti: 'j',
+      pin: true,
+    });
+    userRepository.findById.mockResolvedValue(makeUser({ id: user.id, role: Role.MANAGER }));
+    tenantRepository.findActiveById.mockResolvedValue(makeTenant());
+    await expect(service.refresh('mock-token')).rejects.toThrow('Session is no longer valid');
+    expect(sessions.rows.get(id)!.revokedAt).toBeTruthy();
   });
 
   // ── hashPassword / hashPin ─────────────────────────────────────────────────

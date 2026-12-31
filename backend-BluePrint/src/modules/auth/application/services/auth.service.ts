@@ -4,7 +4,7 @@ import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
 import { randomUUID } from 'crypto';
 import { bindTenant, runAsSystem } from '../../../../shared/database/tenant-context';
-import { JwtPayload } from '../../../../shared/decorators/current-user.decorator';
+import { JwtPayload, pinRoleRaised } from '../../../../shared/decorators/current-user.decorator';
 import { AppException } from '../../../../shared/exceptions/app.exception';
 import { Role } from '../../../../shared/types/role.enum';
 import { User } from '../../domain/entities/user.entity';
@@ -206,12 +206,18 @@ export class AuthService {
 
     const user = await this.userRepository.findById(payload.sub, payload.tenantId);
     const tenant = await this.tenantRepository.findActiveById(payload.tenantId);
-    if (!user || !user.isActive || user.id !== session.userId || !tenant) {
+    const pin = payload.pin === true;
+    if (
+      !user ||
+      !user.isActive ||
+      user.id !== session.userId ||
+      !tenant ||
+      pinRoleRaised(pin, user.role)
+    ) {
       await this.sessions.revoke(session.id);
       throw AppException.unauthorized('Session is no longer valid');
     }
 
-    const pin = payload.pin === true;
     const tokens = await this.generateTokenPair(user, session.id, pin);
     const rotated = await this.sessions.rotate(
       session.id,
