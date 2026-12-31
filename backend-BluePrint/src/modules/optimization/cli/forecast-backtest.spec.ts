@@ -3,7 +3,7 @@ import { tmpdir } from 'os';
 import { join, resolve } from 'path';
 import { CellStock } from '../domain/forecasting/actual-stock';
 import { addDays, decodeCsv, parseDemandCsv } from '../domain/forecasting/demand-history';
-import { parseMovesCsv } from '../domain/forecasting/history-file';
+import { parseMovesCsv, repeatedLines } from '../domain/forecasting/history-file';
 import { Score } from '../domain/forecasting/backtest';
 import { verdict } from './backtest-report';
 import { run } from './forecast-backtest';
@@ -87,6 +87,19 @@ describe('forecast-backtest command', () => {
     expect(text).toContain('Файл подходит.');
   });
 
+  it('warns about a file pasted twice, refuses very old movements and reads UTF-16', () => {
+    const line = 'A1;C1;01.06.2026;отгрузка;5';
+    const text = ['артикул;ячейка;дата;операция;количество', line, line, ''].join('\r\n');
+    expect(repeatedLines(text)).toContain(
+      'одинаковых строк: 1, например строка 3 повторяет строку 2',
+    );
+    expect(repeatedLines(text.replace('5', '6'))).toBeNull();
+    const old = parseMovesCsv(text.replace('2026', '0026'), '2026-12-31', 3650);
+    expect(old.errors).toEqual([{ line: 2, message: 'Старше 3650 дней' }]);
+    expect(decodeCsv(Buffer.from(`\uFEFF${text}`, 'utf16le'))).toBe(text);
+    expect(() => decodeCsv(Buffer.from(text, 'utf16le'))).toThrow('CSV UTF-8');
+  });
+
   it('reads the templates for the client without an error, and their counts match the movements', () => {
     const template = (name: string) =>
       decodeCsv(
@@ -95,12 +108,9 @@ describe('forecast-backtest command', () => {
     const today = '2026-12-31';
     const sales = parseDemandCsv(template('forecast-sales.csv'), today);
     expect([sales.errors, sales.rows.length]).toEqual([[], 4]);
-    const { rows, errors } = parseMovesCsv(template('forecast-moves.csv'), today);
+    const { rows, errors } = parseMovesCsv(template('forecast-moves.csv'), today, 3650);
     expect([errors, rows.length]).toEqual([[], 12]);
-    const { stats } = new CellStock(
-      rows.map((r) => ({ ...r, productId: r.sku })),
-      '2026-06-07',
-    );
+    const { stats } = new CellStock(rows.map((r) => ({ ...r, productId: r.sku })));
     expect(stats).toMatchObject({ corrections: 0, broken: 0 });
   });
 

@@ -3,7 +3,12 @@ import { basename, join } from 'path';
 import { backtest, BacktestReport } from '../domain/forecasting/backtest';
 import { DemandRow, decodeCsv, parseDemandCsv } from '../domain/forecasting/demand-history';
 import { CellMove } from '../domain/forecasting/actual-stock';
-import { checkHistory, extraColumns, parseMovesCsv } from '../domain/forecasting/history-file';
+import {
+  checkHistory,
+  extraColumns,
+  parseMovesCsv,
+  repeatedLines,
+} from '../domain/forecasting/history-file';
 import { syntheticDemand } from '../domain/forecasting/synthetic-demand';
 import { ReportSource, toCsv, toMarkdown } from './backtest-report';
 
@@ -18,6 +23,7 @@ const USAGE = `Проверка точности прогноза на исто�
   --synthetic [--seed <число>] придуманные данные, только для проверки метода
   --out <каталог>              куда сохранить JSON, CSV и Markdown (по умолчанию ./forecast-report)`;
 const DEFAULT_SEED = 20261230;
+const MAX_AGE_DAYS = 3650;
 
 function option(argv: string[], name: string): string | undefined {
   const at = argv.indexOf(`--${name}`);
@@ -93,10 +99,10 @@ export async function run(argv: string[], out: (text: string) => void): Promise<
   if (file) {
     const today = new Date().toISOString().slice(0, 10);
     const text = decodeCsv(readFileSync(file));
-    const movements = moves ? parseMovesCsv(text, today) : null;
+    const movements = moves ? parseMovesCsv(text, today, MAX_AGE_DAYS) : null;
     const { rows, errors } = movements
       ? { ...movements, rows: movements.rows.filter((r) => r.kind === 'sale') }
-      : parseDemandCsv(text, today, 3650);
+      : parseDemandCsv(text, today, MAX_AGE_DAYS);
     for (const e of errors.slice(0, 20)) out(`Строка ${e.line}: ${e.message}`);
     if (errors.length > 20) out(`и ещё ${errors.length - 20}`);
     const extra = extraColumns(text);
@@ -105,6 +111,8 @@ export async function run(argv: string[], out: (text: string) => void): Promise<
         `Лишние столбцы, проверка их не читает: ${extra.join(', ')}. Удалите их, если там есть личные данные или цены.`,
       );
     }
+    const repeated = repeatedLines(text);
+    if (repeated) out(repeated);
     checkHistory(rows).forEach(out);
     if (movements && !movements.rows.some((r) => r.kind === 'stock')) {
       throw new Error(

@@ -32,6 +32,7 @@ export interface MoveRow extends Omit<CellMove, 'productId'> {
 export function parseMovesCsv(
   text: string,
   today: string,
+  maxAgeDays: number,
 ): { rows: MoveRow[]; errors: LineError[] } {
   const lines = text.replace(/^\uFEFF/, '').split(/\r\n|\n|\r/);
   const delimiter = [';', '\t', ','].find((d) => lines[0].includes(d)) ?? ',';
@@ -48,6 +49,7 @@ export function parseMovesCsv(
   if ([sku, cell, day, kind, qty].some((i) => i < 0)) {
     throw new Error('Нужны столбцы: артикул, ячейка, дата, операция, количество');
   }
+  const oldest = addDays(today, -maxAgeDays);
   const rows: MoveRow[] = [];
   const errors: LineError[] = [];
   lines.slice(1).forEach((raw, index) => {
@@ -62,6 +64,7 @@ export function parseMovesCsv(
     else if (!cells[cell]) message = 'Нет ячейки';
     else if (!parsedDay) message = `Неверная дата: ${(cells[day] ?? '').slice(0, 40)}`;
     else if (parsedDay > today) message = 'Дата в будущем';
+    else if (parsedDay < oldest) message = `Старше ${maxAgeDays} дней`;
     else if (!parsedKind) {
       message = `Неизвестная операция: ${operation.slice(0, 40)}. Можно: ${[...KINDS.keys()].join(', ')}`;
     } else if (parsedQty === null) {
@@ -87,6 +90,26 @@ export function extraColumns(text: string): string[] {
   const delimiter = [';', '\t', ','].find((d) => line.includes(d)) ?? ',';
   const known = Object.values(HEADERS).flat();
   return splitLine(line, delimiter).filter((h) => h && !known.includes(h.toLowerCase()));
+}
+
+/** Lines that repeat an earlier one letter for letter: quantities add up, so a file pasted twice doubles the sales. */
+export function repeatedLines(text: string): string | null {
+  const seen = new Map<string, number>();
+  let count = 0;
+  let example = '';
+  text.split(/\r\n|\n|\r/).forEach((raw, index) => {
+    const line = raw.trim();
+    if (!line) return;
+    const first = seen.get(line);
+    if (first === undefined) seen.set(line, index + 1);
+    else {
+      count += 1;
+      example ||= `строка ${index + 1} повторяет строку ${first}`;
+    }
+  });
+  return count
+    ? `Полностью одинаковых строк: ${count}, например ${example}. Количества таких строк складываются. Если данные вставлены дважды, удалите повтор.`
+    : null;
 }
 
 /** Is the history long and dense enough for the check? Throws when not a single window fits. */
