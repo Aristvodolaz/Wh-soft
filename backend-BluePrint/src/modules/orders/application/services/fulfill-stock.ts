@@ -38,7 +38,7 @@ export async function applyPick(
 ): Promise<PickResult> {
   const orders = list<{ status: string; warehouse_id: string }>(
     await sql.query(
-      `SELECT status, warehouse_id FROM orders WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
+      `SELECT status, warehouse_id FROM orders WHERE id = $1 AND tenant_id = $2 FOR NO KEY UPDATE`,
       [input.orderId, input.tenantId],
     ),
   );
@@ -101,7 +101,7 @@ export async function applyPick(
        WHERE oi.order_id = $1 AND oi.tenant_id = $2
          AND ($3::uuid IS NULL OR oi.id = $3::uuid)
        ORDER BY oi.id
-       FOR UPDATE`,
+       FOR UPDATE OF oi`,
       [input.orderId, input.tenantId, input.orderItemId ?? null],
     ),
   );
@@ -126,18 +126,21 @@ export async function applyPick(
     quantity: number | string;
   }>(
     await sql.query(
-      `SELECT id, cell_id, lot_number, quantity FROM inventory_items i
-       WHERE tenant_id = $1 AND warehouse_id = $2 AND product_id = $3
-         AND ($4::uuid IS NULL OR id = $4::uuid)
-         AND ($5::uuid IS NULL OR cell_id = $5::uuid)
-         AND ($6::varchar IS NULL OR lot_number = $6::varchar)
-         AND quantity > 0
+      // Locked by id, as the reserve does, and only then sorted: two orders prefer different lots of one product.
+      `WITH locked AS MATERIALIZED (
+         SELECT id, cell_id, lot_number, quantity FROM inventory_items
+         WHERE tenant_id = $1 AND warehouse_id = $2 AND product_id = $3
+           AND ($4::uuid IS NULL OR id = $4::uuid)
+           AND ($5::uuid IS NULL OR cell_id = $5::uuid)
+           AND ($6::varchar IS NULL OR lot_number = $6::varchar)
+           AND quantity > 0
+         ORDER BY id FOR UPDATE)
+       SELECT id, cell_id, lot_number, quantity FROM locked i
        ORDER BY LEAST($8::int,
          COALESCE((SELECT SUM(r.quantity) FROM order_reservations r
                    WHERE r.order_item_id = $7 AND r.inventory_item_id = i.id AND r.released = false), 0)
          - COALESCE((SELECT SUM(k.quantity - k.shipped_quantity) FROM order_picks k
-                     WHERE k.order_item_id = $7 AND k.inventory_item_id = i.id), 0)) DESC, id
-       FOR UPDATE`,
+                     WHERE k.order_item_id = $7 AND k.inventory_item_id = i.id), 0)) DESC, id`,
       [
         input.tenantId,
         order.warehouse_id,
@@ -245,7 +248,7 @@ export async function applyShip(
 ): Promise<{ deducted: number; status: string }> {
   const orders = list<{ status: string; type: string; warehouse_id: string }>(
     await sql.query(
-      `SELECT status, type, warehouse_id FROM orders WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
+      `SELECT status, type, warehouse_id FROM orders WHERE id = $1 AND tenant_id = $2 FOR NO KEY UPDATE`,
       [input.orderId, input.tenantId],
     ),
   );
@@ -381,9 +384,10 @@ export async function applyShip(
     await sql.query(
       `INSERT INTO inventory_movements (
          id, tenant_id, warehouse_id, product_id, inventory_item_id, from_cell_id,
-         type, status, quantity, performed_by, completed_at
+         type, status, quantity, performed_by, completed_at, lot_number, serial_number, expiry_date
        )
-       SELECT $1, tenant_id, warehouse_id, product_id, id, cell_id, 'OUTBOUND', 'COMPLETED', $2, $3, now()
+       SELECT $1, tenant_id, warehouse_id, product_id, id, cell_id, 'OUTBOUND', 'COMPLETED', $2, $3, now(),
+              lot_number, serial_number, expiry_date
        FROM inventory_items WHERE id = $4`,
       [randomUUID(), deduct, input.performedBy, stock.id],
     );

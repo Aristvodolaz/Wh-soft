@@ -39,7 +39,11 @@ import {
 } from '../../application/dto/order-command.dto';
 import { CreateOrderDto } from '../../application/dto/create-order.dto';
 import { UpdateOrderDto } from '../../application/dto/update-order.dto';
-import { OrderItemResponseDto, OrderResponseDto } from '../../application/dto/order-response.dto';
+import {
+  OrderItemResponseDto,
+  OrderReceiptDto,
+  OrderResponseDto,
+} from '../../application/dto/order-response.dto';
 import { ListPageDto } from '../../../../shared/dto/list-page.dto';
 
 @ApiTags('orders')
@@ -102,6 +106,18 @@ export class OrdersController {
     @Param('orderId', ParseUUIDPipe) orderId: string,
   ): Promise<OrderResponseDto> {
     return this.ordersService.getOrder(user.tenantId, orderId);
+  }
+
+  @Get(':orderId/receipts')
+  @Roles(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER, Role.ANALYST)
+  @ApiOperation({ summary: 'История приёмки поставки: партии, недостачи, излишки, отказы' })
+  @ApiParam({ name: 'orderId', type: String })
+  @ApiOkResponse({ type: [OrderReceiptDto] })
+  listReceipts(
+    @CurrentUser() user: JwtPayload,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+  ): Promise<OrderReceiptDto[]> {
+    return this.ordersService.listReceipts(user.tenantId, orderId);
   }
 
   // ── Create / Update ──────────────────────────────────────────────────────────

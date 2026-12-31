@@ -1,8 +1,12 @@
+import { buildDailySeries, observedPeriod } from './holt-winters';
+
 export interface DemandRow {
   line: number;
   sku: string;
   day: string;
   qty: number;
+  /** Optional product group; only the accuracy check uses it. */
+  group?: string;
 }
 
 export interface DemandPoint {
@@ -16,12 +20,16 @@ export interface LineError {
   message: string;
 }
 
-const HEADERS: Record<'sku' | 'day' | 'qty', string[]> = {
+const HEADERS: Record<'sku' | 'day' | 'qty' | 'group', string[]> = {
   sku: ['sku', 'артикул'],
   day: ['date', 'дата'],
   qty: ['quantity', 'количество'],
+  group: ['group', 'category', 'группа', 'категория'],
 };
 const DAY_MS = 86_400_000;
+
+export const addDays = (day: string, n: number): string =>
+  new Date(Date.parse(day) + n * DAY_MS).toISOString().slice(0, 10);
 
 function splitLine(line: string, delimiter: string): string[] {
   const cells: string[] = [];
@@ -71,6 +79,7 @@ export function decodeCsv(buffer: Uint8Array): string {
 export function parseDemandCsv(
   text: string,
   today: string,
+  maxAgeDays = 365,
 ): { rows: DemandRow[]; errors: LineError[] } {
   const lines = text.replace(/^\uFEFF/, '').split(/\r\n|\n|\r/);
   const delimiter = [';', '\t', ','].find((d) => lines[0].includes(d)) ?? ',';
@@ -80,7 +89,8 @@ export function parseDemandCsv(
   if (sku < 0 || day < 0 || qty < 0) {
     throw new Error('Нужны столбцы: артикул, дата, количество (или sku, date, quantity)');
   }
-  const oldest = new Date(Date.parse(today) - 365 * DAY_MS).toISOString().slice(0, 10);
+  const group = column('group');
+  const oldest = addDays(today, -maxAgeDays);
   const rows: DemandRow[] = [];
   const errors: LineError[] = [];
   lines.slice(1).forEach((raw, index) => {
@@ -93,11 +103,18 @@ export function parseDemandCsv(
     if (!cells[sku]) message = 'Нет артикула';
     else if (!parsedDay) message = `Неверная дата: ${(cells[day] ?? '').slice(0, 40)}`;
     else if (parsedDay > today) message = 'Дата в будущем';
-    else if (parsedDay < oldest) message = 'Старше 365 дней';
+    else if (parsedDay < oldest) message = `Старше ${maxAgeDays} дней`;
     else if (parsedQty === null)
       message = `Неверное количество: ${(cells[qty] ?? '').slice(0, 40)}`;
     if (message) errors.push({ line, message });
-    else rows.push({ line, sku: cells[sku], day: parsedDay as string, qty: parsedQty as number });
+    else
+      rows.push({
+        line,
+        sku: cells[sku],
+        day: parsedDay as string,
+        qty: parsedQty as number,
+        ...(cells[group] ? { group: cells[group] } : {}),
+      });
   });
   return { rows, errors };
 }
@@ -129,67 +146,135 @@ const weekday = (day: string) => new Date(`${day}T00:00:00Z`).getUTCDay();
 const round = (value: number) => Math.round(value * 1000) / 1000;
 
 /**
- * Cleans loaded demand before the forecast.
- * - Outlier: above Q3 + 3·IQR, 3 × median AND 3 × the median of the same weekday, so a regular weekly
- *   peak stays. It is lowered to that limit, not removed.
- * - Gap: filled per product with the median of the same weekday. A single product without a record on a
- *   day others have is a real zero, and a weekday that is usually empty is a day off.
+ * Outlier: above Q3 + 3·IQR, 3 × median AND 3 × the median of the same weekday, so a regular weekly
+ * peak stays. It is lowered to that limit, not removed.
+ */
+function trimOutliers(points: DemandPoint[]): { points: DemandPoint[]; outliers: Outlier[] } {
+  const byProduct = new Map<string, DemandPoint[]>();
+  for (const p of points) {
+    if (p.qty <= 0) continue;
+    const sold = byProduct.get(p.productId);
+    if (sold) sold.push(p);
+    else byProduct.set(p.productId, [p]);
+  }
+  const outliers = new Map<DemandPoint, Outlier>();
+  for (const sold of byProduct.values()) {
+    if (sold.length < MIN_POINTS) continue;
+    const sorted = sold.map((p) => p.qty).sort((a, b) => a - b);
+    const q3 = quantile(sorted, 0.75);
+    const base = Math.max(q3 + 3 * (q3 - quantile(sorted, 0.25)), 3 * quantile(sorted, 0.5));
+    for (const p of sold) {
+      if (p.qty <= base) continue;
+      const same = sold.filter((o) => o !== p && weekday(o.day) === weekday(p.day));
+      const limit = round(
+        same.length >= 2 ? Math.max(base, 3 * median(same.map((o) => o.qty))) : base,
+      );
+      if (p.qty > limit) outliers.set(p, { ...p, replacedBy: limit });
+    }
+  }
+  return {
+    points: points.map((p) => {
+      const outlier = outliers.get(p);
+      return outlier ? { ...p, qty: outlier.replacedBy } : p;
+    }),
+    outliers: [...outliers.values()],
+  };
+}
+
+/**
+ * Gap: filled per product with the median of the same weekday. A single product without a record on a
+ * day others have is a real zero, and a weekday that is usually empty is a day off.
  * `until`: first day the system recorded itself; days between the end of the file and it are gaps too.
  */
-export function cleanDemand(
+function fillGaps(
   points: DemandPoint[],
   otherDays: Iterable<string> = [],
   until?: string,
-): CleanedDemand {
+): { points: DemandPoint[]; gapDays: string[] } {
+  if (points.length === 0) return { points, gapDays: [] };
   const byProduct = new Map<string, Map<string, number>>();
   for (const p of points) {
     const days = byProduct.get(p.productId) ?? new Map<string, number>();
     days.set(p.day, p.qty);
     byProduct.set(p.productId, days);
   }
-
-  const outliers: Outlier[] = [];
-  for (const [productId, days] of byProduct) {
-    const sold = [...days].filter(([, qty]) => qty > 0);
-    if (sold.length < MIN_POINTS) continue;
-    const sorted = sold.map(([, qty]) => qty).sort((a, b) => a - b);
-    const q3 = quantile(sorted, 0.75);
-    const base = Math.max(q3 + 3 * (q3 - quantile(sorted, 0.25)), 3 * quantile(sorted, 0.5));
-    for (const [day, qty] of sold) {
-      if (qty <= base) continue;
-      const same = sold.filter(([d]) => d !== day && weekday(d) === weekday(day)).map(([, q]) => q);
-      const limit = round(same.length >= 2 ? Math.max(base, 3 * median(same)) : base);
-      if (qty > limit) outliers.push({ productId, day, qty, replacedBy: limit });
-    }
-  }
-  for (const o of outliers) byProduct.get(o.productId)!.set(o.day, o.replacedBy);
-
   const loaded = [...new Set(points.map((p) => p.day))].sort();
   const observed = new Set([...loaded, ...otherDays]);
   const week = Array.from({ length: 7 }, () => ({ seen: [] as string[], missing: [] as string[] }));
-  if (loaded.length > 0) {
-    const end = Date.parse(loaded[loaded.length - 1]);
-    const last = until ? Math.max(end, Date.parse(until) - DAY_MS) : end;
-    for (let t = Date.parse(loaded[0]); t <= last; t += DAY_MS) {
-      const day = new Date(t).toISOString().slice(0, 10);
-      week[weekday(day)][observed.has(day) ? 'seen' : 'missing'].push(day);
-    }
+  const end = loaded[loaded.length - 1];
+  const last = until && addDays(until, -1) > end ? addDays(until, -1) : end;
+  for (let day = loaded[0]; day <= last; day = addDays(day, 1)) {
+    week[weekday(day)][observed.has(day) ? 'seen' : 'missing'].push(day);
   }
+  const filled = [...points];
   const gapDays: string[] = [];
   for (const { seen, missing } of week) {
     if (missing.length === 0 || seen.length <= missing.length) continue;
     gapDays.push(...missing);
-    for (const days of byProduct.values()) {
+    for (const [productId, days] of byProduct) {
       const usual = round(median(seen.map((day) => days.get(day) ?? 0)));
-      if (usual > 0) for (const day of missing) days.set(day, usual);
+      if (usual > 0) for (const day of missing) filled.push({ productId, day, qty: usual });
     }
   }
+  return { points: filled, gapDays: gapDays.sort() };
+}
 
+/** Cleaning of a loaded file, as the user sees it in the import report. `otherDays` are known from elsewhere: no gaps. */
+export function cleanDemand(
+  points: DemandPoint[],
+  otherDays: Iterable<string> = [],
+): CleanedDemand {
+  const { points: trimmed, outliers } = trimOutliers(points);
+  return { ...fillGaps(trimmed, otherDays), outliers };
+}
+
+/** Loaded history and own shipments of the same product and day: own shipments win. */
+export function mergeDemand(own: DemandPoint[], loaded: DemandPoint[]): DemandPoint[] {
+  if (own.length === 0 || loaded.length === 0) return own.length ? own : loaded;
+  const known = new Set(own.map((p) => `${p.productId}|${p.day}`));
+  return [...own, ...loaded.filter((p) => !known.has(`${p.productId}|${p.day}`))];
+}
+
+export interface TrainingDemand {
+  /** Cleaned daily demand of a product, oldest first. Every series has the same length. */
+  series: (productId: string) => number[];
+  days: number;
+  /** Days between the end of the series and `today` for which nothing is known. */
+  idle: number;
+}
+
+/**
+ * What a forecast made in the morning of `today` may know: nothing of `today` or later is read, neither by
+ * the series nor by the cleaning. The accuracy check calls the same function with a day in the past.
+ */
+export function trainingDemand(
+  own: DemandPoint[],
+  loaded: DemandPoint[],
+  today: string,
+  windowDays: number,
+): TrainingDemand {
+  const oldest = addDays(today, -windowDays);
+  const known = (p: DemandPoint) => p.day < today && p.day >= oldest;
+  const shipped = own.filter(known);
+  const ownDays = [...new Set(shipped.map((p) => p.day))].sort();
+  const filled = fillGaps(loaded.filter(known), ownDays, ownDays[0]).points;
+  const { points } = trimOutliers(mergeDemand(shipped, filled));
+  const period = observedPeriod([...new Set(points.map((p) => p.day))], today, shipped.length > 0);
+  const byProduct = new Map<string, DemandPoint[]>();
+  for (const p of points) {
+    const list = byProduct.get(p.productId);
+    if (list) list.push(p);
+    else byProduct.set(p.productId, [p]);
+  }
+  const days = Math.min(windowDays, period.length);
   return {
-    points: [...byProduct].flatMap(([productId, days]) =>
-      [...days].map(([day, qty]) => ({ productId, day, qty })),
-    ),
-    outliers,
-    gapDays: gapDays.sort(),
+    series: (productId) => buildDailySeries(byProduct.get(productId) ?? [], period.end, days),
+    days,
+    idle: period.idle,
   };
+}
+
+/** Below this the forecast is still made, but nothing is promised about its accuracy. */
+export function enoughHistory(series: number[]): boolean {
+  return series.length >= 28 && series.filter((qty) => qty > 0).length >= MIN_POINTS;
 }

@@ -3,6 +3,7 @@ package com.wmsplatform.data
 import com.wmsplatform.api.ScannedProduct
 import com.wmsplatform.api.ScannedStockItem
 import com.wmsplatform.api.ServerScanResult
+import com.wmsplatform.api.WorkerTask
 import com.wmsplatform.api.optionalDouble
 import com.wmsplatform.api.optionalString
 import com.wmsplatform.api.string
@@ -22,7 +23,7 @@ data class TaskData(
 
     data class Stock(val warehouseId: String, val item: ScannedStockItem)
 
-    /** Same order as the server's scan: product by barcode, then by SKU, then cell by barcode. */
+    /** Same order as the server's scan: product by barcode, then by SKU, then cell by barcode or code. */
     fun find(code: String, warehouseId: String): ServerScanResult? {
         val wanted = ean(code)
         val product = products.firstOrNull { it.barcode != null && ean(it.barcode) == wanted }
@@ -32,7 +33,9 @@ data class TaskData(
                 .map { it.item.copy(productSku = product.sku, productName = product.name) }
             return ServerScanResult("PRODUCT", product, null, null, items, offline = true)
         }
-        val cell = cells.firstOrNull { it.warehouseId == warehouseId && it.barcode == code } ?: return null
+        val here = cells.filter { it.warehouseId == warehouseId }
+        // A label without a barcode carries the cell code; two cells with one code are no match.
+        val cell = here.firstOrNull { it.barcode == code } ?: here.filter { it.code == code }.singleOrNull() ?: return null
         val items = stock.map { it.item }.filter { it.cellId == cell.id }
         return ServerScanResult("CELL", null, cell.code, null, items, cellId = cell.id, offline = true)
     }
@@ -40,6 +43,20 @@ data class TaskData(
     /** A GTIN-14 with a leading zero is the EAN-13 printed on the box. */
     private fun ean(code: String): String =
         if (code.length == 14 && code[0] == '0' && code.all(Char::isDigit)) code.drop(1) else code
+}
+
+/** Adds the names behind the task's ids: the worker must read a cell code and an article, never an id. */
+fun WorkerTask.withNames(data: TaskData?): WorkerTask {
+    if (data == null) return this
+    fun code(cellId: String?) = data.cells.firstOrNull { it.id == cellId }?.code
+    val product = data.products.firstOrNull { it.id == productId }
+    val names = listOf(
+        "fromCellCode" to code(fromCellId),
+        "toCellCode" to code(toCellId),
+        "sku" to product?.sku,
+        "productName" to product?.name,
+    ).mapNotNull { (key, value) -> value?.let { key to it } }
+    return if (names.isEmpty()) this else copy(metadata = metadata + names)
 }
 
 /** Null when the saved text cannot be read: then there is no offline check, as before the first pull. */

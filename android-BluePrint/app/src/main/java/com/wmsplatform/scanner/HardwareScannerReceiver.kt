@@ -98,6 +98,12 @@ class HardwareScannerBridge(
             return true
         }
 
+        // Keyboards have no key for the GS1 separator: scanners send it as Ctrl+]. Without it a lot number
+        // would swallow the fields after it.
+        if (event.isCtrlPressed && event.keyCode == KeyEvent.KEYCODE_RIGHT_BRACKET) {
+            wedgeBuffer.onChar(GS, now)
+            return true
+        }
         val unicode = event.unicodeChar
         if (unicode > 0 && !Character.isISOControl(unicode)) {
             wedgeBuffer.onChar(unicode.toChar(), now)

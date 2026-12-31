@@ -141,28 +141,14 @@ export class DemandHistoryService {
     );
   }
 
-  /** Cleaned loaded demand, without the product-days the system recorded itself: own movements win. */
-  async loadForForecast(
-    tenantId: string,
-    warehouseId: string,
-    windowDays: number,
-    own: Array<{ product_id: string; day: string }>,
-  ): Promise<Array<{ product_id: string; day: string; qty: string }>> {
-    const rows: Array<{ product_id: string; day: string; quantity: string }> =
+  /** Loaded demand as it is in the table; trainingDemand cleans it. */
+  async load(tenantId: string, warehouseId: string, days: number): Promise<DemandPoint[]> {
+    const rows: Array<{ productId: string; day: string; qty: string }> =
       await this.dataSource.query(
-        `SELECT product_id, to_char(day, 'YYYY-MM-DD') AS day, quantity FROM demand_history
-         WHERE tenant_id = $1 AND warehouse_id = $2 AND day > ${LOCAL_TODAY} - $3::int`,
-        [tenantId, warehouseId, windowDays],
+        `SELECT product_id AS "productId", to_char(day, 'YYYY-MM-DD') AS day, quantity AS qty
+         FROM demand_history WHERE tenant_id = $1 AND warehouse_id = $2 AND day >= ${LOCAL_TODAY} - $3::int`,
+        [tenantId, warehouseId, days],
       );
-    if (rows.length === 0) return [];
-    const ownKeys = new Set(own.map((r) => `${r.product_id}|${r.day}`));
-    const { points } = cleanDemand(
-      rows.map((r) => ({ productId: r.product_id, day: r.day, qty: Number(r.quantity) })),
-      own.map((r) => r.day),
-      own.map((r) => r.day).sort()[0],
-    );
-    return points
-      .filter((p) => !ownKeys.has(`${p.productId}|${p.day}`))
-      .map((p) => ({ product_id: p.productId, day: p.day, qty: String(p.qty) }));
+    return rows.map((r) => ({ ...r, qty: Number(r.qty) }));
   }
 }

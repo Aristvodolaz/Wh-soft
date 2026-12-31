@@ -13,6 +13,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import com.wmsplatform.BuildConfig
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.Locale
@@ -91,6 +92,10 @@ class ApiException(
     message: String,
     val statusCode: Int? = null,
 ) : Exception(message)
+
+/** The worker reads Russian, so a text without Cyrillic is a technical one and gives way to [fallback]. */
+internal fun textForWorker(text: String?, fallback: String): String =
+    text?.takeIf { it.any { ch -> ch in 'А'..'я' } } ?: fallback
 
 private val json = Json { ignoreUnknownKeys = true }
 private val PIN_REGEX = Regex("^\\d{4,8}$")
@@ -202,7 +207,7 @@ fun scanInventoryUrl(baseUrl: String, barcode: String, warehouseId: String): Str
     }
     val cleanWarehouseId = warehouseId.trim()
     if (cleanWarehouseId.isEmpty()) {
-        throw ApiException("Не указан склад (warehouseId) для сканирования")
+        throw ApiException("Не указан склад задания для сканирования")
     }
     return "${apiUrl(baseUrl, "inventory/scan")}?barcode=${encodeQueryParam(cleanBarcode)}&warehouseId=${encodeQueryParam(cleanWarehouseId)}"
 }
@@ -258,6 +263,17 @@ fun mapScanResult(body: String): ServerScanResult {
         cellId = data.optionalString("cellId"),
     )
 }
+
+fun mapMyWarehouses(body: String): List<String> {
+    val root = json.parseToJsonElement(body).jsonObject
+    val data = root["data"] as? JsonObject ?: root
+    return (data["read_warehouses"] as? JsonArray).orEmpty().map { it.jsonPrimitive.content }
+}
+
+/** Builds POST /tasks/auto-assign URL: the next free task of the warehouse, optionally of one [type]. */
+fun autoAssignUrl(baseUrl: String, warehouseId: String, type: String?): String =
+    "${apiUrl(baseUrl, "tasks/auto-assign")}?warehouseId=${encodeQueryParam(warehouseId)}" +
+        type?.let { "&type=${encodeQueryParam(it)}" }.orEmpty()
 
 /** Reads a single task from wrapped { success, data: { ... } }. */
 fun mapTask(body: String): WorkerTask {
@@ -343,6 +359,7 @@ fun normalizeBaseUrl(raw: String): String {
     if (!BuildConfig.DEBUG && trimmed.startsWith("http://")) {
         throw ApiException("В релизной сборке адрес API должен использовать https://")
     }
+    if (trimmed.toHttpUrlOrNull() == null) throw ApiException("Проверьте адрес сервера: он записан с ошибкой")
     return trimmed
 }
 

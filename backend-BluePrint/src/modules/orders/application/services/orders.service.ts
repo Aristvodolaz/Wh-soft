@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import { DataSource, EntityManager } from 'typeorm';
 import { v4 as uuidv4 } from 'uuid';
 import { EventBusService } from '../../../../infrastructure/event-bus/event-bus.service';
 import { AppException } from '../../../../shared/exceptions/app.exception';
@@ -21,6 +21,7 @@ import { UpdateOrderDto } from '../dto/update-order.dto';
 import {
   OrderItemResponseDto,
   OrderLineProductDto,
+  OrderReceiptDto,
   OrderResponseDto,
 } from '../dto/order-response.dto';
 import { includesTerm, sliceList } from '../../../inventory/application/services/movement-page';
@@ -36,6 +37,7 @@ import {
   createOrderTasks,
   createPutAwayTask,
   lockItemTasks,
+  lockOrderTasks,
   syncItemTasks,
   syncOrderTasks,
 } from '../../../tasks/application/services/order-tasks';
@@ -73,6 +75,26 @@ export class OrdersService {
     const order = await this.orderRepository.findById(orderId, tenantId);
     if (!order) throw AppException.notFound('Order', orderId);
     return this.toOrderResponse(order);
+  }
+
+  /** Every receipt of a supply, with the shortage or surplus it left. A refusal has accepted 0 and a note. */
+  async listReceipts(tenantId: string, orderId: string): Promise<OrderReceiptDto[]> {
+    await this.requireOrder(tenantId, orderId);
+    return this.dataSource.query(
+      `SELECT r.id, r.order_item_id AS "orderItemId", p.sku, p.name AS "productName",
+              r.expected_quantity AS "expectedQuantity", r.accepted, r.discrepancy, r.closes_line AS "closesLine",
+              r.note, r.created_at AS "createdAt",
+              NULLIF(concat_ws(' ', u.first_name, u.last_name), '') AS "performedByName",
+              i.lot_number AS "lotNumber", i.serial_number AS "serialNumber", i.expiry_date::text AS "expiryDate"
+       FROM inbound_receipts r
+       JOIN order_items oi ON oi.id = r.order_item_id AND oi.tenant_id = r.tenant_id
+       JOIN products p ON p.id = oi.product_id AND p.tenant_id = oi.tenant_id
+       LEFT JOIN users u ON u.id = r.performed_by AND u.tenant_id = r.tenant_id
+       LEFT JOIN inventory_items i ON i.id = r.inventory_item_id AND i.tenant_id = r.tenant_id
+       WHERE r.tenant_id = $1 AND r.order_id = $2
+       ORDER BY r.created_at NULLS FIRST, r.id`,
+      [tenantId, orderId],
+    );
   }
 
   // ── Commands ─────────────────────────────────────────────────────────────────
@@ -194,9 +216,10 @@ export class OrdersService {
       order.expectedAt = dto.expectedAt ? new Date(dto.expectedAt) : null;
 
     return this.toOrderResponse(
-      await this.dataSource.transaction(async (manager) =>
-        manager.getRepository(Order).save(order),
-      ),
+      await this.dataSource.transaction(async (manager) => {
+        await lockDraft(manager, order, 'Order can only be updated while in DRAFT status');
+        return manager.getRepository(Order).save(order);
+      }),
     );
   }
 
@@ -235,9 +258,14 @@ export class OrdersService {
     }
 
     return this.toItemResponse(
-      await this.dataSource.transaction(async (manager) =>
-        manager.getRepository(OrderItem).save(item),
-      ),
+      await this.dataSource.transaction(async (manager) => {
+        await lockDraft(
+          manager,
+          order,
+          'Items can only be added while the order is in DRAFT status',
+        );
+        return manager.getRepository(OrderItem).save(item);
+      }),
     );
   }
 
@@ -255,7 +283,14 @@ export class OrdersService {
       throw AppException.notFound('OrderItem', itemId);
     }
 
-    await this.orderItemRepository.remove(itemId, tenantId);
+    await this.dataSource.transaction(async (manager) => {
+      await lockDraft(
+        manager,
+        order,
+        'Items can only be removed while the order is in DRAFT status',
+      );
+      await manager.getRepository(OrderItem).delete({ id: itemId, tenantId });
+    });
   }
 
   // ── Status transitions ────────────────────────────────────────────────────────
@@ -304,6 +339,7 @@ export class OrdersService {
 
     if (targetStatus === OrderStatus.CANCELLED) {
       await this.dataSource.transaction(async (manager) => {
+        await lockOrderTasks(sqlOf(manager), tenantId, orderId);
         await applyCancel(sqlOf(manager), { tenantId, orderId });
         await syncOrderTasks(sqlOf(manager), { tenantId, orderId, performedBy: userId ?? null });
       });
@@ -387,12 +423,7 @@ export class OrdersService {
           quantity: receipt.accepted,
         });
       }
-      await syncOrderTasks(sql, {
-        tenantId,
-        orderId,
-        performedBy: input.performedBy,
-        closedLineId: input.closeLine ? orderItemId : null,
-      });
+      await syncOrderTasks(sql, { tenantId, orderId, performedBy: input.performedBy });
       return receipt;
     });
   }
@@ -434,6 +465,7 @@ export class OrdersService {
     },
   ) {
     return this.dataSource.transaction(async (manager) => {
+      await lockOrderTasks(sqlOf(manager), tenantId, orderId);
       const pick = await applyPick(sqlOf(manager), { ...input, tenantId, orderId });
       if (pick.quantity > 0) {
         await syncOrderTasks(sqlOf(manager), {
@@ -458,6 +490,7 @@ export class OrdersService {
     },
   ) {
     const shipment = await this.dataSource.transaction(async (manager) => {
+      await lockOrderTasks(sqlOf(manager), tenantId, orderId);
       const result = await applyShip(sqlOf(manager), { ...input, tenantId, orderId });
       if (result.deducted > 0) {
         await syncOrderTasks(sqlOf(manager), { tenantId, orderId, performedBy: input.performedBy });
@@ -569,6 +602,20 @@ function sqlOf(manager: { query: (text: string, params?: unknown[]) => Promise<u
       return rowsOf(await manager.query(text, params));
     },
   };
+}
+
+/**
+ * The status was read before this transaction. Without the lock a confirmation in between would get a line with
+ * no reserve, or its status would be written back to DRAFT and the goods reserved twice.
+ */
+async function lockDraft(manager: EntityManager, order: Order, refusal: string): Promise<void> {
+  const [row] = rowsOf(
+    await manager.query(
+      `SELECT status FROM orders WHERE id = $1 AND tenant_id = $2 FOR NO KEY UPDATE`,
+      [order.id, order.tenantId],
+    ),
+  ) as Array<{ status: string }>;
+  if (row?.status !== OrderStatus.DRAFT) throw AppException.unprocessable(refusal);
 }
 
 function lineProduct(item: OrderItem): OrderLineProductDto | undefined {

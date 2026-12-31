@@ -13,12 +13,14 @@ import { TenantRepository } from './infrastructure/repositories/tenant.repositor
 import { UserRepository } from './infrastructure/repositories/user.repository';
 
 import { AuthService } from './application/services/auth.service';
+import { TwoFactorService } from './application/services/two-factor.service';
 import { JwtRefreshStrategy } from './application/strategies/jwt-refresh.strategy';
 import { JwtStrategy } from './application/strategies/jwt.strategy';
 import { LocalStrategy } from './application/strategies/local.strategy';
 import { MobilePinStrategy } from './application/strategies/mobile-pin.strategy';
 
 import { AuthController } from './interface/controllers/auth.controller';
+import { TwoFactorController } from './interface/controllers/two-factor.controller';
 import { UsersController } from './interface/controllers/users.controller';
 
 @Module({
@@ -40,10 +42,11 @@ import { UsersController } from './interface/controllers/users.controller';
       }),
     }),
   ],
-  controllers: [AuthController, UsersController],
+  controllers: [AuthController, TwoFactorController, UsersController],
   providers: [
     // Application layer
     AuthService,
+    TwoFactorService,
 
     // Infrastructure layer
     UserRepository,

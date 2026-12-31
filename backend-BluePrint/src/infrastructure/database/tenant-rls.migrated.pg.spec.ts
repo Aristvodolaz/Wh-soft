@@ -166,6 +166,51 @@ describePg('row-level security (PostgreSQL, ordinary role)', () => {
     expect(kept.flat()).toContainEqual({ statement: hot });
   });
 
+  it('production refuses the owner of the tables, its members and an unprotected table', async () => {
+    const q = owner.createQueryRunner();
+    await q.startTransaction();
+    try {
+      const [name, member] = [randomUUID(), randomUUID()].map((id) => `wt_role_${id.slice(0, 8)}`);
+      const asRole = async (role: string, production = true) => {
+        await q.query(`SET LOCAL ROLE ${role}`);
+        try {
+          await checkDatabaseRole((sql) => q.query(sql), production, { warn: jest.fn() } as never);
+          return 'started';
+        } catch (error) {
+          return (error as Error).message;
+        } finally {
+          await q.query('RESET ROLE');
+        }
+      };
+      await q.query(`CREATE ROLE ${name}`);
+      await q.query(`CREATE ROLE ${member} IN ROLE ${name}`);
+      expect(await asRole(name)).toBe('started'); // control: an ordinary role
+
+      await q.query(`CREATE TABLE owned_probe (id int)`);
+      await q.query(`ALTER TABLE owned_probe OWNER TO ${name}`);
+      expect(await asRole(name)).toMatch(/owns the tables/);
+      expect(await asRole(member)).toMatch(/owns the tables/);
+      expect(await asRole(name, false)).toBe('started'); // a developer may run as the owner
+
+      await q.query(`DROP TABLE owned_probe`);
+      await q.query(`CREATE TABLE open_probe (tenant_id uuid)`);
+      expect(await asRole(name)).toMatch(/without row-level security: open_probe/);
+    } finally {
+      await q.rollbackTransaction();
+      await q.release();
+    }
+  });
+
+  it('the API role cannot rewrite the platform audit log or the migration list', async () => {
+    const [rights] = await owner.query(
+      `SELECT has_table_privilege($1, 'platform_audit_log', 'INSERT') AS audit_insert,
+              has_table_privilege($1, 'platform_audit_log', 'UPDATE, DELETE, TRUNCATE') AS audit_change,
+              has_table_privilege($1, 'typeorm_migrations', 'INSERT, UPDATE, DELETE') AS migrations_change`,
+      [ROLE],
+    );
+    expect(rights).toEqual({ audit_insert: true, audit_change: false, migrations_change: false });
+  });
+
   it('hides and protects the rows of another organisation in every tenant table', async () => {
     const tables = await tenantTables();
     expect(tables.length).toBeGreaterThan(30);

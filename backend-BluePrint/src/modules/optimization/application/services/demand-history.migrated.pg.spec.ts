@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import { resolve } from 'path';
 import { DataSource } from 'typeorm';
 import { CommandScopeService } from '../../../../shared/tenant/command-scope.service';
+import { trainingDemand } from '../../domain/forecasting/demand-history';
 import { DemandHistoryService } from './demand-history.service';
 import { ReplenishmentService } from './replenishment.service';
 
@@ -129,10 +130,11 @@ describePg('demand history (PostgreSQL, migrated schema)', () => {
   it('never counts a day twice when the system has its own shipment', async () => {
     const w = await world();
     await send(w, await file(() => 10));
-    const own = [{ product_id: w.productId, day: await daysAgo(3) }];
-    const used = await history.loadForForecast(w.tenantId, w.warehouseId, 90, own);
-    expect(used).toHaveLength(89);
-    expect(used.some((r) => r.day === own[0].day)).toBe(false);
+    const loaded = await history.load(w.tenantId, w.warehouseId, 90);
+    expect(loaded).toHaveLength(90);
+    const own = [{ productId: w.productId, day: await daysAgo(3), qty: 25 }];
+    const series = trainingDemand(own, loaded, await daysAgo(0), 90).series(w.productId);
+    expect(series.slice(-4)).toEqual([10, 25, 10, 10]);
   });
 
   it('keeps tenants apart', async () => {

@@ -14,12 +14,22 @@ function lasts(hours: number | null): string {
   return hours < 48 ? `${Math.floor(hours)} ч` : `${Math.floor(hours / 24)} дн.`
 }
 
+const CONFIDENCE = { HIGH: 'Высокая', MEDIUM: 'Средняя', LOW: 'Низкая' }
+
 const COLUMNS = [
   { key: 'sku', header: 'Товар', render: (i: ForecastItem) => `${i.sku} · ${i.name}` },
   { key: 'pickQty', header: 'В ячейке отбора' },
-  { key: 'reserveQty', header: 'В запасе' },
-  { key: 'avgDailyDemand', header: 'Спрос в день' },
+  {
+    key: 'avgDailyDemand',
+    header: 'Прогноз расхода в день',
+    render: (i: ForecastItem) => i.avgDailyDemand.toLocaleString('ru-RU', { maximumFractionDigits: 1 }),
+  },
   { key: 'lasts', header: 'Хватит на', render: (i: ForecastItem) => lasts(i.hoursToZeroConservative) },
+  {
+    key: 'recommendedQty',
+    header: 'Рекомендуем добавить',
+    render: (i: ForecastItem) => (i.needsReplenishment ? i.recommendedQty : '—'),
+  },
   {
     key: 'state',
     header: 'Пополнение',
@@ -29,10 +39,27 @@ const COLUMNS = [
       ) : i.needsReplenishment && i.reserveQty <= 0 ? (
         <Badge variant="failed">Нет запаса на складе</Badge>
       ) : i.needsReplenishment ? (
-        <Badge variant="pending">{`Нужно ${i.recommendedQty}`}</Badge>
+        <Badge variant="pending">Нужно пополнить</Badge>
       ) : (
         <Badge variant="active">Не нужно</Badge>
       ),
+  },
+  {
+    key: 'source',
+    header: 'Откуда',
+    render: (i: ForecastItem) =>
+      i.sourceCellCode ? `${i.sourceCellCode}, всего в запасе ${i.reserveQty}` : `В запасе ${i.reserveQty}`,
+  },
+  {
+    key: 'reason',
+    header: 'Почему',
+    render: (i: ForecastItem) => <span className="block min-w-56">{i.reason ?? '—'}</span>,
+  },
+  {
+    key: 'confidence',
+    header: 'Достоверность',
+    render: (i: ForecastItem) =>
+      i.confidence ? `${CONFIDENCE[i.confidence.level]}, ±${i.confidence.weeklyErrorPct} % за неделю` : 'Мало данных',
   },
 ]
 
@@ -41,10 +68,11 @@ interface StockForecastProps {
   canCreate: boolean
   creating: boolean
   onCreate: () => void
+  children?: React.ReactNode
 }
 
 /** The server sorts by time to zero, so the first rows are the most urgent. */
-export function StockForecast({ items, canCreate, creating, onCreate }: StockForecastProps) {
+export function StockForecast({ items, canCreate, creating, onCreate, children }: StockForecastProps) {
   const known = items.filter((i) => i.avgDailyDemand > 0)
   const due = known.filter((i) => i.needsReplenishment && i.reserveQty > 0 && !i.openReplenishTask).length
   const silent = items.length - known.length
@@ -67,8 +95,10 @@ export function StockForecast({ items, canCreate, creating, onCreate }: StockFor
         <p className="mt-3 text-sm text-[color:var(--ds-color-text-secondary)]">
           {known.length > SHOWN && `Показаны ${SHOWN} самых срочных из ${known.length}. `}
           {silent > 0 && `Без спроса за 90 дней: ${silent}. `}
-          Срок посчитан для ячейки отбора, с запасом на случай повышенного спроса.
+          Срок посчитан для ячейки отбора, с запасом на случай повышенного спроса. Достоверность — обычное отклонение
+          расхода за неделю от прогноза.
         </p>
+        {children}
       </CardContent>
     </Card>
   )

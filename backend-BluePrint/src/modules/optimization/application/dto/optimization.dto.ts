@@ -29,19 +29,41 @@ export class ReplenishmentQueryDto {
   @Max(365)
   windowDays?: number;
 
-  @ApiPropertyOptional({ default: 24, description: 'Replenishment lead time, hours.' })
+  @ApiPropertyOptional({
+    description: 'Replenishment lead time, hours. Default: the setting of the warehouse.',
+  })
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
   @Min(0)
   leadTimeHours?: number;
 
-  @ApiPropertyOptional({ default: 12, description: 'Safety margin, hours.' })
+  @ApiPropertyOptional({
+    description: 'Safety margin, hours. Default: the setting of the warehouse.',
+  })
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
   @Min(0)
   safetyHours?: number;
+}
+
+export class ReplenishmentSettingsDto {
+  @ApiProperty({ description: 'Create replenishment tasks automatically for this warehouse.' })
+  @IsBoolean()
+  autoEnabled: boolean;
+
+  @ApiProperty({ example: 24, description: 'How long before the cell is empty, hours.' })
+  @IsInt()
+  @Min(1)
+  @Max(336)
+  leadTimeHours: number;
+
+  @ApiProperty({ example: 12, description: 'Safety margin, hours.' })
+  @IsInt()
+  @Min(0)
+  @Max(336)
+  safetyHours: number;
 }
 
 // ── Slotting ────────────────────────────────────────────────────────────────────

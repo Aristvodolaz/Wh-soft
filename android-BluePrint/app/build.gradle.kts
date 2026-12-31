@@ -38,6 +38,12 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    // The shift scenario runs on the JVM and, with real SQLite, on a device.
+    sourceSets {
+        getByName("test").kotlin.srcDir("src/sharedTest/java")
+        getByName("androidTest").kotlin.srcDir("src/sharedTest/java")
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true

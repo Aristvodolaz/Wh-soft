@@ -79,6 +79,9 @@ private class AuthServer(private val clock: () -> Long) : WmsApi {
     override fun myTasks(baseUrl: String, accessToken: String, cursor: String?, limit: Int?, search: String?): TaskPage = no()
     override fun getTask(baseUrl: String, accessToken: String, taskId: String): WorkerTask = no()
     override fun claimTask(baseUrl: String, accessToken: String, taskId: String): WorkerTask = no()
+    override fun autoAssign(baseUrl: String, accessToken: String, warehouseId: String, type: String?): WorkerTask =
+        throw UnsupportedOperationException()
+
     override fun startTask(baseUrl: String, accessToken: String, taskId: String): WorkerTask = no()
     override fun completeTask(baseUrl: String, accessToken: String, taskId: String, notes: String?): WorkerTask = no()
     override fun failTask(baseUrl: String, accessToken: String, taskId: String, reason: String): WorkerTask = no()

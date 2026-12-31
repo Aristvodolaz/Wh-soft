@@ -67,6 +67,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       email: access.email ?? payload.email,
       role: access.role,
       can_write: access.can_write ?? null,
+      two_factor_missing: access.two_factor_missing === true,
       read_warehouses: Array.isArray(access.read_warehouse_ids) ? access.read_warehouse_ids : null,
     };
   }

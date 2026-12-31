@@ -192,7 +192,10 @@ export class WarehouseService {
       isOccupied: false,
     }));
 
-    const created = await this.cellRepository.bulkInsert(cellDefs);
+    const created = await this.cellRepository.bulkInsert(cellDefs).catch((error: unknown) => {
+      if ((error as { code?: string }).code !== '23505') throw error;
+      throw AppException.conflict('Ячейка с таким кодом или штрихкодом уже есть');
+    });
 
     this.logger.log(
       `Bulk created ${created.length} cells in zone ${dto.zoneId} (warehouse ${warehouseId})`,

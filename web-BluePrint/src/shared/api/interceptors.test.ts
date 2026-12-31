@@ -54,6 +54,24 @@ describe('refresh interceptor', () => {
     expect(clearSession).toHaveBeenCalledTimes(1)
   })
 
+  it('sends an administrator without the required second factor to the security page', async () => {
+    const client = axios.create()
+    const redirectToSecurity = jest.fn()
+    installRefreshInterceptor(client, { refresh: jest.fn(), clearSession: jest.fn(), redirectToSecurity })
+    const refuse = (code: string) => {
+      client.defaults.adapter = async (config) => {
+        const error = httpError(config, 403)
+        error.response = asResponse(config, 403, { code })
+        throw error
+      }
+      return client.get('/items').catch(() => undefined)
+    }
+    await refuse('FORBIDDEN')
+    expect(redirectToSecurity).not.toHaveBeenCalled()
+    await refuse('TWO_FACTOR_SETUP_REQUIRED')
+    expect(redirectToSecurity).toHaveBeenCalledTimes(1)
+  })
+
   it('does not refresh a failed login', async () => {
     const refresh = jest.fn(async () => 'x')
     const { client } = clients(refresh)

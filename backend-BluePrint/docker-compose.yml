@@ -23,6 +23,7 @@ services:
       DB_HOST: postgres
       DB_PORT: 5432
       DB_NAME: ${DB_NAME:-wms_db}
+      APP_ENV: production # in development the log would show every query, the password of the API role included
       ALLOW_REMOTE_DATABASE: 'true' # "postgres" is the container of this file
     depends_on:
       postgres:
@@ -99,6 +100,12 @@ services:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - ./certs:/certs:ro
       - caddydata:/data
+    healthcheck:
+      test: ['CMD', 'nc', '-z', '127.0.0.1', '443']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     depends_on:
       api:
         condition: service_healthy
@@ -109,7 +116,7 @@ services:
       - wms-network
 
   # ─────────────────────────────────────────────────────────────
-  # Daily database copy into BACKUP_DIR and, when set, BACKUP_COPY_DIR
+  # Database copy every 6 hours into BACKUP_DIR and, when set, BACKUP_COPY_DIR; a trial restore every BACKUP_CHECK_DAYS days
   # ─────────────────────────────────────────────────────────────
   backup:
     image: postgres:16-alpine
@@ -124,13 +131,16 @@ services:
       PGOPTIONS: -c app.system=on # row-level security also binds the owner of the tables
       BACKUP_HOUR_UTC: ${BACKUP_HOUR_UTC:-0}
       BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      BACKUP_CHECK_DAYS: ${BACKUP_CHECK_DAYS:-7} # 0 = no trial restores
+      BACKUP_MIN_FREE_MB: ${BACKUP_MIN_FREE_MB:-1024} # never fill the disk further than this
       BACKUP_COPY_DIR: ${BACKUP_COPY_DIR:-}
     volumes:
       - ./deploy/backup.sh:/backup.sh:ro
       - ${BACKUP_DIR:-./backups}:/backups
       - ${BACKUP_COPY_DIR:-${BACKUP_DIR:-./backups}}:/copy
-    healthcheck: # unhealthy when the newest copy, here or on the other machine, is older than 26 hours
-      test: ['CMD-SHELL', 'for d in /backups /copy; do find $$d -name "$$PGDATABASE-*.dump" -mmin -1560 | grep -q . || exit 1; done']
+      - pgdata:/pgdata:ro # only to see the free space on the disk of the database
+    healthcheck: # unhealthy when the newest copy, here or on the other machine, is older than 8 hours, or the last trial restore failed
+      test: ['CMD', 'sh', '/backup.sh', 'health']
       interval: 60s
       retries: 1
       start_period: 5m

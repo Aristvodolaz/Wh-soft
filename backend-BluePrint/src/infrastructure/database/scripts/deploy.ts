@@ -8,6 +8,26 @@
  * Run it before each API start: node dist/infrastructure/database/scripts/deploy.js
  */
 import '../../../load-env';
+import * as Joi from 'joi';
+import { validationSchema } from '../../../config';
+
+/** Besides the pools: the daily copy with its trial restore, this script, and a person with psql. */
+const OTHER_CONNECTIONS = 5;
+
+/** Refuses settings with which PostgreSQL would run out of connections in the middle of a shift. */
+export function assertConnectionsFit(env: NodeJS.ProcessEnv, allowed: number): void {
+  const [workers, pool]: number[] = ['APP_WORKERS', 'DB_POOL_MAX'].map((name) =>
+    Joi.attempt(env[name], validationSchema.extract(name).label(name)),
+  );
+  // Each process also holds one connection that listens for events.
+  const needed = workers * (pool + 1) + OTHER_CONNECTIONS;
+  if (needed <= allowed) return;
+  const fits = Math.floor((allowed - OTHER_CONNECTIONS) / workers) - 1;
+  throw new Error(
+    `PostgreSQL не хватит соединений: APP_WORKERS=${workers} × (DB_POOL_MAX=${pool} + 1) + ${OTHER_CONNECTIONS} = ${needed}, ` +
+      `а доступно ${allowed}. ${fits >= 2 ? `Укажите в .env DB_POOL_MAX не больше ${fits}` : 'Уменьшите в .env APP_WORKERS'}`,
+  );
+}
 
 export async function deploy(): Promise<void> {
   const { DB_USER: user, DB_PASSWORD: password, DB_OWNER_USER: owner } = process.env;
@@ -19,6 +39,12 @@ export async function deploy(): Promise<void> {
   const { AppDataSource } = await import('../data-source');
   await AppDataSource.initialize();
   try {
+    const [{ allowed }] = await AppDataSource.query(
+      `SELECT current_setting('max_connections')::int - current_setting('superuser_reserved_connections')::int
+              - coalesce(current_setting('reserved_connections', true)::int, 0) AS allowed`,
+    );
+    assertConnectionsFit(process.env, allowed);
+
     const applied = await AppDataSource.runMigrations();
     console.log(`[deploy] migrations applied: ${applied.length}`);
 
@@ -42,6 +68,7 @@ export async function deploy(): Promise<void> {
       );
       await m.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${role}`);
       await m.query(`REVOKE INSERT, UPDATE, DELETE ON typeorm_migrations FROM ${role}`);
+      await m.query(`REVOKE UPDATE, DELETE ON platform_audit_log FROM ${role}`); // append-only
     });
     console.log(`[deploy] role ${user} is ready`);
   } finally {

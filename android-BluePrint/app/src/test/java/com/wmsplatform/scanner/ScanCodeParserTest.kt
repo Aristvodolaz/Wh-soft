@@ -65,6 +65,39 @@ class ScanCodeParserTest {
     }
 
     @Test
+    fun gs1FieldsComeInAnyOrderAndUnknownOnesAreSkipped() {
+        val gs = '\u001D'
+        val crate = parseScanCode("]C100123456789012345678" + "0105901234123457" + "10LOT-9" + gs + "17280101" + "21SN5")
+        assertEquals("05901234123457", crate.lookupCode)
+        assertEquals("LOT-9", crate.lotNumber)
+        assertEquals("280101", crate.expiryDate)
+        assertEquals("SN5", crate.serialNumber)
+
+        // A marking code: the crypto tail (91, 92) must not get into the serial number.
+        val marked = parseScanCode("010590123412345721abc12" + gs + "91EE10" + gs + "92dGVzdA==")
+        assertEquals("abc12", marked.serialNumber)
+        assertNull(marked.lotNumber)
+    }
+
+    @Test
+    fun aimPrefixOfAnOrdinaryBarcodeIsDropped() {
+        assertEquals("5901234123457", parseScanCode("]E05901234123457").lookupCode)
+        assertEquals("A-01-02", parseScanCode("]C0A-01-02").lookupCode)
+    }
+
+    @Test
+    fun cameraReaderKeepsTheGs1Separators() {
+        val content = "\u00F1" + "0105901234123457" + "10LOT9" + "\u00F1" + "17280101"
+        val bits = com.google.zxing.oned.Code128Writer().encode(content, com.google.zxing.BarcodeFormat.CODE_128, 600, 1)
+        val hints = mapOf(com.google.zxing.DecodeHintType.ASSUME_GS1 to true)
+        val read = com.google.zxing.oned.Code128Reader().decodeRow(0, bits.getRow(0, null), hints).text
+
+        val parsed = parseScanCode(read, scanFormatFromZxing("CODE_128"))
+        assertEquals("LOT9", parsed.lotNumber)
+        assertEquals("280101", parsed.expiryDate)
+    }
+
+    @Test
     fun rejectsBlankScanCode() {
         assertThrows(ApiException::class.java) {
             parseScanCode("   \n ")

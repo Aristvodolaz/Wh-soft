@@ -26,6 +26,8 @@ data class TaskScanOutcome(
     val serverResult: ServerScanResult?,
     val matchedStepIds: List<String>,
     val auditNote: String?,
+    /** Makes every scan a new value: the same code scanned twice must sound twice. */
+    val scannedAt: Long = System.nanoTime(),
 )
 
 /** Result of standalone lookup via /inventory/scan or task QR code. */
@@ -92,7 +94,7 @@ fun verifyScanForTask(
         "CELL" -> verifyCellScan(task, parsed, result, allStepIds)
         else -> TaskScanOutcome(
             status = TaskScanStatus.INFO,
-            headline = "Код распознан (${result.matchType})",
+            headline = "Код прочитан, но это не товар и не ячейка",
             details = parsed.lookupCode,
             parsedCode = parsed,
             serverResult = result,
@@ -111,7 +113,7 @@ private fun verifyProductScan(
     val product = result.product
         ?: return TaskScanOutcome(
             status = TaskScanStatus.INFO,
-            headline = "Товар не раскрыт в ответе сервера",
+            headline = "Товар не найден. Обновите список заданий",
             details = parsed.lookupCode,
             parsedCode = parsed,
             serverResult = result,
@@ -126,7 +128,7 @@ private fun verifyProductScan(
         return TaskScanOutcome(
             status = TaskScanStatus.MISMATCH,
             headline = "Неверный товар: ${product.name} (${product.sku})",
-            details = "В задании ожидается товар ID: $expectedProductId",
+            details = "По заданию нужен другой товар" + productLabel(task)?.let { ": $it" }.orEmpty(),
             parsedCode = parsed,
             serverResult = result,
             matchedStepIds = emptyList(),
@@ -134,11 +136,12 @@ private fun verifyProductScan(
         )
     }
 
-    if (expectedSku != null && !product.sku.equals(expectedSku, ignoreCase = true)) {
+    // The article is compared only when the task has no product id: a renamed article is still the same product.
+    if (expectedProductId == null && expectedSku != null && !product.sku.equals(expectedSku, ignoreCase = true)) {
         return TaskScanOutcome(
             status = TaskScanStatus.MISMATCH,
-            headline = "Неверный SKU: ${product.sku}",
-            details = "В задании ожидается SKU: $expectedSku",
+            headline = "Неверный товар: ${product.sku}",
+            details = "По заданию нужен товар: $expectedSku",
             parsedCode = parsed,
             serverResult = result,
             matchedStepIds = emptyList(),
@@ -149,19 +152,19 @@ private fun verifyProductScan(
     val availableSum = result.inventoryItems.sumOf { it.availableQuantity }
     val qrExtra = buildList {
         parsed.lotNumber?.let { add("партия $it") }
-        parsed.serialNumber?.let { add("S/N $it") }
+        parsed.serialNumber?.let { add("серийный номер $it") }
         parsed.expiryDate?.let { add("срок $it") }
     }
     val details = buildList {
-        add("SKU: ${product.sku}")
+        add("Артикул: ${product.sku}")
         if (task.type == "RECEIVE" && parsed.serialNumber != null) add("Серийный товар: будет принята 1 шт.")
-        product.barcode?.takeIf { it.isNotBlank() }?.let { add("ШК: $it") }
+        product.barcode?.takeIf { it.isNotBlank() }?.let { add("Штрихкод: $it") }
         if (result.offline) {
             add("Без связи: проверено по данным задания")
         } else {
             add("Доступно на складе: ${formatScanQty(availableSum)} ${product.unit}")
         }
-        if (qrExtra.isNotEmpty()) add("QR: ${qrExtra.joinToString(", ")}")
+        if (qrExtra.isNotEmpty()) add("В коде: ${qrExtra.joinToString(", ")}")
     }.joinToString(" · ")
 
     val note = buildString {
@@ -198,11 +201,13 @@ private fun verifyCellScan(
     val foundCellIds = (listOf(result.cellId) + result.inventoryItems.map { it.cellId })
         .mapNotNull { it?.trim() }.filter { it.isNotEmpty() }
 
-    if (expectedCellIds.isNotEmpty() && foundCellIds.isNotEmpty() && foundCellIds.none { expectedCellIds.contains(it) }) {
+    // A put-away from the dock names only the source: the worker picks the place, the server checks it.
+    val anyDestination = task.type == "PUT_AWAY" && task.toCellId.isNullOrBlank() && task.metadata["toCellCode"] == null
+    if (!anyDestination && expectedCellIds.isNotEmpty() && foundCellIds.isNotEmpty() && foundCellIds.none { expectedCellIds.contains(it) }) {
         return TaskScanOutcome(
             status = TaskScanStatus.MISMATCH,
             headline = "Неверная ячейка: $cellCode",
-            details = "Ожидается ячейка задания (${expectedCellIds.joinToString(" / ")})",
+            details = expectedCells(task),
             parsedCode = parsed,
             serverResult = result,
             matchedStepIds = emptyList(),
@@ -217,11 +222,13 @@ private fun verifyCellScan(
         task.metadata["cell"],
     ).map { it.trim().uppercase(Locale.ROOT) }.filter { it.isNotEmpty() }
 
-    if (expectedCellCodes.isNotEmpty() && !expectedCellCodes.contains(cellCode.uppercase(Locale.ROOT))) {
+    // Codes repeat between zones, so ids decide when both sides have them.
+    val idsCompared = expectedCellIds.isNotEmpty() && foundCellIds.isNotEmpty()
+    if (!anyDestination && !idsCompared && expectedCellCodes.isNotEmpty() && !expectedCellCodes.contains(cellCode.uppercase(Locale.ROOT))) {
         return TaskScanOutcome(
             status = TaskScanStatus.MISMATCH,
             headline = "Неверная ячейка: $cellCode",
-            details = "По заданию ожидается ячейка: ${expectedCellCodes.joinToString(" / ")}",
+            details = "По заданию нужна ячейка: ${expectedCellCodes.joinToString(" или ")}",
             parsedCode = parsed,
             serverResult = result,
             matchedStepIds = emptyList(),
@@ -235,7 +242,7 @@ private fun verifyCellScan(
         return TaskScanOutcome(
             status = TaskScanStatus.MISMATCH,
             headline = "Ячейка $cellCode в другой зоне ($actualZone)",
-            details = "По заданию ожидается зона: $expectedZone",
+            details = "По заданию нужна зона: $expectedZone",
             parsedCode = parsed,
             serverResult = result,
             matchedStepIds = emptyList(),
@@ -254,6 +261,11 @@ private fun verifyCellScan(
         matchedStepIds = allStepIds.filter { CELL_STEP_IDS.contains(it) },
         auditNote = "Скан ячейки $cellCode${actualZone?.let { " (зона $it)" }.orEmpty()}",
     )
+}
+
+private fun expectedCells(task: WorkerTask): String {
+    val codes = listOfNotNull(fromCellName(task), toCellName(task))
+    return if (codes.isEmpty()) "По заданию нужна другая ячейка" else "По заданию нужна ячейка: ${codes.joinToString(" или ")}"
 }
 
 /** Coordinates barcode / QR scanning against GET /inventory/scan and GET /tasks/:id. */
@@ -275,18 +287,18 @@ class ScanController(
             val isSameTask = parsed.taskId == task.id
             return TaskScanOutcome(
                 status = if (isSameTask) TaskScanStatus.MATCHED else TaskScanStatus.MISMATCH,
-                headline = if (isSameTask) "QR задания подтверждён" else "QR относится к другому заданию",
-                details = "QR taskId: ${parsed.taskId}",
+                headline = if (isSameTask) "Это задание подтверждено" else "Это код другого задания",
+                details = if (isSameTask) task.title else "Откройте то задание в списке или отсканируйте товар",
                 parsedCode = parsed,
                 serverResult = null,
                 matchedStepIds = if (isSameTask) listOf("prepare") else emptyList(),
-                auditNote = if (isSameTask) "Подтверждён QR задания ${parsed.taskId}" else null,
+                auditNote = if (isSameTask) "Подтверждён код задания" else null,
             )
         }
 
         val warehouseId = task.warehouseId.trim()
         if (warehouseId.isEmpty()) {
-            throw ApiException("В задании не указан склад (warehouseId) для проверки штрихкода")
+            throw ApiException("В задании не указан склад. Сообщите руководителю")
         }
 
         val serverResult = try {
@@ -344,7 +356,7 @@ class ScanController(
 
         val cleanWarehouse = warehouseId.trim()
         if (cleanWarehouse.isEmpty()) {
-            throw ApiException("Укажите ID склада для проверки штрихкода")
+            throw ApiException("Склад ещё не известен. Сначала обновите список заданий")
         }
 
         val serverResult = sessionManager.withValidSession { baseUrl, token ->

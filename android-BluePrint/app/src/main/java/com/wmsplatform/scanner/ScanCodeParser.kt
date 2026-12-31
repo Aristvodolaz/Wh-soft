@@ -60,7 +60,8 @@ fun parseScanCode(
     raw: String,
     format: ScanCodeFormat = ScanCodeFormat.UNKNOWN,
 ): ParsedScanCode {
-    val cleaned = raw.replace("\r", "").replace("\n", "").trim()
+    val prefix = AIM_PREFIX.find(raw.trimStart())?.value.orEmpty()
+    val cleaned = raw.trimStart().removePrefix(prefix).replace("\r", "").replace("\n", "").trim()
     if (cleaned.isEmpty()) {
         throw ApiException("Пустой код сканирования")
     }
@@ -79,7 +80,7 @@ fun parseScanCode(
         parseGs1Code(cleaned, format)?.let { return it }
     }
 
-    parseRawGs1(cleaned, format)?.let { return it }
+    parseRawGs1(cleaned, format, marked = prefix in GS1_PREFIXES || raw.contains(GS))?.let { return it }
 
     return ParsedScanCode(
         rawValue = cleaned,
@@ -88,25 +89,36 @@ fun parseScanCode(
     )
 }
 
-private const val GS = '\u001D'
-private val AIM_PREFIXES = listOf("]C1", "]d2", "]Q3", "]e0")
+/** The separator a scanner sends for FNC1 after a field of variable length. */
+internal const val GS = '\u001D'
+
+/** "]" and two characters name the symbology when the scanner is set to send it. No label starts this way. */
+private val AIM_PREFIX = Regex("^][A-Za-z][0-9A-Fa-f]")
+private val GS1_PREFIXES = setOf("]C1", "]d2", "]Q3", "]e0")
+
+/** Digits after the first two of an AI whose length is fixed: no GS follows such a field. */
+private val GS1_FIXED = mapOf("00" to 18, "01" to 14, "02" to 14, "03" to 14, "04" to 16, "20" to 2, "41" to 14) +
+    (11..19).associate { "$it" to 6 } + (31..36).associate { "$it" to 8 }
 
 /**
  * GS1 as a hardware scanner transmits it: no parentheses, variable fields end with the GS character.
- * Anything that does not parse completely stays an ordinary barcode.
+ * [marked] = the code itself says it is GS1 (prefix or GS): then fields may come in any order and unknown
+ * ones, such as the crypto tail of a marking code, are skipped. Otherwise it must start with a GTIN and
+ * parse completely, or it stays an ordinary barcode.
  */
-private fun parseRawGs1(cleaned: String, originalFormat: ScanCodeFormat): ParsedScanCode? {
-    var rest = AIM_PREFIXES.fold(cleaned) { code, prefix -> code.removePrefix(prefix) }.trimStart(GS)
+private fun parseRawGs1(cleaned: String, originalFormat: ScanCodeFormat, marked: Boolean): ParsedScanCode? {
+    var rest = cleaned.trimStart(GS)
     // 16 = "01" and a 14-digit GTIN; a plain EAN-13 or ITF-14 is shorter.
-    if (rest.length < 16 || !rest.startsWith("01")) return null
+    if (rest.length < 16 || !(marked || rest.startsWith("01"))) return null
     val values = mutableMapOf<String, String>()
     while (rest.isNotEmpty()) {
         val ai = rest.take(2)
         rest = rest.drop(2)
-        val value = when (ai) {
-            "01" -> rest.take(14).takeIf { it.length == 14 && it.all(Char::isDigit) }
-            "11", "13", "15", "17" -> rest.take(6).takeIf { it.length == 6 && it.all(Char::isDigit) }
-            "10", "21" -> rest.substringBefore(GS).takeIf { it.isNotEmpty() }
+        if (ai.length < 2 || !ai.all(Char::isDigit)) return null
+        val fixed = GS1_FIXED[ai]
+        val value = when {
+            fixed != null -> rest.take(fixed).takeIf { it.length == fixed && it.all(Char::isDigit) }
+            marked || ai == "10" || ai == "21" -> rest.substringBefore(GS).takeIf { it.isNotEmpty() }
             else -> null
         } ?: return null
         values[ai] = value
@@ -115,7 +127,7 @@ private fun parseRawGs1(cleaned: String, originalFormat: ScanCodeFormat): Parsed
     return ParsedScanCode(
         rawValue = cleaned,
         format = originalFormat,
-        lookupCode = values.getValue("01"),
+        lookupCode = values["01"] ?: return null,
         expectedKind = ScanTargetKind.PRODUCT,
         lotNumber = values["10"],
         serialNumber = values["21"],

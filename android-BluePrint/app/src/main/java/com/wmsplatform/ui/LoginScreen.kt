@@ -32,6 +32,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.wmsplatform.BuildConfig
 import com.wmsplatform.api.DEFAULT_API_BASE_URL
 import com.wmsplatform.api.validatePin
 
@@ -139,16 +140,18 @@ fun LoginScreen(
                 localError = null
             },
             modifier = Modifier.fillMaxWidth(),
-            label = { Text("Адрес API") },
+            label = { Text("Адрес сервера") },
             singleLine = true,
             enabled = !loading,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
         )
-        Text(
-            text = "Для эмулятора 10.0.2.2 — это компьютер, где запущен API.",
-            style = MaterialTheme.typography.bodySmall,
-            color = palette.onSurfaceMuted,
-        )
+        if (BuildConfig.DEBUG) {
+            Text(
+                text = "Для эмулятора 10.0.2.2 — это компьютер, где запущен API.",
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.onSurfaceMuted,
+            )
+        }
         OutlinedTextField(
             value = tenantSlug,
             onValueChange = {
@@ -156,7 +159,7 @@ fun LoginScreen(
                 localError = null
             },
             modifier = Modifier.fillMaxWidth(),
-            label = { Text("Организация (tenantSlug)") },
+            label = { Text("Организация") },
             singleLine = true,
             enabled = !loading,
         )
@@ -181,7 +184,7 @@ fun LoginScreen(
                     localError = null
                 },
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("PIN-код (4–8 цифр, только WORKER)") },
+                label = { Text("PIN-код") },
                 singleLine = true,
                 enabled = !loading,
                 visualTransformation = PasswordVisualTransformation(),

@@ -17,6 +17,7 @@ import { CreateTaskDto } from '../dto/create-task.dto';
 import { TaskResponseDto } from '../dto/task-response.dto';
 import {
   assertTaskAccess,
+  canPerformTask,
   isWarehouseAllowed,
   systemActor,
   TaskActor,
@@ -31,14 +32,12 @@ import {
 import { Sql } from '../../../inventory/application/services/stock-move';
 import { DataSource, EntityManager } from 'typeorm';
 import {
-  hasStockPermission,
-  stockPermissionForMovement,
-} from '../../../../shared/authz/stock-permissions';
-import {
+  assertCanTakeTask,
   autoAssignTask,
   cancelTask as cancelTaskSql,
   claimTask as claimTaskSql,
   completeTask as completeTaskSql,
+  failTask as failTaskSql,
 } from './task-lifecycle';
 
 @Injectable()
@@ -133,6 +132,15 @@ export class TasksService {
       orderId: dto.orderId,
       assigneeId: dto.assignedTo,
     });
+    if (dto.assignedTo) {
+      await assertCanTakeTask(sqlOf(this.dataSource), {
+        tenantId: actor.tenantId,
+        userId: dto.assignedTo,
+        warehouseId: dto.warehouseId,
+        type: dto.type,
+        byManager: true,
+      });
+    }
     const now = new Date();
     const tenantId = actor.tenantId;
 
@@ -208,25 +216,23 @@ export class TasksService {
     if (!user.isActive) {
       throw AppException.unprocessable(`Cannot assign task to inactive user ${dto.userId}`);
     }
-    const member = await this.dataSource.query(
-      `SELECT 1 AS ok FROM employee_warehouses WHERE tenant_id = $1 AND user_id = $2 AND warehouse_id = $3`,
-      [tenantId, dto.userId, task.warehouseId],
-    );
-    if (!Array.isArray(member) || member.length === 0) {
-      throw AppException.unprocessable('Employee is not assigned to this warehouse');
-    }
-
-    const now = new Date();
-    task.assignedTo = dto.userId;
-    task.assignedAt = now;
-    task.status = TaskStatus.ASSIGNED;
-
-    const saved = await this.taskRepository.save(task);
+    // Saved only over a free task: a worker may have claimed it, or it may have been cancelled, since the read.
+    await this.dataSource.transaction(async (manager) => {
+      await assertCanTakeTask(sqlOf(manager), {
+        tenantId,
+        userId: dto.userId,
+        warehouseId: task.warehouseId,
+        type: task.type,
+        byManager: true,
+      });
+      await claimTaskSql(sqlOf(manager), { tenantId, taskId, userId: dto.userId });
+    });
+    const saved = await this.requireTask(tenantId, taskId);
     this.logger.log(`Task ${taskId} assigned to ${dto.userId}`);
 
     void this.eventBus.publish({
       eventName: 'task.assigned',
-      occurredAt: now,
+      occurredAt: new Date(),
       aggregateId: saved.id,
       tenantId,
       payload: { taskId: saved.id, assignedTo: dto.userId, type: saved.type },
@@ -256,15 +262,16 @@ export class TasksService {
       throw AppException.unprocessable(`Cannot auto-assign task to inactive user ${userId}`);
     }
 
-    const claimed = await this.dataSource.transaction((manager) =>
-      autoAssignTask(sqlOf(manager), {
+    const claimed = await this.dataSource.transaction(async (manager) => {
+      await assertCanTakeTask(sqlOf(manager), { tenantId, userId, warehouseId, byManager: false });
+      return autoAssignTask(sqlOf(manager), {
         tenantId,
         warehouseId,
         userId,
         type: type ?? null,
-        exceptTypes: canShip(actor) ? [] : [TaskType.SHIP],
-      }),
-    );
+        exceptTypes: Object.values(TaskType).filter((t) => !canPerformTask(actor.role, t)),
+      });
+    });
     const saved = await this.requireTask(tenantId, claimed.id);
     this.logger.log(`Task ${saved.id} auto-assigned to ${userId}`);
 
@@ -286,9 +293,6 @@ export class TasksService {
     assertTaskAccess(actor, 'readOwn', { tenantId: actor.tenantId });
     const task = await this.requireTask(actor.tenantId, taskId);
     assertTaskAccess(actor, 'claim', task);
-    if (task.type === TaskType.SHIP && !canShip(actor)) {
-      throw AppException.forbidden('Отгрузку проводит руководитель или администратор склада');
-    }
     const tenantId = actor.tenantId;
     const userId = actor.id;
 
@@ -307,9 +311,16 @@ export class TasksService {
       throw AppException.unprocessable(`Cannot claim task with inactive user account ${userId}`);
     }
 
-    await this.dataSource.transaction((manager) =>
-      claimTaskSql(sqlOf(manager), { tenantId, taskId, userId }),
-    );
+    await this.dataSource.transaction(async (manager) => {
+      await assertCanTakeTask(sqlOf(manager), {
+        tenantId,
+        userId,
+        warehouseId: task.warehouseId,
+        type: task.type,
+        byManager: false,
+      });
+      await claimTaskSql(sqlOf(manager), { tenantId, taskId, userId });
+    });
     const saved = await this.requireTask(tenantId, taskId);
     this.logger.log(`Task ${taskId} claimed by ${userId}`);
 
@@ -331,10 +342,10 @@ export class TasksService {
   async startTask(
     actor: TaskActor,
     taskId: string,
-    manager?: { query: (text: string, params?: unknown[]) => Promise<unknown> },
+    manager?: EntityManager,
   ): Promise<TaskResponseDto> {
     assertTaskAccess(actor, 'readOwn', { tenantId: actor.tenantId });
-    const task = await this.requireTask(actor.tenantId, taskId);
+    const task = await this.requireTask(actor.tenantId, taskId, manager);
     assertTaskAccess(actor, 'start', task);
 
     if (task.status !== TaskStatus.ASSIGNED) {
@@ -344,32 +355,23 @@ export class TasksService {
     }
 
     const now = new Date();
-    if (manager) {
-      const updated = await manager.query(
-        `UPDATE tasks SET status = 'IN_PROGRESS', started_at = $3
-         WHERE id = $1 AND tenant_id = $2 AND status = 'ASSIGNED'
-         RETURNING id`,
-        [taskId, actor.tenantId, now],
-      );
-      if (rowsOf(updated).length === 0) {
-        throw AppException.unprocessable(
-          `Task must be ASSIGNED before it can be started (current: ${task.status})`,
-        );
-      }
-      return { ...this.toResponse(task), status: TaskStatus.IN_PROGRESS, startedAt: now };
+    const updated = await (manager ?? this.dataSource).query(
+      `UPDATE tasks SET status = 'IN_PROGRESS', started_at = $3
+       WHERE id = $1 AND tenant_id = $2 AND status = 'ASSIGNED'
+       RETURNING id`,
+      [taskId, actor.tenantId, now],
+    );
+    if (rowsOf(updated).length === 0) throw AppException.conflict('Task changed since it was read');
+    if (!manager) {
+      void this.eventBus.publish({
+        eventName: 'task.started',
+        occurredAt: now,
+        aggregateId: task.id,
+        tenantId: actor.tenantId,
+        payload: { taskId: task.id, assignedTo: task.assignedTo, type: task.type },
+      });
     }
-    task.status = TaskStatus.IN_PROGRESS;
-    task.startedAt = now;
-
-    const saved = await this.taskRepository.save(task);
-    void this.eventBus.publish({
-      eventName: 'task.started',
-      occurredAt: now,
-      aggregateId: saved.id,
-      tenantId: actor.tenantId,
-      payload: { taskId: saved.id, assignedTo: saved.assignedTo, type: saved.type },
-    });
-    return this.toResponse(saved);
+    return { ...this.toResponse(task), status: TaskStatus.IN_PROGRESS, startedAt: now };
   }
 
   /**
@@ -380,10 +382,10 @@ export class TasksService {
     actor: TaskActor,
     taskId: string,
     dto: CompleteTaskDto = {},
-    manager?: { query: (text: string, params?: unknown[]) => Promise<unknown> },
+    manager?: EntityManager,
   ): Promise<TaskResponseDto> {
     assertTaskAccess(actor, 'readOwn', { tenantId: actor.tenantId });
-    const task = await this.requireTask(actor.tenantId, taskId);
+    const task = await this.requireTask(actor.tenantId, taskId, manager);
     assertTaskAccess(actor, 'complete', task);
     const userId = actor.id;
     const tenantId = actor.tenantId;
@@ -453,48 +455,36 @@ export class TasksService {
     }
 
     const now = new Date();
-    if (manager) {
-      const updated = await manager.query(
-        `UPDATE tasks SET status = 'COMPLETED', completed_at = $3, notes = COALESCE($4, notes)
-         WHERE id = $1 AND tenant_id = $2 AND status = 'IN_PROGRESS'
-         RETURNING id`,
-        [taskId, tenantId, now, dto.notes ?? null],
-      );
-      if (rowsOf(updated).length === 0) {
-        throw AppException.unprocessable(
-          `Task must be IN_PROGRESS to complete (current: ${task.status})`,
-        );
-      }
-      return {
-        ...this.toResponse(task),
-        status: TaskStatus.COMPLETED,
-        completedAt: now,
-        notes: dto.notes ?? task.notes,
-      };
-    }
-    task.status = TaskStatus.COMPLETED;
-    task.completedAt = now;
-    if (dto.notes) task.notes = dto.notes;
-
-    const saved = await this.taskRepository.save(task);
-    this.logger.log(`Task ${taskId} completed by ${userId}`);
-
-    void this.eventBus.publish({
-      eventName: 'task.completed',
-      occurredAt: now,
-      aggregateId: saved.id,
-      tenantId,
-      payload: {
+    const updated = await (manager ?? this.dataSource).query(
+      `UPDATE tasks SET status = 'COMPLETED', completed_at = $3, notes = COALESCE($4, notes)
+       WHERE id = $1 AND tenant_id = $2 AND status = 'IN_PROGRESS'
+       RETURNING id`,
+      [taskId, tenantId, now, dto.notes || null],
+    );
+    if (rowsOf(updated).length === 0) throw AppException.conflict('Task changed since it was read');
+    if (!manager) {
+      this.logger.log(`Task ${taskId} completed by ${userId}`);
+      void this.eventBus.publish({
+        eventName: 'task.completed',
+        occurredAt: now,
+        aggregateId: task.id,
         tenantId,
-        taskId: saved.id,
-        type: saved.type,
-        performedBy: userId,
-        orderId: saved.orderId,
-        inventoryMovementId: saved.inventoryMovementId,
-      },
-    });
-
-    return this.toResponse(saved);
+        payload: {
+          tenantId,
+          taskId: task.id,
+          type: task.type,
+          performedBy: userId,
+          orderId: task.orderId,
+          inventoryMovementId: task.inventoryMovementId,
+        },
+      });
+    }
+    return {
+      ...this.toResponse(task),
+      status: TaskStatus.COMPLETED,
+      completedAt: now,
+      notes: dto.notes || task.notes,
+    };
   }
 
   /**
@@ -505,10 +495,10 @@ export class TasksService {
     actor: TaskActor,
     taskId: string,
     dto: CompleteTaskDto = {},
-    manager?: { query: (text: string, params?: unknown[]) => Promise<unknown> },
+    manager?: EntityManager,
   ): Promise<TaskResponseDto> {
     assertTaskAccess(actor, 'readOwn', { tenantId: actor.tenantId });
-    const task = await this.requireTask(actor.tenantId, taskId);
+    const task = await this.requireTask(actor.tenantId, taskId, manager);
     assertTaskAccess(actor, 'fail', task);
     const userId = actor.id;
 
@@ -518,33 +508,31 @@ export class TasksService {
       );
     }
 
+    const fail = (tx: EntityManager) =>
+      failTaskSql(sqlOf(tx), {
+        tenantId: actor.tenantId,
+        taskId,
+        performedBy: userId,
+        notes: dto.notes || null,
+      });
     if (manager) {
-      const updated = await manager.query(
-        `UPDATE tasks SET status = 'FAILED', notes = COALESCE($3, notes)
-         WHERE id = $1 AND tenant_id = $2 AND status = 'IN_PROGRESS' RETURNING id`,
-        [taskId, actor.tenantId, dto.notes ?? null],
-      );
-      if (rowsOf(updated).length === 0)
-        throw AppException.conflict('Task changed since it was read');
-      return {
-        ...this.toResponse(task),
-        status: TaskStatus.FAILED,
-        notes: dto.notes ?? task.notes,
-      };
+      await fail(manager);
+    } else {
+      await this.dataSource.transaction(fail);
+      this.logger.warn(`Task ${taskId} marked as FAILED by ${userId}`);
+      void this.eventBus.publish({
+        eventName: 'task.failed',
+        occurredAt: new Date(),
+        aggregateId: task.id,
+        tenantId: actor.tenantId,
+        payload: { taskId: task.id, assignedTo: task.assignedTo, type: task.type },
+      });
     }
-    task.status = TaskStatus.FAILED;
-    if (dto.notes) task.notes = dto.notes;
-
-    const saved = await this.taskRepository.save(task);
-    this.logger.warn(`Task ${taskId} marked as FAILED by ${userId}`);
-    void this.eventBus.publish({
-      eventName: 'task.failed',
-      occurredAt: new Date(),
-      aggregateId: saved.id,
-      tenantId: actor.tenantId,
-      payload: { taskId: saved.id, assignedTo: saved.assignedTo, type: saved.type },
-    });
-    return this.toResponse(saved);
+    return {
+      ...this.toResponse(task),
+      status: TaskStatus.FAILED,
+      notes: dto.notes || task.notes,
+    };
   }
 
   /** Cancel any non-terminal task */
@@ -618,11 +606,6 @@ export class TasksService {
       updatedAt: task.updatedAt,
     };
   }
-}
-
-/** The same right as POST /orders/:id/ship. */
-function canShip(actor: TaskActor): boolean {
-  return hasStockPermission(actor.role, stockPermissionForMovement('OUTBOUND'));
 }
 
 function sqlOf(manager: { query: (text: string, params?: unknown[]) => Promise<unknown> }): Sql {
