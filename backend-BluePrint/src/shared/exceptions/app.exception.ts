@@ -39,6 +39,11 @@ export class AppException extends HttpException {
     return new AppException('CONFLICT', message, HttpStatus.CONFLICT, details);
   }
 
+  /** The record to create is there already: an import skips such a row, any other conflict is an error of the row. */
+  static alreadyExists(message: string): AppException {
+    return new AppException('ALREADY_EXISTS', message, HttpStatus.CONFLICT);
+  }
+
   static unprocessable(message: string, details?: Record<string, unknown>): AppException {
     return new AppException(
       'UNPROCESSABLE_ENTITY',

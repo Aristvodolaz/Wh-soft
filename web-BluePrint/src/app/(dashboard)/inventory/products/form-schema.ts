@@ -21,13 +21,13 @@ export const createSchema = z.object({
 const decimalComma = (value: unknown) => emptyIsUnset(typeof value === 'string' ? value.trim().replace(',', '.') : value)
 const side = z.preprocess(decimalComma, z.coerce.number().min(0.1).max(10_000).optional())
 
-/** «This side up»: such goods are never laid on their side in a cell or a vehicle. */
+/** «This side up»: such goods are never laid on their side in a cell or a vehicle. Excel writes a flag as ИСТИНА. */
 const yesNo = z.preprocess(
   (value) => (typeof value === 'string' ? value.trim().toLowerCase() : value) || undefined,
   z
-    .enum(['да', 'нет', 'true', 'false', '1', '0'], { message: 'Введите «да» или «нет»' })
+    .enum(['да', 'нет', 'истина', 'ложь', 'true', 'false', '1', '0'], { message: 'Введите «да» или «нет»' })
     .optional()
-    .transform((value) => value === 'да' || value === 'true' || value === '1'),
+    .transform((value) => ['да', 'истина', 'true', '1'].includes(value ?? '')),
 )
 
 /** A row of the CSV file: the product and its size in centimetres, all three sides or none. */

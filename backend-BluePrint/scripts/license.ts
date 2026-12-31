@@ -3,7 +3,7 @@
  *   npm run license -- keygen --key D:/secure/inventum-license.pem
  *   npm run license -- issue --key D:/secure/inventum-license.pem --organization-id <uuid> --organization "ООО Клиент"
  *       --plan STARTER --modules SLOTTING,LOADING --expires 2028-01-31 --out client.lic
- *   npm run license -- check [--key D:/secure/inventum-license.pem]   before a delivery: fails without a working key
+ *   npm run license -- check --key D:/secure/inventum-license.pem   before a delivery: fails without a working key
  * The key file must be outside the repository. Instructions: docs/business-plan/LICENSING.md
  */
 import {
@@ -14,6 +14,7 @@ import {
   randomUUID,
 } from 'crypto';
 import { appendFileSync, readFileSync, realpathSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'path';
 import { parseArgs } from 'util';
 import {
@@ -59,8 +60,8 @@ function endOf(day: string | undefined): string | null {
 
 const publicPem = (key: KeyObject) => key.export({ type: 'spki', format: 'pem' }).toString();
 
-/** Whether this delivery can accept a licence; with the seller's key, whether it accepts the licences signed by it. */
-export function assertDeliveryReady(pems: readonly string[], keyFile?: string): void {
+/** Whether this delivery accepts the licences signed with the seller's key. */
+export function assertDeliveryReady(pems: readonly string[], keyFile: string): void {
   if (!pems.length)
     throw new Error(
       'рабочего ключа нет: LICENSE_PUBLIC_KEYS пуст, эта поставка не примет ни одной лицензии. Порядок выпуска: docs/business-plan/LICENSING.md, раздел 3',
@@ -77,14 +78,17 @@ export function assertDeliveryReady(pems: readonly string[], keyFile?: string): 
     }
     throw new Error(`ключ ${i + 1} в license-keys.ts повреждён или не Ed25519`);
   });
-  if (!keyFile) return;
   if (!keys.includes(publicPem(createPublicKey(createPrivateKey(readFileSync(keyFile))))))
     throw new Error(
       'рабочего ключа нет: открытая часть вашего закрытого ключа не добавлена в license-keys.ts',
     );
 }
 
-export function run(argv: string[], print: (line: string) => void = console.log): void {
+export function run(
+  argv: string[],
+  print: (line: string) => void = console.log,
+  publicKeys: readonly string[] = LICENSE_PUBLIC_KEYS,
+): void {
   const [command, ...rest] = argv;
   const option = { type: 'string' } as const;
   const { values: o } = parseArgs({
@@ -115,12 +119,14 @@ export function run(argv: string[], print: (line: string) => void = console.log)
     return;
   }
   if (command === 'check') {
-    assertDeliveryReady(LICENSE_PUBLIC_KEYS, o.key && keyPath(o.key));
-    print(
-      o.key
-        ? 'Ключ проверки на месте и подходит к вашему закрытому ключу.'
-        : `Ключей проверки: ${LICENSE_PUBLIC_KEYS.length}. Что они ваши, проверит только --key <закрытый ключ>.`,
-    );
+    if (!publicKeys.length) assertDeliveryReady(publicKeys, '');
+    // Without the private key nobody can tell the seller's key from a leftover of a test.
+    const path = keyPath(o.key);
+    const inTemp = relative(realpathSync(tmpdir()), path);
+    if (!inTemp.startsWith('..') && !isAbsolute(inTemp))
+      throw new Error('рабочего ключа нет: ключ из временного каталога рабочим не считается');
+    assertDeliveryReady(publicKeys, path);
+    print('Ключ проверки на месте и подходит к вашему закрытому ключу.');
     return;
   }
   if (command !== 'issue') throw new Error('команды: keygen, issue, check');

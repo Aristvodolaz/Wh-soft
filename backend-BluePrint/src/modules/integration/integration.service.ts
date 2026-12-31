@@ -19,7 +19,9 @@ const FEED_END = `SELECT LEAST(now() - interval '5 seconds', min(xact_start))::t
   FROM pg_stat_activity WHERE datname = current_database()`;
 
 const ORDER_FIELDS = `o.order_number AS number, w.code AS warehouse, o.type, o.status, o.shipped_at AS "shippedAt", o.updated_at AS "updatedAt",
-  (SELECT COALESCE(jsonb_agg(jsonb_build_object('sku', p.sku, 'requested', i.requested_quantity, 'picked', i.picked_quantity) ORDER BY p.sku, i.id), '[]')
+  (SELECT COALESCE(jsonb_agg(jsonb_build_object('sku', p.sku, 'requested', i.requested_quantity, 'picked', i.picked_quantity,
+       'shipped', (SELECT COALESCE(SUM(k.shipped_quantity), 0) FROM order_picks k WHERE k.tenant_id = o.tenant_id AND k.order_id = o.id AND k.order_item_id = i.id),
+       'received', (SELECT COALESCE(SUM(r.accepted), 0) FROM inbound_receipts r WHERE r.tenant_id = o.tenant_id AND r.order_item_id = i.id)) ORDER BY p.sku, i.id), '[]')
      FROM order_items i JOIN products p ON p.id = i.product_id WHERE i.order_id = o.id) AS items`;
 
 @Injectable()

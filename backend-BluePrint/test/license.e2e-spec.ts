@@ -188,6 +188,8 @@ describe('Paid licence (e2e)', () => {
       });
     for (let n = 2; n <= 10; n++) expect((await hire(n)).status).toBe(201);
     expect(answer(await hire(11))).toEqual([409, 'PLAN_USER_LIMIT']);
+    // An import repeated at the limit still tells who is there already.
+    expect(answer(await hire(2))).toEqual([409, 'ALREADY_EXISTS']);
 
     const base = `optimization/warehouses/${warehouseId}`;
     const status = async (path: string) => answer(await send('get', path, admin));
@@ -236,6 +238,7 @@ describe('Paid licence (e2e)', () => {
         .send(body);
     const items = { items: [{ sku: 'ERP-1', name: 'ERP' }] };
     expect((await product('LIC-1')).status).toBe(201);
+    expect(answer(await product('LIC-1'))).toEqual([409, 'ALREADY_EXISTS']);
     expect((await install(endingIn(1500))).status).toBeLessThan(300);
     await new Promise((resolve) => setTimeout(resolve, 1600));
 

@@ -35,12 +35,19 @@ function postsNothing(task: Task): string | null {
   return null
 }
 
-/** The server takes such a load only from the terminal, where every box is marked. */
-const isPlannedLoad = (task: Task) => task.type === TaskType.LOAD && !!task.metadata?.loadingPlan
+/** Why the server would refuse this task whatever is entered here. */
+function cannotFinish(task: Task): string | null {
+  // Every box of a planned load is marked on the terminal.
+  if (task.type === TaskType.LOAD && task.metadata?.loadingPlan)
+    return 'Погрузку по схеме завершают на терминале, отметив каждое место. Если терминал недоступен или схема не читается, отмените задание и рассчитайте погрузку заново.'
+  if (isMove(task) && task.quantity && task.metadata?.inventoryItemId && !task.toCellId)
+    return 'В задании не указана ячейка, куда переместить товар, поэтому завершить его нельзя. Отмените задание и переместите товар в разделе «Остатки».'
+  return null
+}
 
 /** Finishing these takes more than a click: a scan, or a word about what will not happen. A move of a known stock row takes only a click. */
 export const needsScan = (task: Task) =>
-  isPlannedLoad(task) || !!postsNothing(task) || (task.type in TEXT && !(isMove(task) && task.metadata?.inventoryItemId))
+  !!cannotFinish(task) || !!postsNothing(task) || (task.type in TEXT && !(isMove(task) && task.metadata?.inventoryItemId))
 
 /** Where the goods lie and which of them; without the stock, so that a count stays a count. */
 const place = (item: InventoryItem, scan?: { name?: string; cellCode?: string }) =>
@@ -60,12 +67,11 @@ interface CompleteTaskFormProps {
 export function CompleteTaskForm({ task, onClose }: CompleteTaskFormProps) {
   const { complete } = useTaskTransition()
   const warning = postsNothing(task)
-  if (isPlannedLoad(task))
+  const refusal = cannotFinish(task)
+  if (refusal)
     return (
       <Modal open onClose={onClose} title={`Завершить: ${task.title}`}>
-        <p className="p-6 text-sm text-[color:var(--ds-color-text-primary)]">
-          Погрузку по схеме завершают на терминале, отметив каждое место. Если терминал недоступен или схема не читается, отмените задание и рассчитайте погрузку заново.
-        </p>
+        <p className="p-6 text-sm text-[color:var(--ds-color-text-primary)]">{refusal}</p>
       </Modal>
     )
   if (!warning) return <ScanForm task={task} onClose={onClose} />
