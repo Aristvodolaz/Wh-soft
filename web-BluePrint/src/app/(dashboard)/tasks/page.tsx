@@ -7,9 +7,12 @@ import {
 } from '@/features/tasks/api/use-tasks'
 import { useWarehouses } from '@/features/warehouses/api/use-warehouses'
 import { useAuthStore } from '@/features/auth/store/auth-store'
+import { Role } from '@/entities/auth/types'
+import { useHasRole } from '@/shared/hooks/use-permissions'
 import { TasksTable } from '@/widgets/tasks/tasks-table'
 import { AssignTaskForm } from '@/widgets/tasks/assign-task-form'
 import { Button } from '@/shared/ui/button'
+import { ConfirmDialog } from '@/shared/ui/confirm-dialog'
 import { Modal } from '@/shared/ui/modal'
 import { Input } from '@/shared/ui/input'
 import { Select } from '@/shared/ui/select'
@@ -23,6 +26,7 @@ import {
   TaskType, TaskPriority, TaskStatus,
   TASK_TYPE_LABELS, TASK_PRIORITY_LABELS, TASK_STATUS_LABELS,
 } from '@/entities/task/types'
+import { listTotal } from '@/shared/lib/all-pages'
 import type { Task } from '@/entities/task/types'
 
 type CreateForm = z.infer<typeof createSchema>
@@ -34,6 +38,7 @@ export default function TasksPage() {
   const warehousesQuery = useWarehouses()
   const warehouses = warehousesQuery.data
   const { selectedWarehouseId, setWarehouse } = useAuthStore()
+  const canManage = useHasRole(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER)
   const tasksQuery = useTasks({ warehouseId: selectedWarehouseId ?? undefined })
   const { data: tasks, isLoading } = tasksQuery
   const failed = [warehousesQuery, tasksQuery].find((q) => q.isLoadingError)
@@ -42,6 +47,7 @@ export default function TasksPage() {
   const autoAssign = useAutoAssign()
   const claimTask = useClaimTask()
   const [createOpen, setCreateOpen] = useState(false)
+  const [cancelTarget, setCancelTarget] = useState<Task | null>(null)
   const [assignTarget, setAssignTarget] = useState<Task | null>(null)
 
   // URL-driven filters
@@ -81,18 +87,19 @@ export default function TasksPage() {
 
   return (
     <div className="p-6 space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100">Задачи</h1>
           <p className="text-sm text-neutral-500 mt-0.5">
-            {!failed && `${filtered.length} из ${tasks?.length ?? 0} задач`}
+            {!failed && `Показано: ${filtered.length} из ${listTotal(tasks?.length ?? 0)}`}
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           {warehouses && warehouses.length > 0 && (
             <Select
               value={selectedWarehouseId ?? ''}
               onChange={(e) => setWarehouse(e.target.value)}
+              aria-label="Склад"
               className="w-48"
             >
               {warehouses.map((w) => (
@@ -100,7 +107,7 @@ export default function TasksPage() {
               ))}
             </Select>
           )}
-          {selectedWarehouseId && (
+          {canManage && selectedWarehouseId && (
             <Button
               variant="secondary"
               size="sm"
@@ -111,10 +118,12 @@ export default function TasksPage() {
               Авто-назначение
             </Button>
           )}
-          <Button onClick={() => setCreateOpen(true)}>
-            <Plus className="h-4 w-4" />
-            Создать задачу
-          </Button>
+          {canManage && (
+            <Button onClick={() => setCreateOpen(true)}>
+              <Plus className="h-4 w-4" />
+              Создать задачу
+            </Button>
+          )}
         </div>
       </div>
 
@@ -122,6 +131,7 @@ export default function TasksPage() {
       <div className="flex items-center gap-3 flex-wrap">
         <Filter className="h-4 w-4 text-neutral-400 shrink-0" />
         <Select
+          aria-label="Статус"
           value={statusFilter ?? ''}
           onChange={(e) => setParam('status', e.target.value || null)}
           className="w-40"
@@ -132,6 +142,7 @@ export default function TasksPage() {
           ))}
         </Select>
         <Select
+          aria-label="Приоритет"
           value={priorityFilter ?? ''}
           onChange={(e) => setParam('priority', e.target.value || null)}
           className="w-40"
@@ -142,6 +153,7 @@ export default function TasksPage() {
           ))}
         </Select>
         <Select
+          aria-label="Тип"
           value={typeFilter ?? ''}
           onChange={(e) => setParam('type', e.target.value || null)}
           className="w-44"
@@ -165,9 +177,10 @@ export default function TasksPage() {
         <TasksTable
           tasks={filtered}
           loading={isLoading}
+          readOnly={!canManage}
           onStart={(t: Task) => transitions.start.mutate(t.id)}
           onComplete={(t: Task) => transitions.complete.mutate({ id: t.id })}
-          onCancel={(t: Task) => transitions.cancel.mutate(t.id)}
+          onCancel={setCancelTarget}
           onAssign={(t: Task) => setAssignTarget(t)}
           onClaim={(t: Task) => claimTask.mutate(t.id)}
         />
@@ -176,7 +189,7 @@ export default function TasksPage() {
       {/* Create Task Modal */}
       <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Новая задача">
         <form onSubmit={createForm.handleSubmit(onSubmit)} className="p-6 space-y-4">
-          <Select label="Склад" required {...createForm.register('warehouseId')}>
+          <Select label="Склад" required error={createForm.formState.errors.warehouseId?.message} {...createForm.register('warehouseId')}>
             <option value="">Выберите склад</option>
             {warehouses?.map((w) => (
               <option key={w.id} value={w.id}>{w.name}</option>
@@ -208,6 +221,17 @@ export default function TasksPage() {
           </div>
         </form>
       </Modal>
+
+      <ConfirmDialog
+        open={!!cancelTarget}
+        onClose={() => setCancelTarget(null)}
+        onConfirm={() => cancelTarget && transitions.cancel.mutate(cancelTarget.id)}
+        title="Отменить задачу?"
+        confirmLabel="Отменить задачу"
+        danger
+      >
+        «{cancelTarget?.title}»: вернуть отменённую задачу в работу нельзя.
+      </ConfirmDialog>
 
       {/* Assign Task Modal */}
       <Modal
