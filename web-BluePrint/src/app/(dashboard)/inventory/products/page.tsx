@@ -23,6 +23,7 @@ import { ProductUnit } from '@/entities/inventory/types'
 import { errorMessage, UNIT_LABEL } from '@/features/micro/lib/format'
 import { formatDate } from '@/shared/lib/format'
 import { listTotal } from '@/shared/lib/all-pages'
+import { retryThrottled } from '@/shared/lib/retry-throttled'
 import { useHasRole } from '@/shared/hooks/use-permissions'
 import { Role } from '@/entities/auth/types'
 import { useQueryClient } from '@tanstack/react-query'
@@ -58,6 +59,7 @@ export default function ProductsPage() {
   const [selected, setSelected] = useState<Product | null>(null)
   const [csvRows, setCsvRows] = useState<CsvRow[]>([])
   const [importing, setImporting] = useState(false)
+  const [importedRows, setImportedRows] = useState(0)
   const fileRef = useRef<HTMLInputElement>(null)
 
   const {
@@ -129,10 +131,11 @@ export default function ProductsPage() {
     setImporting(true)
     const errors: string[] = []
     for (const [i, row] of csvRows.entries()) {
+      setImportedRows(i)
       try {
         const product = createSchema.safeParse({ ...row, unit: row.unit?.trim().toUpperCase() || undefined, barcode: row.barcode?.trim() || undefined })
         if (!product.success) throw new Error(product.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; '))
-        await inventoryApi.createProduct(product.data)
+        await retryThrottled(() => inventoryApi.createProduct(product.data))
       } catch (error) {
         errors.push(`Строка ${i + 2}, ${row.sku || 'без артикула'}: ${errorMessage(error)}`)
       }
@@ -307,6 +310,12 @@ export default function ProductsPage() {
               <p className="mb-1 font-medium">Не импортировано:</p>
               {importErrors.map((text) => <p key={text}>{text}</p>)}
             </div>
+          )}
+
+          {importing && (
+            <p className="text-sm text-neutral-600 dark:text-neutral-300">
+              {`Обработано ${importedRows} из ${csvRows.length}. Не закрывайте страницу: сервер принимает около 100 строк в минуту.`}
+            </p>
           )}
 
           <div className="flex justify-end gap-3">
