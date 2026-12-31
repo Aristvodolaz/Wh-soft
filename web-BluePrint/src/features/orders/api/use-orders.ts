@@ -5,6 +5,7 @@ import type {
   AddOrderItemDto,
   OrderType,
   OrderStatus,
+  RegisterPickErrorDto,
 } from '@/entities/order/types'
 import { errorMessage } from '@/features/micro/lib/format'
 import { allPages } from '@/shared/lib/all-pages'
@@ -14,6 +15,7 @@ export const orderKeys = {
   all: ['orders'] as const,
   list: (params?: object) => ['orders', 'list', params] as const,
   detail: (id: string) => ['orders', id] as const,
+  pickErrors: (id: string) => ['orders', id, 'pick-errors'] as const,
   receipts: (id: string) => ['orders', id, 'receipts'] as const,
 }
 
@@ -128,6 +130,26 @@ export function useOrderTransition() {
   })
 
   return { confirm, startPicking, startPacking, markPacked, ship, deliver, cancel }
+}
+
+export function usePickErrors(orderId: string) {
+  return useQuery({
+    queryKey: orderKeys.pickErrors(orderId),
+    queryFn: () => ordersApi.pickErrors(orderId),
+  })
+}
+
+export function useRegisterPickError(orderId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (dto: RegisterPickErrorDto) => ordersApi.registerPickError(orderId, dto),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: orderKeys.pickErrors(orderId) })
+      qc.invalidateQueries({ queryKey: ['analytics'] })
+      toast.success('Ошибка зарегистрирована')
+    },
+    onError: (error) => toast.error(errorMessage(error)),
+  })
 }
 
 export function useAddOrderItem() {

@@ -703,6 +703,48 @@ describe('Warehouse cycle (e2e)', () => {
   );
 
   step(
+    '22a. a wrong lot found by the customer is registered once, by a manager, and stock stays as it is',
+    both(async (org) => {
+      const path = `orders/${org.sale}/pick-errors`;
+      const { picks } = await ok('get', path, org.manager);
+      expect(picks.every((p: { taskId: string | null }) => p.taskId)).toBe(true);
+      const { id: pickId, orderItemId, quantity, sku } = picks[0];
+      const mistake = { pickId, type: 'WRONG_LOT', stage: 'AFTER_SHIPMENT', quantity: 1 };
+      const post = (body: object, token = org.manager) => send('post', path, token, body);
+
+      expect((await post(mistake, org.workers[0])).status).toBe(403);
+      expect((await post({ ...mistake, type: 'OTHER' })).status).toBe(400);
+      expect((await post({ ...mistake, quantity: 0 })).status).toBe(400);
+      expect((await post({ ...mistake, quantity: quantity + 1 })).status).toBe(422);
+      expect((await post({ ...mistake, pickId: randomUUID() })).status).toBe(422);
+      const other = orgs.find((o) => o !== org)!;
+      expect((await send('post', path, other.manager, mistake)).status).toBe(422);
+      expect((await send('get', path, other.manager)).status).toBe(404);
+
+      expect(await statuses([post(mistake), post(mistake)])).toEqual([201, 409]);
+      // The second check finds the same mistake again.
+      expect((await post({ ...mistake, stage: 'CONTROL' })).status).toBe(409);
+      const { errors } = await ok('get', path, org.admin);
+      expect(errors).toMatchObject([{ orderItemId, sku, type: 'WRONG_LOT', quantity: 1 }]);
+      expect(errors[0].registeredByName).toBeTruthy();
+      await assertBooks(org, 5);
+
+      const kpi = await ok(
+        'get',
+        `analytics/performance?warehouseId=${org.warehouseId}`,
+        org.manager,
+      );
+      const lines = new Set(picks.map((p: { orderItemId: string }) => p.orderItemId)).size;
+      expect(kpi).toMatchObject({
+        pickedLines: lines,
+        wrongLines: 1,
+        pickAccuracyPct: Math.floor((10_000 * (lines - 1)) / lines) / 100,
+        pickTaskSuccessPct: 100,
+      });
+    }),
+  );
+
+  step(
     '23. the reports show what happened',
     both(async (org) => {
       const report = async (kind: string) =>
@@ -738,6 +780,22 @@ describe('Warehouse cycle (e2e)', () => {
       ]);
       const people = await report('employees');
       expect(people.reduce((sum, r) => sum + Number(r[2]), 0)).toBe(1); // the refused receipt
+      expect((await report('pick-errors')).map((r) => r[4])).toEqual(['Неверная партия']);
+      const receipts = await report('receipts');
+      expect(receipts.reduce((sum, r) => sum + Number(r[6]), 0)).toBe(
+        movements.filter((r) => r[1] === 'Приход').reduce((sum, r) => sum + Number(r[4]), 0),
+      );
+      expect((await report('shipments')).reduce((sum, r) => sum + Number(r[3]), 0)).toBe(
+        movements.filter((r) => r[1] === 'Расход').reduce((sum, r) => sum + Number(r[4]), 0),
+      );
+      expect((await report('counts')).reduce((sum, r) => sum + Number(r[11]), 0)).toBe(-1);
+      expect((await report('optimization')).map((r) => r[1])).toEqual(['Погрузка']);
+      const denied = await send(
+        'get',
+        `analytics/reports/kpi?warehouseId=${org.warehouseId}&from=2020-01-01&to=2099-12-31`,
+        org.workers[0],
+      );
+      expect(denied.status).toBe(403);
       await ok('get', `analytics/dashboard?warehouseId=${org.warehouseId}`, org.manager);
     }),
   );

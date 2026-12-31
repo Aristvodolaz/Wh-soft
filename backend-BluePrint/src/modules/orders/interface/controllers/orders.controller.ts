@@ -38,6 +38,7 @@ import {
   ReceiveLineDto,
 } from '../../application/dto/order-command.dto';
 import { CreateOrderDto } from '../../application/dto/create-order.dto';
+import { PickErrorsDto, RegisterPickErrorDto } from '../../application/dto/pick-error.dto';
 import { UpdateOrderDto } from '../../application/dto/update-order.dto';
 import {
   OrderItemResponseDto,
@@ -118,6 +119,31 @@ export class OrdersController {
     @Param('orderId', ParseUUIDPipe) orderId: string,
   ): Promise<OrderReceiptDto[]> {
     return this.ordersService.listReceipts(user.tenantId, orderId);
+  }
+
+  @Get(':orderId/pick-errors')
+  @Roles(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER, Role.ANALYST)
+  @ApiOperation({ summary: 'Отборы заказа и найденные в них ошибки комплектации' })
+  @ApiParam({ name: 'orderId', type: String })
+  @ApiOkResponse({ type: PickErrorsDto })
+  listPickErrors(
+    @CurrentUser() user: JwtPayload,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+  ): Promise<PickErrorsDto> {
+    return this.ordersService.listPickErrors(user.tenantId, orderId);
+  }
+
+  @Post(':orderId/pick-errors')
+  @Roles(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER)
+  @ApiOperation({ summary: 'Зарегистрировать ошибку комплектации. Остатки не меняются' })
+  @ApiParam({ name: 'orderId', type: String })
+  @ApiCreatedResponse({ type: PickErrorsDto })
+  registerPickError(
+    @CurrentUser() user: JwtPayload,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+    @Body() body: RegisterPickErrorDto,
+  ): Promise<PickErrorsDto> {
+    return this.ordersService.registerPickError(user.tenantId, orderId, body, user.sub);
   }
 
   // ── Create / Update ──────────────────────────────────────────────────────────

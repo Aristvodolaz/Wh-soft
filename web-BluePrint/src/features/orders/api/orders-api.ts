@@ -8,6 +8,9 @@ import type {
   AddOrderItemDto,
   OrderType,
   OrderStatus,
+  OrderPick,
+  PickError,
+  RegisterPickErrorDto,
 } from '@/entities/order/types'
 
 export const ordersApi = {
@@ -115,6 +118,15 @@ export const ordersApi = {
   cancel: async (id: string): Promise<Order> => {
     const { data } = await apiClient.post<Order>(`/orders/${id}/cancel`)
     return data
+  },
+
+  pickErrors: async (orderId: string): Promise<{ picks: OrderPick[]; errors: PickError[] }> => {
+    const { data } = await apiClient.get(`/orders/${orderId}/pick-errors`)
+    return data
+  },
+
+  registerPickError: async (orderId: string, dto: RegisterPickErrorDto): Promise<void> => {
+    await apiClient.post(`/orders/${orderId}/pick-errors`, dto)
   },
 
   receive: async (

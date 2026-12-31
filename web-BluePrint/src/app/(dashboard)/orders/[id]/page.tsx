@@ -14,6 +14,7 @@ import { Select } from '@/shared/ui/select'
 import { FullPageSpinner } from '@/shared/ui/spinner'
 import { EmptyState } from '@/shared/ui/empty-state'
 import { QueryError } from '@/shared/ui/query-error'
+import { PickErrors } from '@/widgets/orders/pick-errors'
 import { ORDER_STATUS_LABELS, OrderStatus } from '@/entities/order/types'
 import { formatDateTime } from '@/shared/lib/format'
 import Link from 'next/link'
@@ -246,6 +247,7 @@ export default function OrderDetailPage() {
         </Card>
       </div>
 
+      {!isInbound && order.status !== OrderStatus.DRAFT && <PickErrors orderId={order.id} />}
       <ReceiptHistory orderId={order.id} enabled={isInbound && !isWorker && order.status !== OrderStatus.DRAFT} />
 
       <ConfirmDialog

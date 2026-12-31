@@ -17,6 +17,7 @@ import { OrderItemRepository } from '../../infrastructure/repositories/order-ite
 import { OrderFilters, OrderRepository } from '../../infrastructure/repositories/order.repository';
 import { AddOrderItemDto } from '../dto/add-order-item.dto';
 import { CreateOrderDto } from '../dto/create-order.dto';
+import { PickErrorsDto, RegisterPickErrorDto } from '../dto/pick-error.dto';
 import { UpdateOrderDto } from '../dto/update-order.dto';
 import {
   OrderItemResponseDto,
@@ -96,6 +97,76 @@ export class OrdersService {
        ORDER BY r.created_at NULLS FIRST, r.id`,
       [tenantId, orderId],
     );
+  }
+
+  /** What was picked for the order and the mistakes found in it later. */
+  async listPickErrors(tenantId: string, orderId: string): Promise<PickErrorsDto> {
+    await this.requireOrder(tenantId, orderId);
+    const [picks, errors] = await Promise.all([
+      this.dataSource.query(
+        // A pick made by a task has the id of the command that completed the task.
+        `SELECT k.id, k.order_item_id AS "orderItemId", p.sku, p.name AS "productName", k.quantity,
+                k.shipped_quantity AS "shippedQuantity", c.code AS "cellCode", k.lot_number AS "lotNumber",
+                i.serial_number AS "serialNumber", f.task_id AS "taskId", k.created_at AS "createdAt"
+         FROM order_picks k
+         JOIN order_items oi ON oi.id = k.order_item_id AND oi.tenant_id = k.tenant_id
+         JOIN products p ON p.id = oi.product_id AND p.tenant_id = oi.tenant_id
+         JOIN inventory_items i ON i.id = k.inventory_item_id AND i.tenant_id = k.tenant_id
+         LEFT JOIN cells c ON c.id = k.cell_id AND c.tenant_id = k.tenant_id
+         LEFT JOIN task_effects f ON f.id = k.id AND f.tenant_id = k.tenant_id
+         WHERE k.tenant_id = $1 AND k.order_id = $2
+         ORDER BY k.created_at, k.id`,
+        [tenantId, orderId],
+      ),
+      this.dataSource.query(
+        `SELECT e.id, e.order_item_id AS "orderItemId", e.pick_id AS "pickId", p.sku, p.name AS "productName",
+                e.type, e.stage, e.quantity, e.note, e.created_at AS "createdAt",
+                NULLIF(concat_ws(' ', u.first_name, u.last_name), '') AS "registeredByName"
+         FROM pick_errors e
+         JOIN order_items oi ON oi.id = e.order_item_id AND oi.tenant_id = e.tenant_id
+         JOIN products p ON p.id = oi.product_id AND p.tenant_id = oi.tenant_id
+         LEFT JOIN users u ON u.id = e.registered_by AND u.tenant_id = e.tenant_id
+         WHERE e.tenant_id = $1 AND e.order_id = $2
+         ORDER BY e.created_at, e.id`,
+        [tenantId, orderId],
+      ),
+    ]);
+    return { picks, errors };
+  }
+
+  /** Records a mistake for the accuracy figures. Stock stays as it is: an adjustment corrects it. */
+  async registerPickError(
+    tenantId: string,
+    orderId: string,
+    dto: RegisterPickErrorDto,
+    userId: string,
+  ): Promise<PickErrorsDto> {
+    const [pick]: Array<{ quantity: number; shipped: number }> = await this.dataSource.query(
+      `SELECT quantity, shipped_quantity AS shipped FROM order_picks
+       WHERE id = $1 AND tenant_id = $2 AND order_id = $3`,
+      [dto.pickId, tenantId, orderId],
+    );
+    if (!pick) throw AppException.unprocessable('В этом заказе нет такого отбора');
+    if (dto.stage === 'AFTER_SHIPMENT' && pick.shipped < 1) {
+      throw AppException.unprocessable('Этот отбор ещё не отгружен: выберите другой момент');
+    }
+    if (dto.type !== 'SURPLUS' && dto.quantity > pick.quantity) {
+      throw AppException.unprocessable('Ошибка не может быть больше отобранного количества');
+    }
+    const saved = rowsOf(
+      await this.dataSource.query(
+        `INSERT INTO pick_errors (tenant_id, order_id, order_item_id, pick_id, type, stage, quantity, note, registered_by)
+         SELECT tenant_id, order_id, order_item_id, id, $3, $4, $5, $6, $7
+         FROM order_picks WHERE id = $1 AND tenant_id = $2
+         ON CONFLICT (tenant_id, order_item_id, type) DO NOTHING
+         RETURNING id`,
+        [dto.pickId, tenantId, dto.type, dto.stage, dto.quantity, dto.note?.trim() || null, userId],
+      ),
+    );
+    if (!saved.length) {
+      throw AppException.conflict('Такая ошибка по этой строке заказа уже зарегистрирована');
+    }
+    return this.listPickErrors(tenantId, orderId);
   }
 
   // ── Commands ─────────────────────────────────────────────────────────────────

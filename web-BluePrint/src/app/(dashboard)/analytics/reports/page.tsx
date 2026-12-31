@@ -7,10 +7,11 @@ import { FileDown, FileSpreadsheet, FileText } from 'lucide-react'
 import toast from 'react-hot-toast'
 import type { ReportKind } from '@/entities/analytics/types'
 import { useReport } from '@/features/analytics/api/use-analytics'
-import { filterRows, saveFile, toCsv, toPdf, toXlsx } from '@/features/analytics/lib/export-report'
+import { filterRows, saveFile, toCsv, toPdf, toXls, toXlsx } from '@/features/analytics/lib/export-report'
+import { XlsLimitError } from '@/features/analytics/lib/export-xls'
 import { useAuthStore } from '@/features/auth/store/auth-store'
 import { useWarehouses } from '@/features/warehouses/api/use-warehouses'
-import { formatDate, formatDateTime, formatNumber } from '@/shared/lib/format'
+import { formatDate, formatNumber } from '@/shared/lib/format'
 import { Button } from '@/shared/ui/button'
 import { Card, CardContent } from '@/shared/ui/card'
 import { Input } from '@/shared/ui/input'
@@ -22,8 +23,13 @@ const KINDS: Record<ReportKind, string> = {
   stock: 'Остатки на сейчас',
   movements: 'История операций',
   orders: 'Заказы по дате создания',
+  receipts: 'Приёмка: недостачи, излишки, отказы',
+  shipments: 'Отгрузка',
+  counts: 'Инвентаризация',
+  'pick-errors': 'Ошибки комплектации',
   employees: 'Работа сотрудников',
   kpi: 'Показатели склада (KPI)',
+  optimization: 'Результаты оптимизации',
 }
 const SHOWN = 20
 
@@ -57,7 +63,7 @@ export default function ReportsPage() {
 
   const savePdf = async () => {
     if (!data) return
-    const subtitle = `Склад: ${warehouse}. ${period ? `Период: ${range}. ` : ''}${filtered}Сформирован: ${formatDateTime(new Date())}. Строк: ${data.rows.length}`
+    const subtitle = `Склад: ${warehouse}. ${period ? `Период: ${range}. ` : ''}${filtered}Сформирован: ${data.generatedAt} (${data.timeZone}). Строк: ${data.rows.length}`
     setBuilding(true)
     try {
       saveFile(await toPdf(data, subtitle), `${name}.pdf`)
@@ -65,6 +71,15 @@ export default function ReportsPage() {
       toast.error('Не удалось собрать PDF. Повторите или скачайте Excel')
     } finally {
       setBuilding(false)
+    }
+  }
+
+  const saveXls = () => {
+    if (!data) return
+    try {
+      saveFile(toXls(data), `${name}.xls`)
+    } catch (error) {
+      toast.error(error instanceof XlsLimitError ? error.message : 'Не удалось собрать XLS. Скачайте XLSX')
     }
   }
 
@@ -98,7 +113,10 @@ export default function ReportsPage() {
       </div>
       <div className="flex flex-wrap gap-3">
         <Button disabled={none} onClick={() => data && saveFile(toXlsx(data), `${name}.xlsx`)}>
-          <FileSpreadsheet aria-hidden="true" className="h-4 w-4" /> Excel
+          <FileSpreadsheet aria-hidden="true" className="h-4 w-4" /> Excel (XLSX)
+        </Button>
+        <Button variant="secondary" disabled={none} onClick={saveXls}>
+          <FileSpreadsheet aria-hidden="true" className="h-4 w-4" /> Excel 97–2003 (XLS)
         </Button>
         <Button variant="secondary" disabled={none} onClick={() => data && saveFile(toCsv(data), `${name}.csv`)}>
           <FileDown aria-hidden="true" className="h-4 w-4" /> CSV
