@@ -25,8 +25,8 @@ if (!MEASURE_PASSWORD) throw new Error('Set MEASURE_PASSWORD');
   await db.query(`INSERT INTO users (tenant_id, email, password_hash, first_name, last_name, role)
     SELECT $1, 'perf-' || n || '@blueprint.com', $2, 'Perf', n::text, (CASE WHEN n <= 20 THEN 'MANAGER' ELSE 'WORKER' END)::user_role_enum
     FROM generate_series(1, 50) n`, [t, hash]);
-  await db.query(`INSERT INTO cells (tenant_id, warehouse_id, zone_id, code, barcode, aisle, bay, level, position, max_weight, max_volume, is_occupied)
-    SELECT $1, $2, $3, 'A-' || n, 'CELL-' || n, (n / 200)::text, (n / 20 % 10)::text, (n / 5 % 4)::text, (n % 5)::text, 1000, 10, true
+  await db.query(`INSERT INTO cells (tenant_id, warehouse_id, zone_id, code, barcode, aisle, bay, level, position, max_weight, max_volume)
+    SELECT $1, $2, $3, 'A-' || n, 'CELL-' || n, (n / 200)::text, (n / 20 % 10)::text, (n / 5 % 4)::text, (n % 5)::text, 1000, 10
     FROM generate_series(1, 5000) n`, [t, w, z]);
   await db.query(`INSERT INTO products (tenant_id, sku, name, barcode, weight, volume, min_stock_level, reorder_point, created_at)
     SELECT $1, 'SKU-' || n, 'Товар ' || n, '460' || lpad(n::text, 10, '0'), 1 + n % 10, 0.01, 10, 20, now() - n * interval '1 minute'

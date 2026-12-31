@@ -175,7 +175,6 @@ export async function applyStockMove(sql: Sql, input: StockMoveInput): Promise<S
     if (toCell) await upsertDestination(sql, input, source, toCell);
   }
 
-  await refreshOccupied(sql, input.tenantId, input.warehouseId, cellIds);
   return insertMovement(sql, input, source, fromCell, toCell);
 }
 
@@ -268,23 +267,6 @@ async function upsertDestination(
       source.expiry_date,
       source.cost_price,
     ],
-  );
-}
-
-async function refreshOccupied(
-  sql: Sql,
-  tenantId: string,
-  warehouseId: string,
-  cellIds: string[],
-): Promise<void> {
-  if (!cellIds.length) return;
-  await sql.query(
-    `UPDATE cells c SET is_occupied = EXISTS (
-       SELECT 1 FROM inventory_items i
-       WHERE i.cell_id = c.id AND i.tenant_id = c.tenant_id AND i.quantity > 0
-     )
-     WHERE c.tenant_id = $1 AND c.warehouse_id = $2 AND c.id = ANY($3::uuid[])`,
-    [tenantId, warehouseId, cellIds],
   );
 }
 

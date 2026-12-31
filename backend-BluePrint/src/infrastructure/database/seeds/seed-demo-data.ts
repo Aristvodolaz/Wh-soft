@@ -34,7 +34,6 @@ interface CellSeed {
   aisle: string;
   bay: string;
   level: string;
-  occupied: boolean;
 }
 
 interface ProductSeed {
@@ -95,7 +94,6 @@ function buildStorageCells(): CellSeed[] {
           aisle,
           bay: String(bay).padStart(2, '0'),
           level: String(level).padStart(2, '0'),
-          occupied: idx <= 32,
         });
         idx++;
       }
@@ -113,7 +111,6 @@ const CELLS: CellSeed[] = [
     aisle: 'RC',
     bay: '01',
     level: '01',
-    occupied: true,
   },
   {
     zoneCode: 'RC-01',
@@ -122,7 +119,6 @@ const CELLS: CellSeed[] = [
     aisle: 'RC',
     bay: '02',
     level: '01',
-    occupied: true,
   },
   {
     zoneCode: 'RC-01',
@@ -131,7 +127,6 @@ const CELLS: CellSeed[] = [
     aisle: 'RC',
     bay: '03',
     level: '01',
-    occupied: false,
   },
   {
     zoneCode: 'SH-01',
@@ -140,7 +135,6 @@ const CELLS: CellSeed[] = [
     aisle: 'SH',
     bay: '01',
     level: '01',
-    occupied: true,
   },
   {
     zoneCode: 'SH-01',
@@ -149,7 +143,6 @@ const CELLS: CellSeed[] = [
     aisle: 'SH',
     bay: '02',
     level: '01',
-    occupied: false,
   },
   {
     zoneCode: 'ST-01',
@@ -158,7 +151,6 @@ const CELLS: CellSeed[] = [
     aisle: 'ST',
     bay: '01',
     level: '01',
-    occupied: true,
   },
   {
     zoneCode: 'ST-01',
@@ -167,7 +159,6 @@ const CELLS: CellSeed[] = [
     aisle: 'ST',
     bay: '02',
     level: '01',
-    occupied: false,
   },
 ];
 
@@ -843,20 +834,10 @@ async function getOrCreateCell(
   if (existing.length > 0) return existing[0].id;
 
   const [row] = await qr.query(
-    `INSERT INTO cells (tenant_id, warehouse_id, zone_id, code, barcode, aisle, bay, level, is_occupied)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+    `INSERT INTO cells (tenant_id, warehouse_id, zone_id, code, barcode, aisle, bay, level)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
      RETURNING id`,
-    [
-      tenantId,
-      warehouseId,
-      zoneId,
-      cell.code,
-      cell.barcode,
-      cell.aisle,
-      cell.bay,
-      cell.level,
-      cell.occupied,
-    ],
+    [tenantId, warehouseId, zoneId, cell.code, cell.barcode, cell.aisle, cell.bay, cell.level],
   );
   return row.id;
 }

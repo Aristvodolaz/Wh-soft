@@ -74,7 +74,7 @@ export const staffLoad = (from: string, to: string): string => `
     SELECT COALESCE(SUM(EXTRACT(EPOCH FROM upper(r) - lower(r))), 0) AS seconds FROM unnest(s.shift * w.work) r
   ) b`;
 
-/** A cell is occupied when goods lie in it. The flag on the cell stays set after a shipment empties it. */
+/** A cell is occupied when goods lie in it. The cell list and the cell map count the same way. */
 export const CELL_USE = `
   SELECT COUNT(*) AS total_cells, COUNT(*) FILTER (WHERE used) AS occupied_cells,
          ROUND(100.0 * COUNT(*) FILTER (WHERE used) / NULLIF(COUNT(*), 0), 2) AS utilization_pct

@@ -5,6 +5,8 @@ import { JwtPayload } from '../../../../shared/decorators/current-user.decorator
 import { rowsOf } from '../../../../shared/database/rows-of';
 import { AppException } from '../../../../shared/exceptions/app.exception';
 import { CommandScopeService } from '../../../../shared/tenant/command-scope.service';
+import { CELL_USE } from '../../../analytics/application/services/kpi-sql';
+import { applyStockAdjustment } from '../../../inventory/application/services/stock-adjust';
 import { InventoryItem } from '../../../inventory/domain/entities/inventory-item.entity';
 import {
   InventoryMovement,
@@ -325,7 +327,31 @@ describePg('warehouse flow (PostgreSQL, migrated schema)', () => {
     );
     expect({ total, negative }).toEqual({ total: moved, negative: 0 });
     expect(reserved).toBe(held);
+    await occupiedCells(w);
     return total as number;
+  }
+
+  /** Codes of the occupied cells. The cell list, the map and the KPI must agree with the stock and each other. */
+  async function occupiedCells(w: World): Promise<string[]> {
+    const stock: Array<{ code: string }> = await ds.query(
+      `SELECT DISTINCT c.code FROM inventory_items i JOIN cells c ON c.id = i.cell_id
+       WHERE i.tenant_id = $1 AND i.quantity > 0 ORDER BY c.code`,
+      [w.tenantId],
+    );
+    const codes = stock.map((row) => row.code);
+    const listed = await Promise.all(
+      Object.values(w.zones).map((id) =>
+        api.warehouses.listCellsByZone(w.tenantId, w.warehouseId, id),
+      ),
+    );
+    const flagged = listed.flat().filter((cell) => cell.isOccupied);
+    expect(flagged.map((cell) => cell.code).sort()).toEqual(codes);
+    const map = await api.map.cellMap(w.tenantId, w.warehouseId);
+    const onMap = map.filter((cell) => cell.status === 'OCCUPIED');
+    expect(onMap.map((cell) => cell.cellCode).sort()).toEqual(codes);
+    const [kpi] = await ds.query(CELL_USE, [w.tenantId, w.warehouseId]);
+    expect(Number(kpi.occupied_cells)).toBe(codes.length);
+    return codes;
   }
 
   it('runs receipt, put-away, FEFO pick, partial and full shipment, and a count; tasks appear and close by themselves', async () => {
@@ -909,6 +935,87 @@ describePg('warehouse flow (PostgreSQL, migrated schema)', () => {
       ]);
     } finally {
       await runner.rollbackTransaction();
+      await runner.release();
+    }
+  });
+
+  it('a cell is occupied while goods lie in it, whatever took the last unit', async () => {
+    const w = await world();
+    // What an installation has from before: the old column says "occupied" for every cell.
+    await ds.query(`UPDATE cells SET is_occupied = true WHERE tenant_id = $1`, [w.tenantId]);
+    expect(await occupiedCells(w)).toEqual([]);
+    const lot = await receive(w, 5, { lotNumber: 'A' });
+    expect(await occupiedCells(w)).toEqual(['A-1']);
+
+    const sell = async (quantity: number) => {
+      const id = await order(w, OrderType.OUTBOUND, [quantity]);
+      await confirm(w, id);
+      await api.orders.transitionStatus(w.tenantId, id, OrderStatus.IN_PICKING, w.manager.sub);
+      const by = { commandId: randomUUID(), performedBy: w.manager.sub };
+      await api.orders.pickLine(w.tenantId, id, { ...by, barcode: 'MILK', quantity });
+      return () => api.orders.shipOrder(w.tenantId, id, { ...by, allowPartial: false });
+    };
+    const move = (inventoryItemId: string, type: MovementType, quantity: number, cell?: string) =>
+      api.inventory.move(w.tenantId, w.manager.sub, {
+        inventoryItemId,
+        warehouseId: w.warehouseId,
+        type,
+        quantity,
+        toCellId: cell && w.cells[cell],
+      });
+    await (
+      await sell(2)
+    )();
+    expect(await occupiedCells(w)).toEqual(['A-1']);
+    await move(lot, MovementType.TRANSFER, 1, 'A-2');
+    expect(await occupiedCells(w)).toEqual(['A-1', 'A-2']);
+    await move(lot, MovementType.TRANSFER, 2, 'A-2');
+    expect(await occupiedCells(w)).toEqual(['A-2']);
+
+    // The last units leave by two shipments at once.
+    const ships = await Promise.all([sell(1), sell(2)]);
+    await Promise.all(ships.map((ship) => ship()));
+    expect(await occupiedCells(w)).toEqual([]);
+
+    // The last unit leaves while another arrives.
+    const last = await receive(w, 1, { lotNumber: 'B' }, w.cells['A-3']);
+    await Promise.all([
+      move(last, MovementType.OUTBOUND, 1),
+      receive(w, 1, { lotNumber: 'C' }, w.cells['A-3']),
+    ]);
+    expect(await occupiedCells(w)).toEqual(['A-3']);
+    expect(await assertLedger(w)).toBe(1);
+  }, 60000);
+
+  it('goods found by a count and a change of the zone type wait for each other', async () => {
+    const w = await world();
+    const item = await receive(w, 1, {});
+    const adjust = (actualQuantity: number, expectedQuantity: number) => ({
+      tenantId: w.tenantId,
+      warehouseId: w.warehouseId,
+      inventoryItemId: item,
+      expectedQuantity,
+      actualQuantity,
+      reason: 'count',
+      performedBy: w.manager.sub,
+    });
+    await ds.transaction((m) => applyStockAdjustment(m, adjust(0, 1)));
+    const runner = ds.createQueryRunner();
+    await runner.startTransaction();
+    try {
+      await applyStockAdjustment(runner.manager, adjust(3, 0));
+      const change = api.warehouses
+        .updateZone(w.tenantId, w.warehouseId, w.zones.STO, { type: ZoneType.COLD })
+        .catch((error: unknown) => error);
+      const first = await Promise.race([
+        change,
+        new Promise((done) => setTimeout(() => done('waits'), 300)),
+      ]);
+      expect(first).toBe('waits');
+      await runner.commitTransaction();
+      expect(await change).toMatchObject({ status: 409 });
+    } finally {
+      if (runner.isTransactionActive) await runner.rollbackTransaction();
       await runner.release();
     }
   });
