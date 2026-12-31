@@ -30,6 +30,8 @@ import { TenantClient } from './tenant-client';
           min: 2,
           idleTimeoutMillis: 30000,
           connectionTimeoutMillis: 10000,
+          // Starting parallel processes took longer than the live panels themselves; long reports still get them.
+          options: '-c parallel_setup_cost=5000',
         },
       }),
     }),
