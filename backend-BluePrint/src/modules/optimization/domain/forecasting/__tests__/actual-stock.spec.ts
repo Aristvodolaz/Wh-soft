@@ -17,8 +17,7 @@ const usual = [
   ...Array.from({ length: 97 }, (_, n) => move(n, 'sale', 10)),
   ...Array.from({ length: 90 }, (_, n) => move(n, 'in', 10)),
 ];
-const stock = (extra: CellMove[], base = usual) =>
-  new CellStock([...base, ...extra], addDays(START, 96));
+const stock = (extra: CellMove[], base = usual) => new CellStock([...base, ...extra]);
 const run = (moves: CellMove[]) =>
   backtest({
     own: [],
@@ -59,6 +58,27 @@ describe('CellStock', () => {
     const broken = stock([move(50, 'sale', 500)]);
     expect(broken.at('p', ORIGIN)).toBeNull();
     expect(broken.stats).toMatchObject({ broken: 1, unknown: 1 });
+  });
+});
+
+describe('CellStock on a large warehouse', () => {
+  it('keeps only the days something happened, and still knows the quiet ones', () => {
+    // 60 000 cells with one count a year ago: a record per day would be 22 million.
+    const moves = Array.from({ length: 60_000 }, (_, i) => ({
+      ...move(-365, 'stock', i % 2),
+      productId: `p${i}`,
+    }));
+    const before = process.memoryUsage().heapUsed;
+    const cells = new CellStock(moves);
+    expect(process.memoryUsage().heapUsed - before).toBeLessThan(200 * 1024 * 1024);
+    expect(cells.hadStockout('p0', ORIGIN, 7)).toBe(true);
+    expect(cells.hadStockout('p1', ORIGIN, 7)).toBe(false);
+  });
+
+  it('checks a cell with goods rather than one emptied by a move, as the live forecast does', () => {
+    const moved = [move(80, 'out', 35), ...usual.filter((m) => m.day < addDays(START, 81))];
+    const cells = stock([move(0, 'stock', 50, 'B'), move(85, 'sale', 7, 'B')], moved);
+    expect(cells.at('p', ORIGIN)?.stock).toBe(43);
   });
 });
 

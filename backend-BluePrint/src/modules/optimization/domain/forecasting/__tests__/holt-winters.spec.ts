@@ -187,6 +187,41 @@ describe('rare sales', () => {
     expect(crostonSba([0, 0])).toBe(0);
   });
 
+  /** The answer must be the one of plain smoothing: the slow rate is only for sales that have not changed. */
+  const both = (y: number[]) =>
+    [undefined, 0].map((rareShift) => {
+      const fit = fitHoltWinters(y, { rareShift });
+      return { perDay: forecast(fit, 1)[0], sigma: fit.residualStd };
+    });
+
+  it('notices from the first days that rare sales became daily', () => {
+    for (let days = 1; days <= 40; days += 1) {
+      const y = Array.from({ length: 90 }, (_, t) => (t >= 90 - days ? 10 : t % 8 === 0 ? 5 : 0));
+      const [now, plain] = both(y);
+      expect(now.perDay).toBeGreaterThanOrEqual(plain.perDay - 1e-9);
+      if (days !== 7 && days !== 14) continue;
+      expect(now.perDay).toBeGreaterThan(9.5);
+      // 14 units in the cell: the task is due when it lasts less than 36 hours.
+      const flat = Array<number>(60).fill(now.perDay);
+      expect(timeToDepletion(14, flat, now.sigma, 1.2816)! * 24).toBeLessThan(36);
+    }
+  });
+
+  it('does not bring back the demand of a daily product that is no longer sold', () => {
+    for (const [sold, qty] of [
+      [30, 10],
+      [35, 100],
+    ]) {
+      for (let silent = 1; silent <= 90 - sold; silent += 1) {
+        const y = [...Array<number>(sold).fill(qty), ...Array<number>(silent).fill(0)];
+        const [now, plain] = both(y);
+        expect(now.perDay).toBeLessThanOrEqual(plain.perDay + 1e-9);
+      }
+    }
+    const gone = [...Array<number>(35).fill(100), ...Array<number>(55).fill(0)];
+    expect(both(gone)[0].perDay).toBeCloseTo(0, 3);
+  });
+
   it('does not take a new product sold every day for a rare one', () => {
     const fresh = [...Array<number>(70).fill(0), ...Array<number>(20).fill(10)];
     expect(forecast(fitHoltWinters(fresh), 1)[0]).toBeCloseTo(10, 0);

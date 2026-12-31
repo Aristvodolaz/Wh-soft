@@ -66,8 +66,15 @@ export function parseQuantity(raw: string): number | null {
   return /^\d{1,11}(\.\d+)?$/.test(text) ? Number(text) : null;
 }
 
-/** Excel in Russian saves CSV as windows-1251; everything else is UTF-8. */
+/** Excel in Russian saves CSV as windows-1251 and "Unicode text" as UTF-16; everything else is UTF-8. */
 export function decodeCsv(buffer: Uint8Array): string {
+  if (buffer[0] === 0xff && buffer[1] === 0xfe) return new TextDecoder('utf-16le').decode(buffer);
+  // Zero bytes: UTF-16 without its mark, or not a text at all.
+  if (buffer.subarray(0, 1000).includes(0)) {
+    throw new Error(
+      'Файл не читается. Сохраните его в Excel как «CSV UTF-8 (разделители — запятые)»',
+    );
+  }
   try {
     return new TextDecoder('utf-8', { fatal: true }).decode(buffer);
   } catch {

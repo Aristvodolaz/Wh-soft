@@ -1,6 +1,13 @@
 import { ActualStock, CellMove, CellStock } from './actual-stock';
 import { addDays, DemandPoint, enoughHistory, mergeDemand, trainingDemand } from './demand-history';
-import { crostonSba, fitHoltWinters, forecast, timeToDepletion, tsbRate } from './holt-winters';
+import {
+  crostonSba,
+  fitHoltWinters,
+  FitOptions,
+  forecast,
+  timeToDepletion,
+  tsbRate,
+} from './holt-winters';
 
 /**
  * Accuracy check on history. Every window repeats what the product does in the morning of `origin`: it gets the
@@ -35,6 +42,8 @@ export interface BacktestInput {
   maxWindows?: number;
   /** Real stock and movements of the cells. */
   cells?: CellMove[];
+  /** Other settings of the model, to compare them. */
+  fit?: FitOptions;
 }
 
 export interface MethodScore {
@@ -198,7 +207,7 @@ export async function backtest(
     }
   }
 
-  const cells = input.cells && new CellStock(input.cells, last);
+  const cells = input.cells && new CellStock(input.cells);
   const tallies = new Map<string, Tally>();
   for (const productId of actual.keys()) tallies.set(productId, emptyTally());
   let handled = 0;
@@ -218,9 +227,10 @@ export async function backtest(
         sum(Array.from({ length: n }, (_, i) => days.get(addDays(origin, -1 - i)) ?? 0)) / n;
       const horizon = training.idle + HORIZON;
       const daily: Record<Method, number[]> = {
-        model: forecast(fitHoltWinters(series, { window: TRAIN_DAYS }), horizon).slice(
-          training.idle,
-        ),
+        model: forecast(
+          fitHoltWinters(series, { ...input.fit, window: TRAIN_DAYS }),
+          horizon,
+        ).slice(training.idle),
         mean7: new Array<number>(HORIZON).fill(mean(7)),
         mean28: new Array<number>(HORIZON).fill(mean(28)),
         sba: new Array<number>(HORIZON).fill(crostonSba(series)),
