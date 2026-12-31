@@ -246,9 +246,9 @@ describe('Auth HTTP semantics (approved matrix)', () => {
         { secret: REFRESH_SECRET, expiresIn: '7d' },
       );
     const rotated = () => ({ ...tokens, refreshToken: refreshJwt('j-2') });
-    const setCookie = (res: request.Response): string => {
+    const setCookie = (res: request.Response, name = 'wms_refresh'): string => {
       const raw = res.headers['set-cookie'] as unknown as string[] | undefined;
-      return (raw ?? []).find((c) => c.startsWith('wms_refresh=')) ?? '';
+      return (raw ?? []).find((c) => c.startsWith(`${name}=`)) ?? '';
     };
 
     beforeAll(() => {
@@ -274,6 +274,9 @@ describe('Auth HTTP semantics (approved matrix)', () => {
       expect(cookie).toMatch(/Path=\/api\/v1\/auth/);
       expect(cookie).toMatch(/Max-Age=\d+/);
       expect(cookie).not.toMatch(/Secure/i); // not production
+      const mark = setCookie(res, 'wms_refresh_at');
+      expect(mark).toMatch(/^wms_refresh_at=\d+; Max-Age=\d+; Path=\/; .*SameSite=Strict/); // a time, nothing else
+      expect(mark).not.toMatch(/HttpOnly/i);
       expect(res.body.accessToken).toBe('a.b.c');
       expect(res.body.refreshToken).toBeUndefined();
     });
@@ -392,6 +395,7 @@ describe('Auth HTTP semantics (approved matrix)', () => {
       expect(cookie).toMatch(/^wms_refresh=;/);
       expect(cookie).toMatch(/Max-Age=0/);
       expect(cookie).toMatch(/Path=\/api\/v1\/auth/);
+      expect(setCookie(res, 'wms_refresh_at')).toMatch(/^wms_refresh_at=; Max-Age=0; Path=\/;/);
     });
 
     it('web logout with the cookie from a foreign Origin is refused with 403', async () => {

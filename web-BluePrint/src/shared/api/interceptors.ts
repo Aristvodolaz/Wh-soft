@@ -7,12 +7,15 @@ import type { TokenResponse } from '@/entities/auth/types'
 
 const AUTH_PATHS = ['/auth/login', '/auth/refresh', '/auth/mobile-pin', '/auth/logout', '/auth/invitations/accept']
 
+/** How long an answer to a refresh may take, for the page that sent it and for the one loaded after it. */
+const ANSWER_MS = 30_000
+
 /** Refresh goes out with the HttpOnly cookie and the CSRF header the API requires in cookie mode. */
 export const refreshClient = axios.create({
   baseURL: env.apiUrl,
   headers: { 'Content-Type': 'application/json', 'X-Client': 'web' },
   withCredentials: true,
-  timeout: 15000,
+  timeout: ANSWER_MS,
   // A reload must not drop the answer: the server has already replaced the cookie by then.
   adapter: ['fetch', 'xhr', 'http'],
   fetchOptions: { keepalive: true },
@@ -52,21 +55,62 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const RACE_PAUSES_MS = [300, 700, 1500]
 
+/** Set by the server next to the refresh cookie, which scripts cannot read. Empty when the API is on another host. */
+const cookieMark = () => /(?:^|; )wms_refresh_at=(\d+)/.exec(document.cookie)?.[1] ?? ''
+
+async function waitForNewCookie(mark: string, until: number): Promise<void> {
+  while (cookieMark() === mark && Date.now() < until) await sleep(100)
+}
+
+/** The refresh that has no answer yet: the cookie mark it left with and the time. It outlives a reload. */
+const SENT_KEY = 'wms-refresh-sent'
+const sent = {
+  read: (): { mark: string; at: number } | null => {
+    try {
+      return JSON.parse(localStorage.getItem(SENT_KEY) ?? 'null')
+    } catch {
+      return null
+    }
+  },
+  write: (mark: string | null) => {
+    try {
+      if (mark) localStorage.setItem(SENT_KEY, JSON.stringify({ mark, at: Date.now() }))
+      else localStorage.removeItem(SENT_KEY)
+    } catch {
+      // Storage can be blocked: a reload in the middle of a refresh is then on its own.
+    }
+  },
+}
+
 /**
  * Exchange the refresh cookie for a new access token.
  * Tabs share one cookie, so two tabs refreshing at once would present the same token and one would lose
- * the rotation race. A Web Lock makes refreshes run one after another across tabs. Without it, and after a reload in
- * the middle of a refresh, the request waits for the winner's Set-Cookie and goes again. The pauses together must stay
- * below REFRESH_RACE_GRACE_MS of the server: later the old token counts as stolen.
+ * the rotation race. A Web Lock makes refreshes run one after another across tabs. A reload in the middle of a refresh
+ * first waits for the answer still on its way: five seconds after the rotation the server takes the old token for a
+ * stolen one and closes the session. A lost race waits for the winner's Set-Cookie and goes again. Where the mark is
+ * not visible it only pauses; the pauses together must stay below REFRESH_RACE_GRACE_MS of the server.
  */
 export async function postRefresh(client: AxiosInstance = refreshClient): Promise<string> {
   const call = async (attempt = 0): Promise<string> => {
+    const before = sent.read()
+    if (before) await waitForNewCookie(before.mark, before.at + ANSWER_MS)
+    const mark = cookieMark()
+    const deadline = Date.now() + ANSWER_MS
+    sent.write(mark)
     try {
-      return unwrapAccessToken((await client.post('/auth/refresh', {})).data)
+      const { data } = await client.post('/auth/refresh', {})
+      sent.write(null)
+      return unwrapAccessToken(data)
     } catch (error) {
+      await sleep(0) // a page that is being left must not drop the record: it does not get past this line
+      sent.write(null)
       const code = (error as { response?: { data?: { code?: string } } }).response?.data?.code
       if (code !== 'REFRESH_ROTATED' || attempt >= RACE_PAUSES_MS.length) throw error
-      await sleep(RACE_PAUSES_MS[attempt])
+      if (!mark) await sleep(RACE_PAUSES_MS[attempt])
+      else {
+        await waitForNewCookie(mark, deadline)
+        if (cookieMark() === mark) throw error
+      }
       return call(attempt + 1)
     }
   }

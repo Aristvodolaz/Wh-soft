@@ -9,6 +9,8 @@ import { parseCorsOrigins } from '../../../bootstrap';
 export const REFRESH_COOKIE = 'wms_refresh';
 /** Global prefix 'api' + URI version 'v1' + controller 'auth'. The cookie never reaches business routes. */
 export const REFRESH_COOKIE_PATH = '/api/v1/auth';
+/** Not secret: when the refresh cookie was last replaced. The page reads it to wait for an answer still on its way. */
+export const REFRESH_MARK_COOKIE = 'wms_refresh_at';
 export const WEB_CLIENT_HEADER = 'x-client';
 
 export function isWebClient(req: Request): boolean {
@@ -55,16 +57,15 @@ export function setRefreshCookie(res: Response, refreshToken: string): void {
   } catch {
     maxAge = undefined; // session cookie
   }
-  res.cookie(
-    REFRESH_COOKIE,
-    refreshToken,
-    maxAge === undefined ? cookieOptions() : { ...cookieOptions(), maxAge },
-  );
+  const options = maxAge === undefined ? cookieOptions() : { ...cookieOptions(), maxAge };
+  res.cookie(REFRESH_COOKIE, refreshToken, options);
+  res.cookie(REFRESH_MARK_COOKIE, String(Date.now()), { ...options, httpOnly: false, path: '/' });
 }
 
 /** Express turns maxAge 0 into Max-Age=0 plus an Expires in the past. */
 export function clearRefreshCookie(res: Response): void {
   res.cookie(REFRESH_COOKIE, '', { ...cookieOptions(), maxAge: 0 });
+  res.cookie(REFRESH_MARK_COOKIE, '', { ...cookieOptions(), path: '/', maxAge: 0 });
 }
 
 function requestOrigin(req: Request): string | null {

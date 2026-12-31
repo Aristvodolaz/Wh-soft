@@ -166,6 +166,85 @@ describe('postRefresh (cookie mode)', () => {
   })
 })
 
+describe('postRefresh on a slow link', () => {
+  const setMark = (value: string) => void (document.cookie = `wms_refresh_at=${value}; path=/`)
+  const answer = (reply: (config: InternalAxiosRequestConfig, call: number) => AxiosResponse | Promise<AxiosResponse>) => {
+    const client = axios.create()
+    const adapter = jest.fn(async (config: InternalAxiosRequestConfig) => reply(config, adapter.mock.calls.length))
+    client.defaults.adapter = adapter
+    return { client, adapter }
+  }
+  const fresh = (config: InternalAxiosRequestConfig) => asResponse(config, 200, { data: { accessToken: 'fresh' } })
+
+  beforeEach(() => {
+    jest.useFakeTimers()
+    localStorage.clear()
+    setMark('1')
+  })
+  afterEach(() => {
+    document.cookie = 'wms_refresh_at=; path=/; max-age=0'
+    jest.useRealTimers()
+  })
+
+  it('after a reload waits for the answer still on its way instead of showing the old token', async () => {
+    const left = answer(() => new Promise<never>(() => undefined)) // the page that is gone
+    void postRefresh(left.client)
+    await jest.advanceTimersByTimeAsync(0)
+    expect(left.adapter).toHaveBeenCalledTimes(1)
+
+    const { client, adapter } = answer(fresh)
+    const pending = postRefresh(client)
+    await jest.advanceTimersByTimeAsync(12_000)
+    expect(adapter).not.toHaveBeenCalled()
+    setMark('2')
+    await jest.advanceTimersByTimeAsync(100)
+    await expect(pending).resolves.toBe('fresh')
+    expect(adapter).toHaveBeenCalledTimes(1)
+  })
+
+  it('goes on its own when that answer never comes, and then keeps no record', async () => {
+    void postRefresh(answer(() => new Promise<never>(() => undefined)).client)
+    const { client, adapter } = answer(fresh)
+    const pending = postRefresh(client)
+    await jest.advanceTimersByTimeAsync(30_000)
+    await expect(pending).resolves.toBe('fresh')
+    await postRefresh(client) // at once: the previous one was answered
+    expect(adapter).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not wait after a refresh that failed while the page stayed open', async () => {
+    const { client, adapter } = answer((config, call) => {
+      if (call === 1) throw new AxiosError('Network Error')
+      return fresh(config)
+    })
+    const failed = expect(postRefresh(client)).rejects.toThrow('Network Error')
+    await jest.advanceTimersByTimeAsync(0)
+    await failed
+    await expect(postRefresh(client)).resolves.toBe('fresh')
+    expect(adapter).toHaveBeenCalledTimes(2)
+  })
+
+  it('a lost race waits for the new cookie, however late, and never shows the old token twice', async () => {
+    const lost = (config: InternalAxiosRequestConfig, call: number) => {
+      if (call === 1) throw httpError(config, 401, { code: 'REFRESH_ROTATED' })
+      return fresh(config)
+    }
+    const won = answer(lost)
+    const pending = postRefresh(won.client)
+    await jest.advanceTimersByTimeAsync(9_000)
+    expect(won.adapter).toHaveBeenCalledTimes(1)
+    setMark('2')
+    await jest.advanceTimersByTimeAsync(100)
+    await expect(pending).resolves.toBe('fresh')
+
+    const gone = answer(lost)
+    const failed = expect(postRefresh(gone.client)).rejects.toThrow('request failed')
+    await jest.advanceTimersByTimeAsync(31_000)
+    await failed
+    expect(gone.adapter).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('singleFlight', () => {
   it('shares one in-flight promise and starts a new one after it settles', async () => {
     let calls = 0
