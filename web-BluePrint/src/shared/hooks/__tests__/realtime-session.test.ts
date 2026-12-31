@@ -46,11 +46,15 @@ const event = (id: string, tenantId = 'tenant-a'): WireEvent => ({
 })
 
 describe('RealtimeSession', () => {
-  it('loads missed events on connect and does not deliver them twice', async () => {
+  it('loads missed events once the server has accepted the token, and does not deliver them twice', async () => {
     const box = harness()
     box.setMissed([event('1'), event('2')])
     box.session.start('token-a')
     box.sockets[0].fire('connect')
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(box.received).toEqual([]) // the server does not listen for 'replay' yet
+    box.sockets[0].fire('connected', { timestamp: '2026-06-01T00:00:00.000Z' })
     await Promise.resolve()
     await Promise.resolve()
     expect(box.received.map((item) => item.id)).toEqual(['1', '2'])
@@ -63,9 +67,8 @@ describe('RealtimeSession', () => {
     box.session.start('token-a')
     const replay = jest.fn(async () => [] as WireEvent[])
     box.sockets[0].replay = replay
-    box.sockets[0].fire('connect')
     box.sockets[0].fire('connected', { timestamp: '2026-06-01T00:00:00.000Z' })
-    box.sockets[0].fire('connect')
+    box.sockets[0].fire('connected', { timestamp: '2026-06-01T00:05:00.000Z' })
     expect(replay.mock.calls).toEqual([[{ at: null, id: null }], [{ at: '2026-06-01T00:00:00.000Z', id: null }]])
   })
 

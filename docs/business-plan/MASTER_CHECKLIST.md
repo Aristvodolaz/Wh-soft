@@ -56,7 +56,7 @@
 | W8A-2 Приёмка в браузере | 08/12, qa | `QA_ACCEPTANCE.md` | W8B–W9C | Сценарии после прежнего прогона пройдены | TODO | |
 | W8B Прогноз обнуления | 04, forecast | `modules/optimization`, `FORECAST_ACCURACY_REPORT.md` | — | Сравнение моделей на контрольной выборке, проверка истории клиента | IMPLEMENTED | `fe6d0d82`; ревью нашло P1, исправляется |
 | W8C Android и погрузка | 03/07, android | `android-BluePrint`, `ANDROID_FIELD_TESTS.md` | — | Смена против сервера выполнена, SQLite проверен, набор для полевых испытаний готов | IMPLEMENTED | `da2343ea`…`b71197f6`, `3a27ef8c`; замечания ревью исправляются |
-| W8D Безопасность и эксплуатация | 09/10, devops | `websocket`, `auth`, `deploy`, `SECURITY_REPORT.md` | — | Токена нет в URL, зависимости и копии проверены | IMPLEMENTED | `232f1091`…`e45df978`, `acf7cbfb`; ревью идёт |
+| W8D Безопасность и эксплуатация | 09/10, devops | `websocket`, `auth`, `deploy`, `SECURITY_REPORT.md` | — | Токена нет в URL, зависимости и копии проверены | IMPLEMENTED | `232f1091`…`e45df978`, `acf7cbfb`; замечания ревью исправлены |
 | W9A Склад и интерфейсы | 01/05, license | `inventory`, `warehouse`, импорт CSV | — | Занятость ячейки равна остатку, задания не заводят в тупик | IMPLEMENTED | `55878eb3`, `9b195b61`, `16b0a9fa`; ревью идёт |
 | W9B-1 Три месяца → 30 дней | оркестратор | брендбук, `research/lead-generation` | — | Обещаний трёх месяцев нет | IMPLEMENTED | Брендбук в Git; `research` и русский брендбук только в рабочей папке |
 | W9B-2 Лицензирование | 11, license | `modules/licensing`, `LICENSING.md` | — | Все случаи проверены на временных ключах | IMPLEMENTED | `e3e7d1b6`; рабочий ключ BLOCKED_EXTERNAL |

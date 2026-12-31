@@ -104,7 +104,7 @@ PostgreSQL 16 и Redis 7 идут в контейнерах, ставить их
 ```
 docker compose stop proxy api
 docker compose exec backup createdb wms_before
-docker compose exec backup pg_restore --enable-row-security --no-owner --exit-on-error -d wms_before /backups/<файл>.dump
+docker compose exec backup pg_restore --enable-row-security --no-owner --no-acl --exit-on-error -d wms_before /backups/<файл>.dump
 docker compose down
 ```
 

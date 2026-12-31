@@ -78,6 +78,24 @@ describe('useWmsWebSocket', () => {
     expect(events).toEqual(['inventory.changed', 'tasks.changed', 'orders.changed'])
   })
 
+  it('asks for a new token again when the server was busy, but not after a refusal', async () => {
+    refresh.mockRejectedValueOnce({ response: { status: 503 } }).mockRejectedValueOnce({ response: { status: 401 } })
+    signIn(token('old', -10))
+    render(<Listener />)
+    act(() => sockets[0].fire('disconnect', 'io server disconnect'))
+    const pass = async (ms: number) => {
+      jest.advanceTimersByTime(ms)
+      await Promise.resolve() // the refresh fails
+      await Promise.resolve() // and is handled
+    }
+    await pass(5_000)
+    expect(refresh).toHaveBeenCalledTimes(1)
+    await pass(60_000)
+    expect(refresh).toHaveBeenCalledTimes(2)
+    await pass(300_000)
+    expect(refresh).toHaveBeenCalledTimes(2)
+  })
+
   it('tries a refused valid token again in a minute, and never after sign-out', () => {
     signIn(token('valid', 3600))
     render(<Listener />)

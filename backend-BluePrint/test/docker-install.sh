@@ -101,7 +101,7 @@ copy=$(docker compose exec -T backup sh -c 'ls /copy/*.dump | tail -n 1' | tr -d
 sql wms_db "UPDATE warehouses SET code = 'CHANGED-AFTER-COPY'" # proves that the data below comes from the copy
 expect 'the second copy has its checksum' "$(docker compose exec -T backup sh -c 'cd /copy && sha256sum -c ./*.sha256 | grep -vc OK' | tr -d '\r')" 0
 docker compose exec -T backup createdb wms_restored
-docker compose exec -T backup pg_restore --enable-row-security --no-owner --exit-on-error -d wms_restored "$copy"
+docker compose exec -T backup pg_restore --enable-row-security --no-owner --no-acl --exit-on-error -d wms_restored "$copy"
 sed -i 's|^DB_NAME=.*|DB_NAME=wms_restored|' .env
 docker compose up -d --wait --wait-timeout 300
 login 'after restore'

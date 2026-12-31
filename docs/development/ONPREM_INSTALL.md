@@ -85,4 +85,4 @@ docker compose exec backup createdb wms_restored
 docker compose exec backup pg_restore --enable-row-security --no-owner --no-acl --exit-on-error -d wms_restored /backups/<файл>.dump
 ```
 
-Затем укажите `DB_NAME=wms_restored` в `.env` и выполните `docker compose up -d --wait`. Служба `migrate` сама выдаст права роли API. Без `--no-acl` восстановление на новом сервере остановится с ошибкой `role ... does not exist`, если там другое имя `DB_USER`.
+Затем укажите `DB_NAME=wms_restored` в `.env` и выполните `docker compose up -d --wait`. Служба `migrate` сама выдаст права роли API. Права, которые вы вручную выдали другим ролям, выдайте заново. Без `--no-acl` восстановление на новом сервере остановится с ошибкой `role ... does not exist`, если там другое имя `DB_USER`.

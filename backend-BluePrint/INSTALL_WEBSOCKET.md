@@ -26,13 +26,7 @@ cd d:\BluePrint\backend-BluePrint
 yarn add @nestjs/websockets@^10.0.0 @nestjs/platform-socket.io@^10.0.0 socket.io@^4.7.0
 ```
 
-### Step 3: Delete temporary type file
-After successful installation, delete:
-```
-src/infrastructure/websocket/types.d.ts
-```
-
-### Step 4: Restart the backend
+### Step 3: Restart the backend
 ```bash
 npm run start:dev
 ```

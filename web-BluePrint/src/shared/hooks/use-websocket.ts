@@ -65,17 +65,26 @@ function sharedSession(): RealtimeSession {
     (url, opts) => {
       const socket = io(url, { ...opts, transports: ['websocket'] })
       let retry: ReturnType<typeof setTimeout> | undefined
+      let closed = false
+      /** The new token opens a new socket. A refused refresh signs out; any other failure is worth another try. */
+      const renew = (delay: number) => {
+        retry = setTimeout(() => {
+          refreshAccessToken().catch((error: { response?: { status?: number } }) => {
+            if (!closed && error?.response?.status !== 401) renew(REFUSED_RETRY_MS)
+          })
+        }, delay)
+      }
       socket.on('disconnect', (reason) => {
         globalStatus = 'disconnected'
         dropped = true
         // Socket.IO does not come back by itself when the server closed the connection.
         if (reason !== 'io server disconnect') return
-        retry = useAuthStore.getState().isAuthenticated()
-          ? setTimeout(() => socket.connect(), REFUSED_RETRY_MS)
-          : setTimeout(() => void refreshAccessToken().catch(() => undefined), EXPIRED_RETRY_MS) // the new token opens a new socket
+        if (useAuthStore.getState().isAuthenticated()) retry = setTimeout(() => socket.connect(), REFUSED_RETRY_MS)
+        else renew(EXPIRED_RETRY_MS)
       })
       // Sent only after the token is accepted; 'connect' comes before the check.
       socket.on('connected', () => {
+        globalStatus = 'connected'
         // These messages are not kept on the server: after a break read the data again.
         if (!dropped) return
         dropped = false
@@ -86,12 +95,10 @@ function sharedSession(): RealtimeSession {
       })
       return {
         on(event, cb) {
-          socket.on(event, (payload?: unknown) => {
-            if (event === 'connect') globalStatus = 'connected'
-            cb(payload)
-          })
+          socket.on(event, cb)
         },
         disconnect() {
+          closed = true
           globalStatus = 'disconnected'
           clearTimeout(retry)
           socket.disconnect()
