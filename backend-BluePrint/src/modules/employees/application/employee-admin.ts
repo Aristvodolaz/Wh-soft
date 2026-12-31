@@ -146,6 +146,13 @@ export async function createEmployee(
   if (input.password.length < 8)
     throw AppException.unprocessable('Password must be at least 8 characters');
   const email = input.email.trim().toLowerCase();
+  const emailTaken = () => AppException.alreadyExists('Email is already used in this tenant');
+  // Asked first: the plan limit trigger runs before the unique index and would answer instead of it.
+  const known = await sql.query(`SELECT 1 FROM users WHERE tenant_id = $1 AND email = $2`, [
+    input.tenantId,
+    email,
+  ]);
+  if ((known as unknown[]).length) throw emailTaken();
   const passwordHash = await bcrypt.hash(input.password, 12);
   const pinHash = input.pin ? await bcrypt.hash(input.pin, 10) : null;
   const inserted = (await sql.query(
@@ -165,7 +172,7 @@ export async function createEmployee(
       input.allowed ?? null,
     ],
   )) as Array<{ id: string }>;
-  if (!inserted.length) throw AppException.conflict('Email is already used in this tenant');
+  if (!inserted.length) throw emailTaken();
   await sql.query(
     `INSERT INTO employee_warehouses (tenant_id, user_id, warehouse_id) VALUES ($1, $2, $3)`,
     [input.tenantId, input.id, input.warehouseId],
@@ -349,6 +356,7 @@ export async function activateEmployee(
   });
 }
 
+/** A new PIN ends every session opened with the old one. Sessions opened with a password stay. */
 export async function setEmployeePin(
   sql: Sql,
   input: {
@@ -367,6 +375,12 @@ export async function setEmployeePin(
     [input.userId, input.tenantId, pinHash],
   )) as unknown[];
   if (!updated.length) throw AppException.notFound('Employee', input.userId);
+  // A session that does not say how it was opened may be a PIN one.
+  await sql.query(
+    `UPDATE user_sessions SET revoked_at = now()
+     WHERE user_id = $1 AND tenant_id = $2 AND revoked_at IS NULL AND pin IS DISTINCT FROM false`,
+    [input.userId, input.tenantId],
+  );
   await audit(sql, {
     tenantId: input.tenantId,
     actorId: input.actorId,

@@ -13,6 +13,8 @@ import { hungarian } from './hungarian';
 
 // ── Types ───────────────────────────────────────────────────────────────────────
 
+const METRES = new Intl.NumberFormat('ru-RU');
+
 export interface SlotCell {
   cellId: string;
   code: string;
@@ -444,7 +446,7 @@ export function planSlotting(input: SlottingInput): SlottingPlan {
       now.hard[0]?.message ?? (misplaced[i] && 'тяжёлый товар переезжает на безопасную высоту'),
       closer > 0 &&
         classified[i].item.picks > 0 &&
-        `ближе к отгрузке на ${round(closer).toLocaleString('ru-RU')} м`,
+        `ближе к отгрузке на ${METRES.format(round(closer))} м`,
       ZONE_EFFORT[will] < ZONE_EFFORT[was] &&
         `${ZONE_NAME[will][0]} зона вместо ${ZONE_NAME[was][1]}`,
     ].filter(Boolean);

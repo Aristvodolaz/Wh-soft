@@ -27,13 +27,19 @@ describe('WebSocket isolation', () => {
   );
 
   type Client = Parameters<WmsWebSocketGateway['handleConnection']>[0] & { got: string[] };
-  async function connect(sid: string, tenantId: string, row: object): Promise<Client> {
+  async function connect(
+    sid: string,
+    tenantId: string,
+    row: object,
+    extra: { pin?: boolean; connected?: boolean } = {},
+  ): Promise<Client> {
     access[sid] = { ...ACCESS, ...row };
     const got: string[] = [];
     const client = {
       id: sid,
       got,
-      handshake: { auth: { token: JSON.stringify({ sid, sub: sid, tenantId }) } },
+      connected: extra.connected ?? true,
+      handshake: { auth: { token: JSON.stringify({ sid, sub: sid, tenantId, pin: extra.pin }) } },
       emit: (name: string, event: { id: string }) => name === 'event' && got.push(event.id),
       on: jest.fn(),
       disconnect: jest.fn(),
@@ -122,5 +128,21 @@ describe('WebSocket isolation', () => {
     await gateway.recheckAccess();
     expect(clients.allA.disconnect).toHaveBeenCalled();
     expect(clients.wh1A.disconnect).not.toHaveBeenCalled();
+  });
+
+  it('a PIN session of an employee who became a manager closes, as it does over HTTP', async () => {
+    const worker = await connect('pin-a', A, { role: 'WORKER' }, { pin: true });
+    expect(worker.disconnect).not.toHaveBeenCalled();
+    access['pin-a'] = { ...ACCESS, role: 'MANAGER' };
+    await gateway.recheckAccess();
+    expect(worker.disconnect).toHaveBeenCalled();
+    gateway.handleDisconnect(worker);
+  });
+
+  it('a client that left during the check is not kept in the list', async () => {
+    const list = (gateway as unknown as { connectedClients: Map<string, unknown> })
+      .connectedClients;
+    await connect('gone-a', A, {}, { connected: false });
+    expect(list.has('gone-a')).toBe(false);
   });
 });

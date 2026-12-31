@@ -155,7 +155,6 @@ export async function applyReceipt(
       ),
     );
     inventoryItemId = saved[0].id;
-    if (input.cellId) await markOccupied(sql, input.tenantId, input.cellId);
     await sql.query(
       `INSERT INTO inventory_movements (
          id, tenant_id, warehouse_id, product_id, inventory_item_id, to_cell_id,
@@ -223,7 +222,14 @@ export async function completeSupply(
      LIMIT 1`,
     [input.orderId, input.tenantId],
   );
-  if (open.length > 0) return false;
+  if (open.length > 0) {
+    // The exchange feed follows orders.updated_at.
+    await sql.query(`UPDATE orders SET updated_at = now() WHERE id = $1 AND tenant_id = $2`, [
+      input.orderId,
+      input.tenantId,
+    ]);
+    return false;
+  }
   await sql.query(
     `UPDATE orders SET status = 'DELIVERED', delivered_at = now()
      WHERE id = $1 AND tenant_id = $2 AND type = 'INBOUND' AND status = 'CONFIRMED'`,
@@ -350,13 +356,6 @@ export async function assertCellAccepts(
   if (refusal) throw AppException.unprocessable(refusal);
 }
 
-async function markOccupied(sql: Sql, tenantId: string, cellId: string): Promise<void> {
-  await sql.query(`UPDATE cells SET is_occupied = true WHERE id = $1 AND tenant_id = $2`, [
-    cellId,
-    tenantId,
-  ]);
-}
-
 /**
  * Move a whole stock row into a cell without changing its total quantity, and record the TRANSFER.
  * Placing it again into the same cell changes nothing, so a repeated command adds no movement.
@@ -428,16 +427,6 @@ export async function applyPlace(
       input.inventoryItemId,
       input.tenantId,
     ]);
-  }
-  await markOccupied(sql, input.tenantId, input.cellId);
-  if (item.cell_id) {
-    await sql.query(
-      `UPDATE cells c SET is_occupied = EXISTS (
-         SELECT 1 FROM inventory_items i
-         WHERE i.cell_id = c.id AND i.tenant_id = c.tenant_id AND i.quantity > 0
-       ) WHERE c.id = $1 AND c.tenant_id = $2`,
-      [item.cell_id, input.tenantId],
-    );
   }
   await sql.query(
     `INSERT INTO inventory_movements (

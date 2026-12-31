@@ -21,4 +21,8 @@ export class UserSession extends BaseEntity {
 
   @Column({ name: 'revoked_at', type: 'timestamptz', nullable: true })
   revokedAt: Date | null;
+
+  /** Opened with a PIN. Null: opened by a version that did not store it, known after the next refresh. */
+  @Column({ type: 'boolean', nullable: true })
+  pin: boolean | null;
 }

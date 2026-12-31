@@ -5,10 +5,10 @@ function asResponse(config: InternalAxiosRequestConfig, status: number, data: un
   return { data, status, statusText: String(status), headers: {}, config }
 }
 
-function httpError(config: InternalAxiosRequestConfig, status: number): AxiosError {
+function httpError(config: InternalAxiosRequestConfig, status: number, data: unknown = {}): AxiosError {
   const error = new AxiosError('request failed')
   error.config = config
-  error.response = asResponse(config, status, {})
+  error.response = asResponse(config, status, data)
   return error
 }
 
@@ -113,14 +113,34 @@ describe('postRefresh (cookie mode)', () => {
     expect(header(seen as InternalAxiosRequestConfig)).toBe('')
   })
 
-  it('retries once after a lost rotation race when Web Locks are unavailable', async () => {
+  it('ends at once when the session is over, and gives up on a race before the server calls it reuse', async () => {
+    jest.useFakeTimers()
+    try {
+      for (const [code, expected] of [['UNAUTHORIZED', 1], ['REFRESH_ROTATED', 4]] as const) {
+        const refresh = axios.create()
+        let calls = 0
+        refresh.defaults.adapter = async (config) => {
+          calls += 1
+          throw httpError(config, 401, { code })
+        }
+        const failed = expect(postRefresh(refresh)).rejects.toThrow('request failed')
+        await jest.advanceTimersByTimeAsync(4_000)
+        await failed
+        expect(calls).toBe(expected)
+      }
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it('retries after a lost rotation race when Web Locks are unavailable', async () => {
     jest.useFakeTimers()
     try {
       const refresh = axios.create()
       let calls = 0
       refresh.defaults.adapter = async (config) => {
         calls += 1
-        if (calls === 1) throw httpError(config, 401)
+        if (calls === 1) throw httpError(config, 401, { code: 'REFRESH_ROTATED' })
         return asResponse(config, 200, { data: { accessToken: 'winner' } })
       }
       const pending = postRefresh(refresh)

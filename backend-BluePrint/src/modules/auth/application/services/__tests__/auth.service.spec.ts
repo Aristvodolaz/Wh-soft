@@ -491,6 +491,7 @@ describe('AuthService', () => {
       const denied = [first, second].filter((item) => item.status === 'rejected');
       expect(ok).toHaveLength(1);
       expect(denied).toHaveLength(1);
+      expect(denied[0]).toMatchObject({ reason: { code: 'REFRESH_ROTATED' } });
       expect(sessions.rows.get('session-1')?.revokedAt).toBeNull();
     });
 

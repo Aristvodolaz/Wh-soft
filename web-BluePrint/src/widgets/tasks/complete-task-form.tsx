@@ -9,6 +9,7 @@ import { errorMessage } from '@/features/micro/lib/format'
 import { useTaskTransition } from '@/features/tasks/api/use-tasks'
 import { formatDate } from '@/shared/lib/format'
 import { Button } from '@/shared/ui/button'
+import { ConfirmDialog } from '@/shared/ui/confirm-dialog'
 import { Input } from '@/shared/ui/input'
 import { Modal } from '@/shared/ui/modal'
 import { Select } from '@/shared/ui/select'
@@ -18,10 +19,35 @@ const TEXT: Partial<Record<TaskType, { title: string; quantity: string; submit: 
   [TaskType.PUT_AWAY]: { title: 'Завершить размещение', quantity: 'Количество', submit: 'Разместить' },
   [TaskType.RECEIVE]: { title: 'Завершить приёмку', quantity: 'Принято', submit: 'Принять' },
   [TaskType.COUNT]: { title: 'Завершить пересчёт', quantity: 'Пересчитано', submit: 'Записать' },
+  [TaskType.TRANSFER]: { title: 'Завершить перемещение', quantity: 'Перемещено', submit: 'Переместить' },
+  [TaskType.REPLENISH]: { title: 'Завершить пополнение', quantity: 'Перемещено', submit: 'Переместить' },
 }
 
-/** The server finishes these only with what was scanned: goods, a cell, a quantity. */
-export const needsScan = (task: Task) => task.type in TEXT
+const isMove = (task: Task) => task.type === TaskType.TRANSFER || task.type === TaskType.REPLENISH
+
+/** The server closes such a task without touching the stock, so whoever closes it must know. */
+function postsNothing(task: Task): string | null {
+  const item = task.metadata?.inventoryItemId
+  if (isMove(task) && !(task.quantity && (item || (task.productId && task.toCellId))))
+    return 'В задании не указано, какой товар и куда переместить. Остатки не изменятся: переместите товар в разделе «Остатки».'
+  if (task.type === TaskType.PICK && !(task.quantity && task.orderId && item))
+    return 'В задании не указан товар заказа. Остатки и заказ не изменятся: отбор проведите на экране заказа или на терминале.'
+  return null
+}
+
+/** Why the server would refuse this task whatever is entered here. */
+function cannotFinish(task: Task): string | null {
+  // Every box of a planned load is marked on the terminal.
+  if (task.type === TaskType.LOAD && task.metadata?.loadingPlan)
+    return 'Погрузку по схеме завершают на терминале, отметив каждое место. Если терминал недоступен или схема не читается, отмените задание и рассчитайте погрузку заново.'
+  if (isMove(task) && task.quantity && task.metadata?.inventoryItemId && !task.toCellId)
+    return 'В задании не указана ячейка, куда переместить товар, поэтому завершить его нельзя. Отмените задание и переместите товар в разделе «Остатки».'
+  return null
+}
+
+/** Finishing these takes more than a click: a scan, or a word about what will not happen. A move of a known stock row takes only a click. */
+export const needsScan = (task: Task) =>
+  !!cannotFinish(task) || !!postsNothing(task) || (task.type in TEXT && !(isMove(task) && task.metadata?.inventoryItemId))
 
 /** Where the goods lie and which of them; without the stock, so that a count stays a count. */
 const place = (item: InventoryItem, scan?: { name?: string; cellCode?: string }) =>
@@ -33,10 +59,41 @@ const place = (item: InventoryItem, scan?: { name?: string; cellCode?: string })
     item.expiryDate && `до ${formatDate(item.expiryDate)}`,
   ].filter(Boolean).join(', ')
 
+interface CompleteTaskFormProps {
+  task: Task
+  onClose: () => void
+}
+
+export function CompleteTaskForm({ task, onClose }: CompleteTaskFormProps) {
+  const { complete } = useTaskTransition()
+  const warning = postsNothing(task)
+  const refusal = cannotFinish(task)
+  if (refusal)
+    return (
+      <Modal open onClose={onClose} title={`Завершить: ${task.title}`}>
+        <p className="p-6 text-sm text-[color:var(--ds-color-text-primary)]">{refusal}</p>
+      </Modal>
+    )
+  if (!warning) return <ScanForm task={task} onClose={onClose} />
+  return (
+    <ConfirmDialog
+      open
+      title={`Завершить: ${task.title}`}
+      confirmLabel="Завершить без проводки"
+      onConfirm={() => complete.mutate({ id: task.id })}
+      onClose={onClose}
+    >
+      {warning}
+    </ConfirmDialog>
+  )
+}
+
 /** Finishes a task like the terminal does: codes of the goods and the cell, then the same command with the same checks. */
-export function CompleteTaskForm({ task, onClose }: { task: Task; onClose: () => void }) {
+function ScanForm({ task, onClose }: CompleteTaskFormProps) {
   const { complete } = useTaskTransition()
   const text = TEXT[task.type]!
+  // The task names the goods and the destination; the scan is for goods that lie in several places.
+  const moving = isMove(task)
   const counting = task.type === TaskType.COUNT
   const receiving = task.type === TaskType.RECEIVE
   const asksGoods = receiving ? !task.productId : counting || !task.metadata?.inventoryItemId
@@ -55,7 +112,7 @@ export function CompleteTaskForm({ task, onClose }: { task: Task; onClose: () =>
   const limit = counting || (receiving && task.orderId) ? undefined : (task.quantity ?? item?.quantity)
   const amount = Number(quantity)
   const valid = quantity !== '' && Number.isInteger(amount) && amount >= (counting ? 0 : 1) && (limit === undefined || amount <= limit)
-  const ready = valid && (counting || !!cell) && (!asksGoods || !!(receiving ? product : item))
+  const ready = valid && (counting || moving || !!cell) && (!asksGoods || moving || !!(receiving ? product : item))
 
   const onGoods = async (code: string) => {
     setProduct(null)
@@ -71,7 +128,11 @@ export function CompleteTaskForm({ task, onClose }: { task: Task; onClose: () =>
       }
       const from = task.fromCellId ?? (counting ? task.toCellId : undefined)
       const items = (scan.inventoryItems ?? []).filter(
-        (i) => (!task.productId || i.productId === task.productId) && (!from || i.cellId === from) && (counting || i.quantity > 0),
+        (i) =>
+          (!task.productId || i.productId === task.productId) &&
+          (!from || i.cellId === from) &&
+          !(moving && i.cellId === task.toCellId) &&
+          (counting || i.quantity > 0),
       )
       if (!items.length) return setGoodsError(`Нет подходящего товара на складе: ${code}`)
       setFound({ items, name: scan.product?.name, cellCode: scan.cellCode })
@@ -130,14 +191,14 @@ export function CompleteTaskForm({ task, onClose }: { task: Task; onClose: () =>
                 {product || item ? (
                   <><Package aria-hidden className="h-4 w-4 shrink-0" /> Выбран товар: {product?.name ?? place(item!, found ?? undefined)}</>
                 ) : (
-                  !goodsError && 'Товар ещё не выбран'
+                  !goodsError && (moving ? 'Скан нужен, только если товар лежит в нескольких местах или партиями' : 'Товар ещё не выбран')
                 )}
               </p>
             )}
             {goodsError && <p role="alert" className="text-sm text-[color:var(--ds-color-status-danger-text)]">{goodsError}</p>}
           </>
         )}
-        {!counting && (
+        {!counting && !moving && (
           <>
             <BarcodeScanner
               label={asksGoods ? 'Ячейка, куда поставили' : 'Ячейка'}
@@ -164,7 +225,9 @@ export function CompleteTaskForm({ task, onClose }: { task: Task; onClose: () =>
           helperText={
             task.type === TaskType.PUT_AWAY && task.quantity != null && !asksGoods
               ? `В задании: ${task.quantity}. Если разместить меньше, на остаток появится новое задание.`
-              : task.quantity != null ? `В задании: ${task.quantity}` : undefined
+              : moving
+                ? `В задании: ${task.quantity}. Если переместить меньше, задание на остаток не появится.`
+                : task.quantity != null ? `В задании: ${task.quantity}` : undefined
           }
           value={quantity}
           onChange={(e) => setQuantity(e.target.value)}

@@ -49,6 +49,10 @@ function parseTtlToSeconds(value: string): number {
   }
 }
 
+/** The web waits for the cookie of the winner on this code; any other 401 ends the session. */
+const refreshRaceLost = () =>
+  new AppException('REFRESH_ROTATED', 'Refresh already rotated', HttpStatus.UNAUTHORIZED);
+
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
@@ -175,6 +179,7 @@ export class AuthService {
       userId: user.id,
       refreshHash: digestRefreshToken(tokens.refreshToken),
       expiresAt: new Date(Date.now() + parseTtlToSeconds(this.sessionTtl(pin)) * 1000),
+      pin,
     });
     await this.userRepository.updateLastLogin(user.id);
 
@@ -196,7 +201,7 @@ export class AuthService {
       throw AppException.unauthorized('Session is no longer valid');
     }
     if (decision === 'race') {
-      throw AppException.unauthorized('Refresh already rotated');
+      throw refreshRaceLost();
     }
     if (decision === 'reuse') {
       this.logger.warn(`Refresh token reuse for session ${session.id}`);
@@ -224,6 +229,7 @@ export class AuthService {
       presentedHash,
       digestRefreshToken(tokens.refreshToken),
       new Date(Date.now() + parseTtlToSeconds(this.sessionTtl(pin)) * 1000),
+      pin,
     );
     if (rotated) return tokens;
 
@@ -233,7 +239,7 @@ export class AuthService {
       await this.sessions.revoke(session.id);
       throw AppException.unauthorized('Refresh token reuse detected. Please log in again.');
     }
-    throw AppException.unauthorized('Refresh already rotated');
+    throw refreshRaceLost();
   }
 
   /** Revoke the caller's session. Other devices stay signed in. */

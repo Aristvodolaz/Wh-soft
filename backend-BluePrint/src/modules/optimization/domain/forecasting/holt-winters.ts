@@ -10,11 +10,24 @@
  * α (and γ) are NOT constants: for every series they are chosen by minimising
  * the mean squared one-step-ahead error over the training window (default 90 d).
  * Search = coarse grid + fine local refinement.
+ *
+ * An experiment, off in the live forecast (`rareShift`): goods sold on fewer than 40 % of days get a slow rate
+ * instead (Teunter–Syntetos–Babai, tsb() below), as long as the last days look like the ones before.
  */
 
 const EPS = 1e-6;
 /** A weekday below this share of the usual demand is a day off: its sales say nothing about the level. */
 const DAY_OFF = 0.05;
+
+/** Chosen on invented data: docs/business-plan/FORECAST_ACCURACY_REPORT.md. */
+const SPARSE_SHARE = 0.4;
+const SPARSE_SALES = 8;
+const TSB_SIZE = 0.1;
+const TSB_CHANCE = 0.05;
+/** Limit for the experiment; the accuracy check shows it next to the live forecast. */
+export const RARE_SHIFT = 2;
+/** 90 % quantile: the demand a refill has to be ready for. */
+export const Z_90 = 1.2816;
 
 export interface FitOptions {
   /** Season length in observations (7 = weekly seasonality on daily data). */
@@ -23,6 +36,11 @@ export interface FitOptions {
   window?: number;
   /** Seasonal model must beat the non-seasonal one by this factor to be used. */
   seasonalityGain?: number;
+  /**
+   * How many standard errors the last days may differ from the ones before for the method of rare sales to be used.
+   * Default 0: the method is off until the history of a client proves it better.
+   */
+  rareShift?: number;
 }
 
 export interface HoltWintersFit {
@@ -215,14 +233,75 @@ function tune(
   };
 }
 
+/**
+ * Teunter–Syntetos–Babai for rare sales: the size of a sale (updated on sales) times the chance of a sale
+ * (updated every day, so the forecast fades when the sales stop; Croston's does not).
+ */
+function tsb(y: number[], warm: number): RunResult {
+  const start = y.slice(0, 28);
+  const sold = start.filter((v) => v > 0);
+  let chance = sold.length / start.length;
+  let size = mean(sold);
+  const errors: number[] = [];
+  y.forEach((v, t) => {
+    if (t >= warm) errors.push(v - chance * size);
+    chance += TSB_CHANCE * ((v > 0 ? 1 : 0) - chance);
+    if (v > 0) size += TSB_SIZE * (v - size);
+  });
+  return { mse: mean(errors.map((e) => e * e)), level: chance * size, seasonal: [1], errors };
+}
+
+/** From the first sale on: the days before it say nothing. */
+const sinceFirstSale = (y: number[]) => y.slice(y.findIndex((v) => v > 0));
+
+/** Is the sum of the last days what the days before them promise? Any doubt leaves the product to smoothing. */
+function steady(y: number[], shift: number): boolean {
+  return [3, 7, 14, 28].every((k) => {
+    const before = y.slice(0, -k);
+    if (before.length < k) return true;
+    const usual = mean(before);
+    const std = Math.sqrt(mean(before.map((v) => (v - usual) ** 2)));
+    return Math.abs(mean(y.slice(-k)) - usual) <= (shift * std) / Math.sqrt(k);
+  });
+}
+
+/** The same method for any product; only the accuracy check asks for it. */
+export const tsbRate = (y: number[]): number => tsb(sinceFirstSale(y), 0).level;
+
+/** Croston with the Syntetos–Boylan correction: size and interval change only on sales. For the accuracy check. */
+export function crostonSba(y: number[], alpha = 0.05): number {
+  const at = y.flatMap((v, i) => (v > 0 ? [i] : []));
+  if (!at.length) return 0;
+  const first = at.slice(0, 4);
+  let size = mean(first.map((i) => y[i]));
+  let interval = (first[first.length - 1] + 1) / first.length;
+  let last = -1;
+  for (const i of at) {
+    size += alpha * (y[i] - size);
+    interval += alpha * (i - last - interval);
+    last = i;
+  }
+  return ((1 - alpha / 2) * size) / interval;
+}
+
+/** Whether the experiment takes the product; `y` holds no negative values. */
+export function isRare(y: number[], shift: number): boolean {
+  if (shift <= 0) return false;
+  const sales = y.filter((v) => v > 0).length;
+  // Counted from the first sale: a new product sold every day is not a rare one.
+  const known = sinceFirstSale(y);
+  return sales >= SPARSE_SALES && sales / known.length < SPARSE_SHARE && steady(known, shift);
+}
+
 export function fitHoltWinters(series: number[], opts: FitOptions = {}): HoltWintersFit {
   const m = opts.seasonLength ?? 7;
   const window = opts.window ?? 90;
   const y = series.slice(-window).map((v) => (Number.isFinite(v) && v > 0 ? v : 0));
   const n = y.length;
   // With fewer than three sales per weekday the indices mostly repeat chance, so the proof must be stronger.
-  const sparse = y.filter((v) => v > 0).length < 3 * m;
-  const gain = opts.seasonalityGain ?? (sparse ? 0.5 : 0.9);
+  const sales = y.filter((v) => v > 0).length;
+  const sparse = isRare(y, opts.rareShift ?? 0);
+  const gain = opts.seasonalityGain ?? (sparse || sales < 3 * m ? 0.5 : 0.9);
 
   if (n === 0) {
     return {
@@ -253,6 +332,11 @@ export function fitHoltWinters(series: number[], opts: FitOptions = {}): HoltWin
       chosen = seas;
       seasonalityUsed = true;
     }
+  }
+
+  if (sparse && !seasonalityUsed) {
+    const known = sinceFirstSale(y);
+    chosen = { ...plain, alpha: TSB_SIZE, res: tsb(known, Math.min(warm, known.length - 1)) };
   }
 
   const { res } = chosen;

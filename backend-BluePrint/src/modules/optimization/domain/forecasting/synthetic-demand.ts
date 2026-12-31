@@ -1,7 +1,7 @@
 import { addDays } from './demand-history';
 
 /** Deterministic generator (mulberry32): the same seed always gives the same numbers. */
-function rng(seed: number): () => number {
+export function rng(seed: number): () => number {
   let a = seed | 0;
   return () => {
     a = (a + 0x6d2b79f5) | 0;

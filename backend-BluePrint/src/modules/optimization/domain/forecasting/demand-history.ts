@@ -31,7 +31,7 @@ const DAY_MS = 86_400_000;
 export const addDays = (day: string, n: number): string =>
   new Date(Date.parse(day) + n * DAY_MS).toISOString().slice(0, 10);
 
-function splitLine(line: string, delimiter: string): string[] {
+export function splitLine(line: string, delimiter: string): string[] {
   const cells: string[] = [];
   let cell = '';
   let quoted = false;
@@ -52,7 +52,7 @@ function splitLine(line: string, delimiter: string): string[] {
 }
 
 /** YYYY-MM-DD or DD.MM.YYYY; null when the date does not exist in the calendar. */
-function parseDay(raw: string): string | null {
+export function parseDay(raw: string): string | null {
   const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
   const local = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(raw);
   const day = iso ? raw : local ? `${local[3]}-${local[2]}-${local[1]}` : null;
@@ -61,13 +61,20 @@ function parseDay(raw: string): string | null {
   return !Number.isNaN(time) && new Date(time).toISOString().slice(0, 10) === day ? day : null;
 }
 
-function parseQuantity(raw: string): number | null {
+export function parseQuantity(raw: string): number | null {
   const text = raw.replace(/[\s\u00a0\u202f]/g, '').replace(',', '.');
   return /^\d{1,11}(\.\d+)?$/.test(text) ? Number(text) : null;
 }
 
-/** Excel in Russian saves CSV as windows-1251; everything else is UTF-8. */
+/** Excel in Russian saves CSV as windows-1251 and "Unicode text" as UTF-16; everything else is UTF-8. */
 export function decodeCsv(buffer: Uint8Array): string {
+  if (buffer[0] === 0xff && buffer[1] === 0xfe) return new TextDecoder('utf-16le').decode(buffer);
+  // Zero bytes: UTF-16 without its mark, or not a text at all.
+  if (buffer.subarray(0, 1000).includes(0)) {
+    throw new Error(
+      'Файл не читается. Сохраните его в Excel как «CSV UTF-8 (разделители — запятые)»',
+    );
+  }
   try {
     return new TextDecoder('utf-8', { fatal: true }).decode(buffer);
   } catch {

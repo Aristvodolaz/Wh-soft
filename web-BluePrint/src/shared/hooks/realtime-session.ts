@@ -48,11 +48,10 @@ export class RealtimeSession {
     this.socket?.disconnect()
     const socket = this.connect(this.url, { auth: { token }, reconnection: true })
     this.socket = socket
-    socket.on('connect', () => {
-      void this.pull()
-    })
-    // Server time of the connection: the point to catch up from when no event has come yet.
+    // Sent once the token is accepted: only then does the server listen for 'replay'.
     socket.on('connected', (payload) => {
+      void this.pull()
+      // Server time of the connection: the point to catch up from when no event has come yet.
       this.lastAt ??= (payload as { timestamp?: string } | undefined)?.timestamp ?? null
     })
     socket.on('event', (payload) => {

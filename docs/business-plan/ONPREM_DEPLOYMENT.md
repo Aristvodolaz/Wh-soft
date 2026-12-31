@@ -77,7 +77,7 @@ PostgreSQL 16 и Redis 7 идут в контейнерах, ставить их
 
 Восстановление идёт в новую базу, рабочая остаётся нетронутой. Команды: [ONPREM_INSTALL.md](../development/ONPREM_INSTALL.md#восстановление).
 
-На новом сервере сначала выполните установку (раздел 2, шаги 1–4) с сохранённым `.env`, положите файл копии в `BACKUP_DIR`, затем восстановите его теми же командами.
+На новом сервере сначала выполните установку (раздел 2, шаги 1–4) с сохранённым `.env`, положите в `BACKUP_DIR` файл копии и файл `.sha256` рядом с ним. Проверьте в этом каталоге `sha256sum -c <файл>.dump.sha256`, затем восстановите копию теми же командами. Верните тот же `TWO_FACTOR_KEY`: с другим ключом коды администраторов не подойдут, останутся только резервные.
 
 ## 5. Обновление
 
@@ -104,7 +104,7 @@ PostgreSQL 16 и Redis 7 идут в контейнерах, ставить их
 ```
 docker compose stop proxy api
 docker compose exec backup createdb wms_before
-docker compose exec backup pg_restore --enable-row-security --no-owner --exit-on-error -d wms_before /backups/<файл>.dump
+docker compose exec backup pg_restore --enable-row-security --no-owner --no-acl --exit-on-error -d wms_before /backups/<файл>.dump
 docker compose down
 ```
 

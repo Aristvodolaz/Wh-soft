@@ -96,7 +96,12 @@ class OfflineTaskController(
         return try {
             named(online.refreshTask(taskId).also { store.upsertIfNoOpenOps(it) })
         } catch (_: IOException) {
-            named(cached(taskId))
+            val saved = cached(taskId)
+            // The saved copy is the damaged one: showing it again in silence looks like a button that does nothing.
+            if (loadingPlanProblem(saved) != null) {
+                throw ApiException("Нет связи с сервером, схема погрузки не обновлена. Повторите, когда связь появится")
+            }
+            named(saved)
         }
     }
 

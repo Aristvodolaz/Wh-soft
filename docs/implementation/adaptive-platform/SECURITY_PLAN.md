@@ -88,9 +88,9 @@ Every other controller route requires an access token from the global guard, and
 
 ### 3.5 WebSocket
 
-- The socket.io handshake (`infrastructure/websocket/websocket.gateway.ts`) is not a Nest HTTP route, so the global guard does not apply. The gateway verifies the access token (`auth.token` or the legacy `?token=` query) and checks that the session is open and not revoked. Otherwise it disconnects the client.
+- The socket.io handshake (`infrastructure/websocket/websocket.gateway.ts`) is not a Nest HTTP route, so the global guard does not apply. The gateway verifies the access token (`auth.token` only; the legacy `?token=` query was removed on 2026-12-31) and checks that the session is open and not revoked. Otherwise it disconnects the client.
 - Proof: `test/auth-websocket.e2e-spec.ts` (no token, forged token and revoked session are refused. A valid token is accepted as a control). The test uses the Socket.IO polling transport over HTTP, because no socket client library is installed.
-- Risk: the legacy `?token=` query form puts a JWT in the URL. Proxy and access logs can record it. The web client currently sends `auth`. Removing the query form is a follow-up.
+- Risk: the legacy `?token=` query form puts a JWT in the URL. Proxy and access logs can record it. Closed on 2026-12-31: the query form is no longer accepted.
 
 ### 3.6 Swagger
 
@@ -107,7 +107,7 @@ Every other controller route requires an access token from the global guard, and
 2. `GET /metrics` depends on `METRICS_TOKEN` being set in each environment. Unset means closed. A leaked token is a full read of the metrics output, so rotate it like a credential.
 2a. Local `AuthGuard('jwt')` remains on every controller, so each request runs the JWT strategy (two user lookups, tenant and session) twice. Removing them is an owner decision per module. Global guard order: throttler first, then JWT.
 2b. The Redis-backed throttler runs before auth on every request. With Redis down, every route returns 500 (`MaxRetriesPerRequestError`), including public routes. This is availability, not an auth bypass.
-2c. The web client connects to the socket with `auth`, so the `?token=` query form can be removed (section 3.5).
+2c. The web client connects to the socket with `auth`, and the `?token=` query form was removed on 2026-12-31 (section 3.5).
 3. `sync.service.ts` `processOne` maps every error to `RETRY` / `TRANSIENT`. A permission denial for a WORKER OUTBOUND op from the handheld is therefore retried, and `halted` stops the rest of the batch. Owner fix: map `AppException` with status 403 to `REJECTED`. Not changed here (outside ownership).
 4. The write-off permission check reads the DB role on every move, which adds one query per move. Acceptable for now.
 5. Write-offs have no reason code (section 2).

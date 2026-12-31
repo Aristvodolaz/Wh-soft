@@ -9,6 +9,8 @@ import { ProductUnit, type InventoryItem } from '@/entities/inventory/types'
 import { LIST_CAP } from '@/shared/lib/all-pages'
 import InventoryAuditPage from '../page'
 
+// The rule is the same at any cut; drawing 2000 rows in jsdom takes longer than the test may wait.
+jest.mock('@/shared/lib/all-pages', () => ({ ...jest.requireActual('@/shared/lib/all-pages'), LIST_CAP: 20 }))
 jest.mock('@/features/inventory/api/use-inventory', () => ({
   ...jest.requireActual('@/features/inventory/api/use-inventory'),
   useInventory: jest.fn(),
@@ -116,7 +118,7 @@ describe('InventoryAuditPage search', () => {
     }
 
     search('far-1')
-    fireEvent.change(await screen.findByRole('spinbutton', { name: /Far/ }, { timeout: 8000 }), { target: { value: '8' } })
+    fireEvent.change(await screen.findByRole('spinbutton', { name: /Far/ }), { target: { value: '8' } })
     list.mockResolvedValue({ items: [], nextCursor: null })
     search('nothing')
     await screen.findByText('Ничего не найдено')

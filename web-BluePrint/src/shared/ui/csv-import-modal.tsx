@@ -20,6 +20,8 @@ function decodeCsv(bytes: ArrayBuffer): string {
   }
 }
 
+const headerKey = (header: string) => header.replace(/\s+/g, '').toLowerCase()
+
 interface CsvImportModalProps {
   title: string
   /** All the headers of the file, as the user should type them. */
@@ -38,6 +40,10 @@ interface CsvImportModalProps {
 export function CsvImportModal({ title, headers, hint, preview, required, importRow, onImported, onClose }: CsvImportModalProps) {
   const [rows, setRows] = useState<CsvRow[]>([])
   const [errors, setErrors] = useState<string[]>([])
+  /** Headers of the file that no column of the import has: their data would be lost without a word. */
+  const [unknown, setUnknown] = useState<string[]>([])
+  /** Rows that met a record of the system or of a line above; nothing was written for them. */
+  const [repeats, setRepeats] = useState<string[]>([])
   const [done, setDone] = useState<number | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const importing = done !== null
@@ -48,12 +54,19 @@ export function CsvImportModal({ title, headers, hint, preview, required, import
     e.target.value = '' // the same file can be chosen again
     if (!file) return
     try {
+      const strange = new Set<string>()
       const { data } = Papa.parse<CsvRow>(decodeCsv(await file.arrayBuffer()), {
         header: true,
         skipEmptyLines: true,
-        transformHeader: (header) => header.trim(),
+        transformHeader: (header) => {
+          const known = headers.find((name) => headerKey(name) === headerKey(header))
+          if (!known && header.trim()) strange.add(header.trim())
+          return known ?? header.trim()
+        },
       })
+      setUnknown([...strange])
       setErrors([])
+      setRepeats([])
       setRows(data)
       if (!data.length) toast.error('Файл пустой или неверный формат')
     } catch {
@@ -63,21 +76,26 @@ export function CsvImportModal({ title, headers, hint, preview, required, import
 
   const onImport = async () => {
     const failed: string[] = []
+    const repeated: string[] = []
     for (const [i, row] of rows.entries()) {
       setDone(i)
       try {
         await retryThrottled(() => importRow(row))
       } catch (error) {
-        failed.push(`Строка ${i + 2}, ${row[preview[0]] || `без ${preview[0]}`}: ${errorMessage(error)}`)
+        const exists = (error as { response?: { data?: { code?: string } } }).response?.data?.code === 'ALREADY_EXISTS'
+        ;(exists ? repeated : failed).push(`Строка ${i + 2}, ${row[preview[0]] || `без ${preview[0]}`}: ${errorMessage(error)}`)
       }
     }
     onImported()
     setDone(null)
     setErrors(failed)
+    setRepeats(repeated)
     setRows([])
-    const imported = rows.length - failed.length
+    const imported = rows.length - failed.length - repeated.length
     if (failed.length) {
-      toast.error(`Импортировано: ${imported}, с ошибками: ${failed.length}`)
+      toast.error(`Импортировано: ${imported}, уже есть: ${repeated.length}, с ошибками: ${failed.length}`)
+    } else if (repeated.length) {
+      toast.success(`Импортировано: ${imported}, уже есть: ${repeated.length}`)
     } else {
       toast.success(`Импортировано: ${imported}`)
       onClose()
@@ -128,6 +146,12 @@ export function CsvImportModal({ title, headers, hint, preview, required, import
                 </tbody>
               </table>
             </div>
+            {unknown.length > 0 && (
+              <p role="alert" className="text-xs text-[color:var(--ds-color-status-warning-text)] mt-1 flex items-center gap-1">
+                <AlertTriangle aria-hidden className="h-3.5 w-3.5 shrink-0" />
+                {`Неизвестные столбцы не будут импортированы: ${unknown.join(', ')}`}
+              </p>
+            )}
             {rows.some(incomplete) && (
               <p className="text-xs text-[color:var(--ds-color-status-danger-text)] mt-1 flex items-center gap-1">
                 <AlertTriangle aria-hidden className="h-3.5 w-3.5" />
@@ -144,6 +168,13 @@ export function CsvImportModal({ title, headers, hint, preview, required, import
           </div>
         )}
 
+        {repeats.length > 0 && (
+          <div role="status" className="max-h-48 overflow-y-auto rounded-lg border border-[color:var(--ds-color-border-default)] p-3 text-xs text-[color:var(--ds-color-text-secondary)]">
+            <p className="mb-1 font-medium">{`Уже есть, пропущено без изменений: ${repeats.length}`}</p>
+            {repeats.map((text) => <p key={text}>{text}</p>)}
+          </div>
+        )}
+
         {importing && (
           <p role="status" className="text-sm text-[color:var(--ds-color-text-secondary)]">
             {`Обработано ${done} из ${rows.length}. Не закрывайте страницу: сервер принимает около 100 строк в минуту.`}
@@ -152,7 +183,7 @@ export function CsvImportModal({ title, headers, hint, preview, required, import
 
         <div className="flex justify-end gap-3">
           <Button variant="secondary" disabled={importing} onClick={onClose}>
-            {errors.length > 0 ? 'Закрыть' : 'Отмена'}
+            {errors.length + repeats.length > 0 ? 'Закрыть' : 'Отмена'}
           </Button>
           <Button onClick={onImport} disabled={rows.length === 0} loading={importing}>
             Импортировать {rows.length > 0 ? `(${rows.length})` : ''}

@@ -234,6 +234,41 @@ describe('Two-factor sign-in (e2e)', () => {
     await me(await tokenOf('platform')).expect(200);
   });
 
+  it('a new PIN ends the sessions opened with the old one and leaves the password ones', async () => {
+    const byPin = (pin: string) =>
+      http()
+        .post('/api/v1/auth/mobile-pin')
+        .set('X-Forwarded-For', `10.77.0.${(address += 1)}`)
+        .send({ email: 'worker@example.invalid', pin, tenantSlug: slug });
+    const opened = async () => (await byPin('4821').expect(200)).body.data;
+    const mine = (token: string) => http().get('/api/v1/tasks/my').set(bearer(token));
+    const refresh = (token: string) => http().post('/api/v1/auth/refresh').set(bearer(token));
+    const pinOf = async (token: string) => {
+      const { sid } = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
+      return (await query(`SELECT pin FROM user_sessions WHERE id = $1`, [sid]))[0].pin;
+    };
+
+    const [first, second] = [await opened(), await opened()];
+    const byPassword = await tokenOf('worker');
+    expect([await pinOf(first.accessToken), await pinOf(byPassword)]).toEqual([true, false]);
+    // Sessions of the previous version: one says how it was opened at its next refresh, the other never did.
+    await query(`UPDATE user_sessions SET pin = NULL WHERE user_id = $1 AND pin`, [ids.worker]);
+    const renewed = (await refresh(first.refreshToken).expect(200)).body.data;
+    expect(await pinOf(renewed.accessToken)).toBe(true);
+
+    await http()
+      .post(`/api/v1/employees/${ids.worker}/pin`)
+      .set(bearer(await tokenOf('manager')))
+      .send({ pin: '7305' })
+      .expect((r) => expect(r.status).toBeLessThan(300));
+    await mine(renewed.accessToken).expect(401);
+    await mine(second.accessToken).expect(401);
+    await refresh(renewed.refreshToken).expect(401);
+    await mine(byPassword).expect(200);
+    await byPin('4821').expect(401);
+    await mine((await byPin('7305').expect(200)).body.data.accessToken).expect(200);
+  });
+
   it('TWO_FACTOR_REQUIRED closes everything but auth/* to a privileged user without the factor', async () => {
     process.env.TWO_FACTOR_REQUIRED = 'true';
     try {

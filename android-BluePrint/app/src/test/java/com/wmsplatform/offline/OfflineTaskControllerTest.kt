@@ -271,6 +271,19 @@ class OfflineTaskControllerTest {
     }
 
     @Test
+    fun refreshWithoutNetworkSaysThatTheDamagedSchemeStays() = runBlocking {
+        val offline = object : WmsApi by FreeTasks({ task("x") }) {
+            override fun getTask(baseUrl: String, accessToken: String, taskId: String) = throw IOException("offline")
+        }
+        store.upsertTask(task("plain"))
+        store.upsertTask(task("load", type = "LOAD").copy(metadata = mapOf("loadingPlan" to "[]")))
+
+        assertEquals("plain", taking(offline).refreshTask("plain").id)
+        val failure = runCatching { taking(offline).refreshTask("load") }.exceptionOrNull()
+        assertEquals("Нет связи с сервером, схема погрузки не обновлена. Повторите, когда связь появится", failure?.message)
+    }
+
+    @Test
     fun nextFreeTaskIsTakenAndSavedEvenWithAnEmptyList() = runBlocking {
         val api = FreeTasks { task("free", status = "ASSIGNED") }
 

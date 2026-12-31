@@ -17,10 +17,11 @@ npm install @nestjs/websockets @nestjs/platform-socket.io socket.io
 ## 3. How It Works
 
 ### Connection
-Clients connect to: `ws://localhost:3030/ws?token=<JWT_ACCESS_TOKEN>`
+Clients use Socket.IO: `io('http://localhost:3030/ws', { auth: { token: '<JWT_ACCESS_TOKEN>' } })`.
+A token in the address (`?token=`) is refused: proxies write addresses to their logs.
 
 The gateway:
-1. Extracts JWT from query params
+1. Reads the JWT from the handshake (`auth.token`)
 2. Verifies token using JwtService
 3. Attaches `userId`, `tenantId`, `warehouseId` to socket
 4. Keeps socket in `connectedClients` map
@@ -57,9 +58,10 @@ Connection is automatic when user is authenticated.
 
 ### Manual Test (Browser Console)
 ```javascript
-const ws = new WebSocket('ws://localhost:3030/ws?token=YOUR_JWT_TOKEN');
-ws.onopen = () => console.log('Connected');
-ws.onmessage = (e) => console.log('Event:', JSON.parse(e.data));
+// io comes from socket.io-client; a plain WebSocket does not speak the Socket.IO protocol
+const ws = io('http://localhost:3030/ws', { auth: { token: 'YOUR_JWT_TOKEN' } });
+ws.on('connected', () => console.log('Connected'));
+ws.on('event', (e) => console.log('Event:', e));
 ```
 
 ### Trigger Events

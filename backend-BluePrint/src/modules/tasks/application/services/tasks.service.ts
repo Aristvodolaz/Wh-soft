@@ -464,6 +464,12 @@ export class TasksService {
         `Погружено мест: ${dto.quantity} из ${task.quantity}. Догрузите остальные или сообщите о проблеме`,
       );
     }
+    // No count means the scheme was not followed: the terminal could not read it, or the task is closed from elsewhere.
+    if (task.type === TaskType.LOAD && task.metadata?.loadingPlan && dto.quantity == null) {
+      throw AppException.unprocessable(
+        'Погрузку по схеме завершают на терминале, отметив каждое место. Если схема не читается, отмените задание и рассчитайте погрузку заново',
+      );
+    }
 
     const now = new Date();
     const updated = await (manager ?? this.dataSource).query(

@@ -165,6 +165,36 @@ describe('Vehicle loading (e2e)', () => {
     await app?.close();
   });
 
+  it('the card the CSV import creates keeps the goods upright in the vehicle', async () => {
+    // The body is what web-BluePrint importSchema makes of a row; the vehicle is 205 cm high.
+    const create = (sku: string, more: object) =>
+      ok('post', 'inventory/products', 'MANAGER', {
+        sku,
+        name: sku,
+        unit: 'PIECE',
+        weight: 10,
+        attributes: { dimensions: { length: 40, width: 40, height: 208 }, ...more },
+      });
+    const plan = async (productId: string) => {
+      const { id } = await ok('post', 'orders', 'MANAGER', {
+        warehouseId,
+        type: 'OUTBOUND',
+        items: [{ productId, requestedQuantity: 1 }],
+      });
+      await query(`UPDATE orders SET status = 'PACKED' WHERE id = $1`, [id]);
+      return ok('post', path, 'MANAGER', {
+        vehicleId,
+        orders: [{ orderId: id, stop: 1 }],
+        dryRun: true,
+      });
+    };
+    const vehicleId = await vehicle('Импорт', 1500);
+    expect((await plan((await create('LIES', {})).id)).unplaced).toEqual([]);
+    expect((await plan((await create('STANDS', { thisSideUp: true })).id)).unplaced).toHaveLength(
+      1,
+    );
+  });
+
   it('goes from the catalogue to the shipment, once, whatever is repeated', async () => {
     const box = await product('BOX', 20, [60, 40, 40]);
     const lamp = await product('LAMP', 5, [40, 40, 40], { fragile: true });
@@ -226,8 +256,13 @@ describe('Vehicle loading (e2e)', () => {
     expect(early.body.message).toContain('Заказ ещё грузят');
     expect((await send('post', `orders/${near}/cancel`, 'MANAGER')).status).toBe(409);
 
-    const finish = (quantity: number): [string, object] => ['TASK_COMPLETE', { taskId, quantity }];
+    const finish = (quantity?: number): [string, object] => ['TASK_COMPLETE', { taskId, quantity }];
     expect(await push(['TASK_START', { taskId }], finish(38))).toEqual(['APPLIED', 'REJECTED']);
+    // A terminal that could not read the scheme sends no count, and neither does the web page.
+    expect(await push(finish())).toEqual(['REJECTED']);
+    const web = await send('post', `tasks/${taskId}/complete`, 'MANAGER');
+    expect(web.status).toBe(422);
+    expect(web.body.message).toContain('рассчитайте погрузку заново');
     expect(await push(finish(39))).toEqual(['APPLIED']);
 
     expect(await ok('post', `orders/${near}/ship`, 'MANAGER', ship)).toMatchObject({

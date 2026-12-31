@@ -112,8 +112,8 @@ export class MicroZonesService {
         [id, tenantId, wh.id, name.trim(), normalised],
       );
       await m.query(
-        `INSERT INTO cells (id, tenant_id, warehouse_id, zone_id, code, is_active, is_occupied)
-         VALUES ($1, $2, $3, $4, '01', true, false)`,
+        `INSERT INTO cells (id, tenant_id, warehouse_id, zone_id, code, is_active)
+         VALUES ($1, $2, $3, $4, '01', true)`,
         [randomUUID(), tenantId, wh.id, id],
       );
     });

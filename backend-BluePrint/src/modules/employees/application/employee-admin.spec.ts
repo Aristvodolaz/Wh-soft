@@ -128,10 +128,11 @@ describe('employee-admin role policy', () => {
     const db = fakeDb(base());
     await createEmployee(db.sql, newEmployee('WORKER'));
     await setEmployeePin(db.sql, { tenantId: T, actorId: 'mgr', userId: 'worker', pin: '1234' });
+    expect(db.revoked).toEqual(['worker']);
     await deactivateEmployee(db.sql, { tenantId: T, actorId: 'mgr', userId: 'worker' });
     expect(db.users.get('new-WORKER')!.role).toBe('WORKER');
     expect(db.users.get('worker')!.isActive).toBe(false);
-    expect(db.revoked).toEqual(['worker']);
+    expect(db.revoked).toEqual(['worker', 'worker']);
   });
 
   it('whoever may deactivate may activate, nobody else', async () => {

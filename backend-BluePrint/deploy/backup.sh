@@ -191,6 +191,10 @@ status() {
       if [ ! -e "$file.sha256" ]; then sum='нет (копия прежней версии)'; elif intact "$file"; then sum='совпала'; else sum='НЕ СОВПАЛА, копия повреждена'; code=1; fi
       echo "  последняя: ${file##*/}, $(size_mb "$file") МБ, $((($(date -u +%s) - $(stat -c %Y "$file")) / 3600)) ч назад"
       echo "  контрольная сумма: $sum"
+      # umask closes the files here, but a network share takes the rights from its mount options.
+      if [ -n "$(find "$d" -maxdepth 1 -name "$PGDATABASE-*.dump" -perm -004)" ]; then
+        echo '  внимание: копии может прочитать любой пользователь этого сервера, ограничьте права каталога (для SMB: file_mode=0600,dir_mode=0700)'
+      fi
     fi
     echo "  всего копий: $(find "$d" -maxdepth 1 -name "$PGDATABASE-*.dump" | wc -l), свободно $(free_mb "$d") МБ"
   done

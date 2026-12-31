@@ -32,8 +32,10 @@ docker compose exec -T postgres psql -U <старый DB_USER> -d wms_db -c "SEL
 
    ```
    docker compose stop api
-   docker compose exec -T postgres pg_dump -U <старый DB_USER> -d wms_db -Fc > before-rls.dump
+   (umask 077; docker compose exec -T postgres pg_dump -U <старый DB_USER> -d wms_db -Fc > before-rls.dump)
    ```
+
+   `umask 077` закрывает файл от других пользователей сервера: в копии все данные и хеши паролей. Удалите её, когда откат станет не нужен.
 
 2. Измените `.env`:
 

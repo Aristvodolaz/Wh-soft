@@ -1,4 +1,4 @@
-import { INestApplication } from '@nestjs/common';
+import { INestApplication, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtModule, JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
@@ -51,11 +51,14 @@ describe('WebSocket handshake authentication (e2e)', () => {
   });
 
   /** Opens an engine.io session, sends a Socket.IO CONNECT to /ws with the auth payload, and collects packets. */
-  async function connectWs(auth: Record<string, unknown> | null): Promise<string> {
+  async function connectWs(
+    auth: Record<string, unknown> | null,
+    address: Record<string, string> = {},
+  ): Promise<string> {
     const http = () => request(app.getHttpServer());
     const open = await http()
       .get('/socket.io/')
-      .query({ EIO: '4', transport: 'polling' })
+      .query({ EIO: '4', transport: 'polling', ...address })
       .expect(200);
     const sid = /"sid":"([^"]+)"/.exec(open.text)?.[1];
     if (!sid) throw new Error(`no engine.io sid in: ${open.text}`);
@@ -101,6 +104,32 @@ describe('WebSocket handshake authentication (e2e)', () => {
     const packets = await connectWs({ token });
     expect(packets).not.toContain('42/ws,["connected"');
     expect(packets).toContain('41/ws');
+  });
+
+  it('refuses a valid token in the address and does not write it to the log', async () => {
+    const written: string[] = [];
+    const spies = (['log', 'warn', 'error', 'debug'] as const).map((level) =>
+      jest
+        .spyOn(Logger.prototype, level)
+        .mockImplementation((...args: unknown[]) => void written.push(args.join(' '))),
+    );
+    const token = jwt.sign({ sub: 'user-1', tenantId: 'tenant-1', sid: 'sid-1', typ: 'access' });
+    const packets = await connectWs(null, { token });
+    const accepted = await connectWs({ token });
+    spies.forEach((spy) => spy.mockRestore());
+    expect(packets).not.toContain('42/ws,["connected"');
+    expect(packets).toContain('41/ws');
+    expect(accepted).toContain('42/ws,["connected"');
+    expect(written.join()).toContain('Client connected');
+    expect(written.join()).not.toContain(token);
+  });
+
+  it('refuses an expired token, a renewed one of the same session connects', async () => {
+    const claims = { sub: 'user-1', tenantId: 'tenant-1', sid: 'sid-1', typ: 'access' };
+    const expired = await connectWs({ token: jwt.sign(claims, { expiresIn: -1 }) });
+    expect(expired).not.toContain('42/ws,["connected"');
+    expect(expired).toContain('41/ws');
+    expect(await connectWs({ token: jwt.sign(claims) })).toContain('42/ws,["connected"');
   });
 
   it('accepts a valid token with an open session (control)', async () => {

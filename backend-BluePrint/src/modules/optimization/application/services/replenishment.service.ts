@@ -3,6 +3,7 @@ import { DataSource } from 'typeorm';
 import { TaskPriority } from '../../../tasks/domain/entities/task.entity';
 import { rowsOf } from '../../../../shared/database/rows-of';
 import { AppException } from '../../../../shared/exceptions/app.exception';
+import { CellMove } from '../../domain/forecasting/actual-stock';
 import { backtest, BacktestReport } from '../../domain/forecasting/backtest';
 import {
   DemandPoint,
@@ -14,6 +15,7 @@ import {
   forecast,
   HoltWintersFit,
   timeToDepletion,
+  Z_90,
 } from '../../domain/forecasting/holt-winters';
 import { Sql } from '../../../inventory/application/services/stock-move';
 import {
@@ -79,7 +81,6 @@ export interface ReplenishmentForecast {
   items: ReplenishmentItem[];
 }
 
-const Z_90 = 1.2816;
 /** Goods in these zones are in transit, not a stock to pick or refill from. */
 const NOT_STORAGE = `('RECEIVING','SHIPPING','STAGING','RETURNS')`;
 
@@ -153,10 +154,13 @@ async function cellRoom(
   };
 }
 
+const TENTHS = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 });
+const WHOLE = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 });
+
 /** "Нужно пополнить" in the words of the manager; also the description of the task. */
 function explain(item: ReplenishmentItem): string {
   const { avgDailyDemand: perDay } = item;
-  const demand = perDay.toLocaleString('ru-RU', { maximumFractionDigits: perDay < 10 ? 1 : 0 });
+  const demand = (perDay < 10 ? TENTHS : WHOLE).format(perDay);
   if (item.pickQty <= 0) return `Ячейка отбора пуста, расход около ${demand} в день.`;
   return (
     `В ячейке отбора ${item.pickQty}, расход около ${demand} в день. ` +
@@ -240,13 +244,13 @@ export class ReplenishmentService {
   accuracy(
     tenantId: string,
     warehouseId: string,
-    { maxWindows = 4, stepDays = 7 } = {},
+    { maxWindows = 4, stepDays = 7, actualStock = false } = {},
   ): Promise<BacktestReport> {
-    const key = `${tenantId}|${warehouseId}|${maxWindows}|${stepDays}`;
+    const key = `${tenantId}|${warehouseId}|${maxWindows}|${stepDays}|${actualStock}`;
     let check = this.checks.get(key);
     if (!check) {
-      check = this.runAccuracy(tenantId, warehouseId, maxWindows, stepDays).finally(() =>
-        this.checks.delete(key),
+      check = this.runAccuracy(tenantId, warehouseId, maxWindows, stepDays, actualStock).finally(
+        () => this.checks.delete(key),
       );
       this.checks.set(key, check);
     }
@@ -258,6 +262,7 @@ export class ReplenishmentService {
     warehouseId: string,
     maxWindows: number,
     stepDays: number,
+    actualStock: boolean,
   ): Promise<BacktestReport> {
     const { today } = await this.clock(tenantId);
     // Windows are counted back from the last record, and a file may end long before today.
@@ -279,9 +284,58 @@ export class ReplenishmentService {
         today,
         stepDays,
         maxWindows,
+        cells: actualStock ? await this.cellMoves(tenantId, warehouseId, days) : undefined,
       },
       () => new Promise((resolve) => setImmediate(resolve)),
     );
+  }
+
+  /**
+   * Stock of every cell at the start of the period and its movements by day. The stock of the past is not kept, so
+   * it is today's stock with the movements taken back; every change of stock writes one.
+   */
+  private async cellMoves(
+    tenantId: string,
+    warehouseId: string,
+    days: number,
+  ): Promise<CellMove[]> {
+    const rows: Array<Omit<CellMove, 'qty'> & { qty: string }> = await this.dataSource.query(
+      `WITH m AS (
+         SELECT product_id, from_cell_id, to_cell_id, type, quantity,
+                ${localDay('COALESCE(completed_at, created_at)')} AS day,
+                -- A stock count keeps its direction only in the note.
+                substring(notes FROM '^before=[0-9]+;after=([0-9]+)')::int
+                  - substring(notes FROM '^before=([0-9]+);after=')::int AS counted
+         FROM inventory_movements
+         WHERE tenant_id = $1 AND warehouse_id = $2 AND status = 'COMPLETED'
+           AND COALESCE(completed_at, created_at) >= NOW() - ($3 || ' days')::interval
+       ), moves AS (
+         SELECT product_id, from_cell_id AS cell, day,
+                CASE WHEN type = 'OUTBOUND' THEN 'sale' ELSE 'out' END AS kind, quantity AS qty
+         FROM m WHERE from_cell_id IS NOT NULL AND from_cell_id IS DISTINCT FROM to_cell_id
+         UNION ALL
+         SELECT product_id, to_cell_id, day, 'in', quantity
+         FROM m WHERE to_cell_id IS NOT NULL AND to_cell_id IS DISTINCT FROM from_cell_id
+         UNION ALL
+         SELECT product_id, to_cell_id, day, CASE WHEN counted < 0 THEN 'out' ELSE 'in' END, abs(counted)
+         FROM m WHERE from_cell_id = to_cell_id AND counted <> 0
+       ), opening AS (
+         SELECT product_id, cell, SUM(qty) AS qty FROM (
+           SELECT product_id, cell_id AS cell, quantity AS qty FROM inventory_items
+           WHERE tenant_id = $1 AND warehouse_id = $2 AND cell_id IS NOT NULL
+           UNION ALL
+           SELECT product_id, cell, CASE WHEN kind = 'in' THEN -qty ELSE qty END FROM moves
+         ) back GROUP BY 1, 2
+       )
+       SELECT product_id AS "productId", cell, to_char(day, 'YYYY-MM-DD') AS day, kind, SUM(qty) AS qty
+       FROM moves GROUP BY 1, 2, 3, 4
+       UNION ALL
+       -- Below zero the movements are not complete: such a cell stays unknown.
+       SELECT product_id, cell, to_char(${localDay("NOW() - ($3 || ' days')::interval")}, 'YYYY-MM-DD'), 'stock', qty
+       FROM opening WHERE qty >= 0`,
+      [tenantId, warehouseId, String(days + 1)],
+    );
+    return rows.map((row) => ({ ...row, qty: Number(row.qty) }));
   }
 
   /** Calendar day of the organisation and the part of it that has passed. */

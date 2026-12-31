@@ -13,6 +13,9 @@ import { JwtAuthGuard } from '../../shared/guards/jwt-auth.guard';
 import { SubscriptionGuard } from '../../shared/subscription/subscription.guard';
 import { exchange } from '../../../test/integration/exchange-client';
 import { Test1cFile, toRequests } from '../../../test/integration/test-1c-adapter';
+import { applyReceipt } from '../inventory/application/services/receive-stock';
+import { OrderStatus } from '../orders/domain/entities/order.entity';
+import { OrdersService } from '../orders/application/services/orders.service';
 import { IntegrationLogService } from './integration-log.service';
 import { IntegrationKeysService } from './integration-keys.service';
 
@@ -106,6 +109,12 @@ import { IntegrationKeysService } from './integration-keys.service';
       if (db)
         for (const t of [a, b]) {
           for (const table of [
+            'tasks',
+            'order_shipments',
+            'order_picks',
+            'order_reservations',
+            'inbound_receipts',
+            'inventory_movements',
             'order_items',
             'orders',
             'inventory_items',
@@ -205,8 +214,8 @@ import { IntegrationKeysService } from './integration-keys.service';
         shippedAt: null,
         updatedAt: expect.any(String),
         items: [
-          { sku: 'A-1', requested: 3, picked: 0 },
-          { sku: 'A-2', requested: 1, picked: 0 },
+          { sku: 'A-1', requested: 3, picked: 0, shipped: 0, received: 0 },
+          { sku: 'A-2', requested: 1, picked: 0, shipped: 0, received: 0 },
         ],
       });
       expect((await post(order({ items: [{ sku: 'A-1', quantity: 4 }] }))).status).toBe(409);
@@ -295,6 +304,169 @@ import { IntegrationKeysService } from './integration-keys.service';
         await slow.release();
       }
     }, 20_000);
+
+    it('a reader that loses answers while orders keep changing ends with the last state of each, nothing twice', async () => {
+      const numbers = Array.from({ length: 12 }, (_, n) => `ERP-LIVE-${n}`);
+      for (const number of numbers)
+        await post(order({ number, items: [{ sku: 'A-2', quantity: 1 }] }));
+      const statuses = ['CONFIRMED', 'IN_PICKING', 'PICKED'];
+      const busy = (async () => {
+        for (const status of statuses)
+          for (const number of numbers) {
+            // Every fourth change is written for longer than the next ones take.
+            await sql(
+              `WITH changed AS (UPDATE orders SET status = $3::order_status_enum WHERE tenant_id = $1 AND order_number = $2 RETURNING 1)
+               SELECT pg_sleep($4) FROM changed`,
+              [a, number, status, numbers.indexOf(number) % 4 ? 0.05 : 0.4],
+            );
+          }
+      })();
+      let done = false;
+      const finished = busy.then(() => new Promise((r) => setTimeout(r, 5_500)));
+      void finished.finally(() => (done = true));
+
+      const seen: { number: string; status: string; updatedAt: string }[] = [];
+      let cursor = '';
+      for (let step = 0, last = false; !last; step++) {
+        last = done;
+        for (let more = true; more; ) {
+          const { data } = (await get(`orders?limit=5${cursor && `&cursor=${cursor}`}`)).body;
+          // Every third answer is lost on the way: the reader asks again from the saved cursor.
+          if (step++ % 3 === 2) continue;
+          seen.push(...data.items);
+          cursor = data.nextCursor ?? '';
+          more = data.hasMore;
+        }
+        await new Promise((r) => setTimeout(r, 200));
+      }
+      await finished;
+
+      const live = seen.filter((o) => numbers.includes(o.number));
+      expect(new Set(live.map((o) => `${o.number} ${o.updatedAt}`)).size).toBe(live.length);
+      const final = Object.fromEntries(live.map((o) => [o.number, o.status]));
+      expect(final).toEqual(Object.fromEntries(numbers.map((n) => [n, 'PICKED'])));
+    }, 40_000);
+
+    it('partial picks, shipments and receipts come to the feed with what really left and came', async () => {
+      const orders = app.get(OrdersService, { strict: false });
+      const by = users[a];
+      const [{ id: w }] = await sql(`SELECT id FROM warehouses WHERE tenant_id = $1`, [a]);
+      // The supply brings other goods: two commands on one stock row would simply wait for each other.
+      await put([
+        { sku: 'PART-1', name: 'Part' },
+        { sku: 'PART-2', name: 'Part' },
+      ]);
+      await sql(
+        `INSERT INTO inventory_items (tenant_id, warehouse_id, product_id, quantity)
+         SELECT $1, $2, id, 10 FROM products WHERE tenant_id = $1 AND sku = 'PART-1'`,
+        [a, w],
+      );
+      const items = (sku: string) => [{ sku, quantity: 10 }];
+      await post(order({ number: 'PART-OUT', items: items('PART-1') }));
+      await post(order({ number: 'PART-IN', type: 'INBOUND', items: items('PART-2') }));
+      const found = await sql(
+        `SELECT o.order_number AS number, o.id, i.id AS line FROM orders o JOIN order_items i ON i.order_id = o.id
+          WHERE o.tenant_id = $1 AND o.order_number LIKE 'PART-%'`,
+        [a],
+      );
+      const { 'PART-OUT': out, 'PART-IN': supply } = Object.fromEntries(
+        found.map((o: { number: string }) => [o.number, o]),
+      );
+      const as = <T>(work: () => Promise<T>) => runAsSystem(work);
+      await as(() => orders.transitionStatus(a, out.id, OrderStatus.CONFIRMED, by));
+      await as(() => orders.transitionStatus(a, out.id, OrderStatus.IN_PICKING, by));
+      await as(() => orders.transitionStatus(a, supply.id, OrderStatus.CONFIRMED, by));
+      const pick = (quantity: number) =>
+        as(() =>
+          orders.pickLine(a, out.id, {
+            commandId: randomUUID(),
+            barcode: 'PART-1',
+            quantity,
+            performedBy: by,
+          }),
+        );
+      const receipt = (actualQuantity: number) => ({
+        commandId: randomUUID(),
+        warehouseId: w,
+        actualQuantity,
+        performedBy: by,
+      });
+      const settle = () => new Promise((resolve) => setTimeout(resolve, 5_500));
+      let cursor = '';
+      const news = async () => {
+        const { data } = (await get(`orders?limit=500${cursor && `&cursor=${cursor}`}`)).body;
+        cursor = data.nextCursor;
+        return Object.fromEntries(
+          data.items.map((o: { number: string; status: string; items: object[] }) => [
+            o.number,
+            { status: o.status, ...o.items[0] },
+          ]),
+        );
+      };
+      await settle();
+      expect(await news()).toMatchObject({ 'PART-OUT': { picked: 0 }, 'PART-IN': { received: 0 } });
+
+      // The receipt is written slowly; the pick that started later is committed first and must wait for it.
+      const slow = db.createQueryRunner();
+      try {
+        await as(() => slow.startTransaction());
+        await as(() =>
+          applyReceipt(slow.manager, {
+            ...receipt(4),
+            tenantId: a,
+            orderId: supply.id,
+            orderItemId: supply.line,
+          }),
+        );
+        await pick(6);
+        await settle();
+        expect(await news()).toEqual({});
+        await as(() => slow.commitTransaction());
+      } finally {
+        if (slow.isTransactionActive) await as(() => slow.rollbackTransaction());
+        await slow.release();
+      }
+      expect(await news()).toEqual({
+        'PART-IN': {
+          ...{ status: 'CONFIRMED', sku: 'PART-2' },
+          ...{ requested: 10, picked: 0, shipped: 0, received: 4 },
+        },
+        'PART-OUT': {
+          ...{ status: 'IN_PICKING', sku: 'PART-1' },
+          ...{ requested: 10, picked: 6, shipped: 0, received: 0 },
+        },
+      });
+
+      await pick(4);
+      await settle();
+      expect(await news()).toMatchObject({ 'PART-OUT': { status: 'PICKED', shipped: 0 } });
+      await as(() =>
+        orders.shipOrder(a, out.id, {
+          commandId: randomUUID(),
+          allowPartial: true,
+          quantity: 4,
+          performedBy: by,
+        }),
+      );
+      await as(() => orders.receiveLine(a, supply.id, supply.line, receipt(3)));
+      await settle();
+      expect(await news()).toMatchObject({
+        'PART-OUT': { status: 'PICKED', picked: 10, shipped: 4 },
+        'PART-IN': { status: 'CONFIRMED', received: 7 },
+      });
+
+      await as(() => orders.closeRemainder(a, out.id, by));
+      await as(() => orders.closeRemainder(a, supply.id, by));
+      const one = async (number: string) => (await get(`orders/${number}`)).body.data;
+      expect(await one('PART-OUT')).toMatchObject({
+        status: 'SHIPPED',
+        items: [{ requested: 10, picked: 10, shipped: 4 }],
+      });
+      expect(await one('PART-IN')).toMatchObject({
+        status: 'DELIVERED',
+        items: [{ requested: 10, received: 7 }],
+      });
+    }, 60_000);
 
     it('organisations do not see or change each other', async () => {
       expect((await get('orders/ERP-100', writeB)).status).toBe(404);
@@ -396,6 +568,24 @@ import { IntegrationKeysService } from './integration-keys.service';
         [a],
       );
       expect(n).toBe(2);
+
+      // The server did the work, the connection broke before the answer: the client repeats and nothing doubles.
+      let lost = 0;
+      const breaking: typeof fetch = async (...args) => {
+        const res = await fetch(...args);
+        if (lost++ % 2 === 0) throw new Error('connection reset');
+        return res;
+      };
+      const fresh = { path: 'orders' as const, method: 'POST' as const };
+      const body = order({ number: 'T1C-LOST', items: [{ sku: 'T1C-3', quantity: 2 }] });
+      const result = await exchange([{ ...fresh, body }], { ...options, fetch: breaking });
+      expect([result, lost]).toEqual([{ sent: 1, failed: [] }, 2]);
+      const orders = await sql(
+        `SELECT i.requested_quantity::int AS quantity FROM orders o JOIN order_items i ON i.order_id = o.id
+          WHERE o.tenant_id = $1 AND o.order_number = 'T1C-LOST'`,
+        [a],
+      );
+      expect(orders).toEqual([{ quantity: 2 }]);
     });
 
     it('a finished licence reads and does not write', async () => {

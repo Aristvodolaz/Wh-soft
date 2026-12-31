@@ -63,6 +63,7 @@ import com.wmsplatform.data.TaskWorkflowStage
 import com.wmsplatform.data.buildTaskSteps
 import com.wmsplatform.data.leavesRemainder
 import com.wmsplatform.data.loadingPlanOf
+import com.wmsplatform.data.loadingPlanProblem
 import com.wmsplatform.data.failureReasonsFor
 import com.wmsplatform.data.fromCellName
 import com.wmsplatform.data.orderLabel
@@ -109,6 +110,7 @@ fun TaskExecutionScreen(
 
     val loadingPlan = remember(task.metadata) { loadingPlanOf(task) }
     val context = LocalContext.current
+    val planProblem = remember(task.metadata) { loadingPlanProblem(task) }
     val loadingProgress = remember { LoadingProgress(context) }
     var loadedBoxes by remember(task.id) { mutableIntStateOf(loadingProgress.read(task.id)) }
 
@@ -154,7 +156,7 @@ fun TaskExecutionScreen(
         }
     }
 
-    val displayedError = localError ?: error
+    val displayedError = localError ?: error ?: planProblem
     LaunchedEffect(displayedError) {
         if (displayedError.isNullOrBlank()) return@LaunchedEffect
         feedback.error()
@@ -232,6 +234,7 @@ fun TaskExecutionScreen(
                     lastScanOutcome?.takeIf { displayedError == null }?.let { ScanAnswer(it) }
                     CompleteBar(
                         remaining = when {
+                            planProblem != null -> "Схема погрузки не читается"
                             remainingSteps == 0 -> null
                             loadingPlan != null -> "Осталось загрузить мест: $remainingSteps"
                             else -> "Осталось шагов: $remainingSteps"
@@ -338,8 +341,12 @@ fun TaskExecutionScreen(
                             enabled = !actionLoading,
                             onLoadedChange = {
                                 loadedBoxes = it
-                                loadingProgress.write(task.id, it)
-                                localError = null
+                                localError = if (loadingProgress.write(task.id, it)) {
+                                    null
+                                } else {
+                                    "Место отмечено, но не сохранено: на терминале кончилась память. " +
+                                        "Не закрывайте приложение и позовите руководителя"
+                                }
                             },
                         )
                     } else {

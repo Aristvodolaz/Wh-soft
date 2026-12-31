@@ -46,3 +46,29 @@ it('names the refused line, imports the others and never shows a password', asyn
   expect(document.body).not.toHaveTextContent('secret')
   expect(onClose).not.toHaveBeenCalled()
 })
+
+it('a repeated import shows by line what is there already, apart from the errors', async () => {
+  const { onClose } = setup(async (row: CsvRow) => {
+    if (row.name === 'Борис') throw { isAxiosError: true, response: { status: 409, data: { code: 'ALREADY_EXISTS', message: 'Этот email уже занят в организации' } } }
+    if (row.name === 'Вера') throw { isAxiosError: true, response: { status: 409, data: { code: 'PLAN_USER_LIMIT', message: 'Достигнут предел тарифа' } } }
+  })
+  choose(Buffer.from('email,name\na@a.ru,Анна\nb@a.ru,Борис\nc@a.ru,Вера\n'))
+  await screen.findByText('Анна')
+  fireEvent.click(screen.getByRole('button', { name: /Импортировать/ }))
+  await screen.findByText(/^Уже есть/)
+  expect(screen.getByRole('status')).toHaveTextContent('Уже есть, пропущено без изменений: 1Строка 3, b@a.ru: Этот email уже занят в организации')
+  expect(screen.getByRole('alert')).toHaveTextContent('Строка 4, c@a.ru: Достигнут предел тарифа')
+  expect(screen.getByRole('alert')).not.toHaveTextContent('b@a.ru')
+  expect(onClose).not.toHaveBeenCalled()
+})
+
+it('finds the columns whatever their case and spaces, and names the unknown ones before the import', async () => {
+  const importRow = jest.fn().mockResolvedValue(undefined)
+  setup(importRow)
+  choose(Buffer.from('E-mail,EMAIL, Na me ,Отдел,\nx,a@a.ru,Анна,Склад,\n'))
+  await screen.findByText('Анна')
+  expect(screen.getByRole('alert')).toHaveTextContent('Неизвестные столбцы не будут импортированы: E-mail, Отдел')
+  expect(importRow).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: /Импортировать/ }))
+  await waitFor(() => expect(importRow).toHaveBeenCalledWith(expect.objectContaining({ email: 'a@a.ru', name: 'Анна' })))
+})

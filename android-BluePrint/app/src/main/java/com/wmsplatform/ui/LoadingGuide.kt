@@ -45,9 +45,8 @@ class LoadingProgress(context: Context) {
 
     fun read(taskId: String): Int = prefs.getInt(taskId, 0)
 
-    fun write(taskId: String, loaded: Int) {
-        prefs.edit().putInt(taskId, loaded).apply()
-    }
+    /** commit, not apply: a terminal that dies right after the tap must not lose the box. False when it is not on the disk. */
+    fun write(taskId: String, loaded: Int): Boolean = prefs.edit().putInt(taskId, loaded).commit()
 }
 
 /** Step-by-step loading: the picture shows boxes already in and the one to put in now. */

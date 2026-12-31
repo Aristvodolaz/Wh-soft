@@ -4,6 +4,7 @@ import com.wmsplatform.api.mapTask
 import com.wmsplatform.api.workerTaskFromJson
 import com.wmsplatform.api.workerTaskToJson
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -34,7 +35,15 @@ class LoadingPlanTest {
     fun brokenOrMissingSchemeFallsBackToTheChecklist() {
         assertNull(loadingPlanOf(task("null")))
         assertNull(loadingPlanOf(task("""{"steps":[]}""")))
-        assertNull(loadingPlanOf(task(plan.replace("\"dx\":60,", ""))))
+        val broken = task(plan.replace("\"dx\":60,", ""))
+        assertNull(loadingPlanOf(broken))
+        assertNotNull("the worker is told that the scheme is lost", loadingPlanProblem(broken))
+        for (wrongShape in listOf("[1,2]", "\"\"", "\"text\"", "7")) {
+            val cached = workerTaskFromJson(workerTaskToJson(task(wrongShape)))
+            assertNotNull("a scheme that came as $wrongShape", loadingPlanProblem(cached))
+        }
+        assertNull(loadingPlanProblem(task("null")))
+        assertNull(loadingPlanProblem(task(plan)))
     }
 
     @Test
