@@ -13,7 +13,7 @@ import Link from 'next/link'
 import { formatDate } from '@/shared/lib/format'
 
 export function ActiveTasksPanel() {
-  const warehouseId = useAuthStore((s) => s.selectedWarehouseId) ?? ''
+  const warehouseId = useAuthStore((s) => s.selectedWarehouseId) ?? undefined
   const query = useTasks({
     warehouseId,
     status: TaskStatus.IN_PROGRESS,
@@ -22,8 +22,8 @@ export function ActiveTasksPanel() {
 
   return (
     <Card className="h-full flex flex-col">
-      <CardHeader className="flex items-center justify-between">
-        <h3 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">Активные задачи</h3>
+      <CardHeader className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">Задачи в работе</h3>
         <Link href="/tasks" className="text-sm text-primary-600 hover:underline">
           Все задачи
         </Link>
@@ -44,18 +44,18 @@ export function ActiveTasksPanel() {
         ) : !tasks?.length ? (
           <EmptyState
             icon={<ClipboardList className="h-8 w-8" />}
-            title="Нет активных задач"
+            title="Нет задач в работе"
           />
         ) : (
-          <ul className="divide-y divide-neutral-100">
+          <ul className="divide-y divide-neutral-100 dark:divide-neutral-700">
             {tasks.slice(0, 6).map((task) => (
               <li key={task.id}>
                 <Link
                   href={`/tasks`}
-                  className="flex items-start gap-3 px-6 py-3 hover:bg-neutral-50 transition-colors"
+                  className="flex items-start gap-3 px-6 py-3 hover:bg-neutral-50 dark:hover:bg-neutral-700 transition-colors"
                 >
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-neutral-800 truncate">{task.title}</p>
+                    <p className="text-sm font-medium text-neutral-800 dark:text-neutral-100 truncate">{task.title}</p>
                     <p className="text-xs text-neutral-400">
                       {TASK_TYPE_LABELS[task.type]}
                       {task.dueAt && ` · до ${formatDate(task.dueAt)}`}
