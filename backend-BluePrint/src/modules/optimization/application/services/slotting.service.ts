@@ -111,6 +111,7 @@ export function demandSql(today = LOCAL_TODAY): string {
     GROUP BY product_id, 2`;
 }
 
+const hasAddress = (c: { aisle?: string | null; bay?: string | null }) => !!c.aisle && !!c.bay;
 const DEFAULT_LIMIT = 20;
 
 /** The chains with the biggest total saving, up to `limit` products. A longer chain is taken alone, never cut. */
@@ -320,7 +321,8 @@ export class SlottingService {
     const ctx = await this.loadContext(sql, tenantId, warehouseId);
     const plan = planSlotting({
       skus: ctx.skus,
-      cells: ctx.cells,
+      // Without an address a cell would look like the nearest one.
+      cells: ctx.cells.filter(hasAddress),
       minSavingsM: q.minSavingsM,
       elapsedMs: Date.now() - started,
       rules: rulesOf(ctx.settings),
@@ -478,6 +480,7 @@ export class SlottingService {
       ...taskCells.map((r) => r.id),
       ...open.flatMap((step) => [step.fromCellId, step.toCellId]),
     ]);
+    const unaddressed = new Set(cellRows.filter((c) => !hasAddress(c)).map((c) => c.id));
     const fixedReason = (pid: string, row: StockRow): string | undefined => {
       if (moving.has(pid)) return 'Уже перемещается';
       // The server refuses to move such goods.
@@ -485,6 +488,7 @@ export class SlottingService {
       if (Number(row.reserved) > 0) return 'Зарезервирован под заказ';
       if (productsIn.get(row.cell_id)! > 1) return 'В ячейке несколько товаров';
       if (busy.has(row.cell_id)) return 'По ячейке есть открытое задание';
+      if (unaddressed.has(row.cell_id)) return 'У ячейки не указаны ряд и стеллаж';
       return undefined;
     };
 
@@ -534,7 +538,7 @@ export class SlottingService {
       codes: new Map(cellRows.map((c) => [c.id as string, c.code as string])),
       quantityByProduct,
       open,
-      unaddressedCells: cellRows.filter((c) => !c.aisle || !c.bay).length,
+      unaddressedCells: unaddressed.size,
     };
   }
 }

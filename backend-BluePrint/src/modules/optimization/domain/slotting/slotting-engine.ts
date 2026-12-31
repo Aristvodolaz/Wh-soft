@@ -442,7 +442,9 @@ export function planSlotting(input: SlottingInput): SlottingPlan {
     const [was, will] = [zones.get(from.cellId)!, zones.get(to.cellId)!];
     const parts = [
       now.hard[0]?.message ?? (misplaced[i] && 'тяжёлый товар переезжает на безопасную высоту'),
-      closer > 0 && classified[i].item.picks > 0 && `ближе к отгрузке на ${round(closer)} м`,
+      closer > 0 &&
+        classified[i].item.picks > 0 &&
+        `ближе к отгрузке на ${round(closer).toLocaleString('ru-RU')} м`,
       ZONE_EFFORT[will] < ZONE_EFFORT[was] &&
         `${ZONE_NAME[will][0]} зона вместо ${ZONE_NAME[was][1]}`,
     ].filter(Boolean);

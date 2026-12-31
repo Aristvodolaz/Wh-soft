@@ -380,6 +380,19 @@ describePg('slotting (PostgreSQL, migrated schema)', () => {
     expect(description).toContain('Товар 80×30×30 см не помещается в ячейку FAR: 50×50×50 см');
   });
 
+  it('proposes nothing for a cell whose place is not known', async () => {
+    const w = await world({ FAR: { quantity: 5, picks: 400 }, MID: { quantity: 5, picks: 300 } });
+    await ds.query(`UPDATE cells SET aisle = NULL WHERE id = ANY($1::uuid[])`, [
+      [w.cells.NEAR, w.cells.MID],
+    ]);
+    const plan = await w.plan();
+    expect(plan.unaddressedCells).toBe(2);
+    expect(plan.moves.map((m) => m.toCode)).not.toContain('NEAR');
+    expect(plan.skippedSkus).toEqual([
+      expect.objectContaining({ sku: 'P-MID', reason: 'У ячейки не указаны ряд и стеллаж' }),
+    ]);
+  });
+
   it('leaves goods that are switched off in the catalogue where they are', async () => {
     const w = await world({ FAR: { quantity: 5, picks: 400 } });
     await ds.query(`UPDATE products SET is_active = false WHERE id = $1`, [w.products.FAR]);
