@@ -21,73 +21,6 @@ import org.junit.Assert.fail
 import org.junit.Test
 import java.io.IOException
 
-private class ProcessKilled : Error()
-
-/** Dies before the [killAt]-th state change; every change after that never happens either. */
-private class KillingStore(private val inner: InMemoryLocalStore, private val killAt: Int) : LocalStore by inner {
-    var writes = 0
-        private set
-
-    private fun <T> write(block: () -> T): T {
-        if (++writes >= killAt) throw ProcessKilled()
-        return block()
-    }
-
-    override fun enqueue(op: NewOp, nowMs: Long) = write { inner.enqueue(op, nowMs) }
-    override fun markSending(opIds: List<String>) = write { inner.markSending(opIds) }
-    override fun complete(opId: String) = write { inner.complete(opId) }
-    override fun reject(opId: String, code: String, message: String) = write { inner.reject(opId, code, message) }
-    override fun requeue(opIds: List<String>) = write { inner.requeue(opIds) }
-    override fun upsertTask(task: WorkerTask) = write { inner.upsertTask(task) }
-    override fun setCursor(cursor: String?) = write { inner.setCursor(cursor) }
-}
-
-private class MemorySessions(var session: AuthSession?) : SessionStorage {
-    var cleared = 0
-    override fun baseUrl() = "https://wms.test"
-    override fun lastTenantSlug() = "demo"
-    override fun lastEmail() = session?.email.orEmpty()
-    override fun loadSession() = session
-    override fun saveSession(session: AuthSession) {
-        this.session = session
-    }
-    override fun clearSession() {
-        session = null
-        cleared++
-    }
-}
-
-/** Auth side of the server: 1 h access tokens, rotating refresh token valid for 7 days. */
-private class AuthServer(private val clock: () -> Long) : WmsApi {
-    var online = true
-    var refreshes = 0
-    private var refreshToken = "r0"
-    private var refreshExpiresAt = clock() + 7 * 24 * 3_600_000L
-
-    override fun refresh(baseUrl: String, refreshToken: String): TokenPayload {
-        if (!online) throw IOException("no network")
-        if (refreshToken != this.refreshToken || clock() > refreshExpiresAt) throw ApiException("revoked", 401)
-        this.refreshToken = "r${++refreshes}"
-        refreshExpiresAt = clock() + 7 * 24 * 3_600_000L
-        return TokenPayload("a$refreshes", this.refreshToken, "WORKER", 3_600)
-    }
-
-    private fun no(): Nothing = throw UnsupportedOperationException()
-    override fun login(baseUrl: String, email: String, password: String, tenantSlug: String): TokenPayload = no()
-    override fun loginWithPin(baseUrl: String, email: String, pin: String, tenantSlug: String): TokenPayload = no()
-    override fun logout(baseUrl: String, accessToken: String) = no()
-    override fun myTasks(baseUrl: String, accessToken: String, cursor: String?, limit: Int?, search: String?): TaskPage = no()
-    override fun getTask(baseUrl: String, accessToken: String, taskId: String): WorkerTask = no()
-    override fun claimTask(baseUrl: String, accessToken: String, taskId: String): WorkerTask = no()
-    override fun autoAssign(baseUrl: String, accessToken: String, warehouseId: String, type: String?): WorkerTask =
-        throw UnsupportedOperationException()
-
-    override fun startTask(baseUrl: String, accessToken: String, taskId: String): WorkerTask = no()
-    override fun completeTask(baseUrl: String, accessToken: String, taskId: String, notes: String?): WorkerTask = no()
-    override fun failTask(baseUrl: String, accessToken: String, taskId: String, reason: String): WorkerTask = no()
-    override fun scanInventory(baseUrl: String, accessToken: String, barcode: String, warehouseId: String) = no()
-}
-
 class TerminalRecoveryTest {
     private var now = 5_000_000L
     private val server = FakeSyncServer()
@@ -97,41 +30,12 @@ class TerminalRecoveryTest {
         sync: SyncApi = server,
         auth: AuthorizedCall = NoAuth,
         sessions: SessionManager = SessionManager(AuthServer { now }, MemorySessions(null)),
-    ) = OfflineTaskController(
-        store = store,
-        engine = SyncEngine(store, sync, auth, clockMs = { now }, random = { 0L }),
-        online = TaskWorkflowController(AuthServer { now }, sessions),
-        clockMs = { now },
-    )
+    ) = offlineController(store, sync, auth, sessions) { now }
 
-    /** Kill at every write of "complete a task"; after a restart it is either absent or applied exactly once. */
     @Test
     fun killAtEveryStepNeverLosesOrDoublesAnAction() = runBlocking {
-        var killAt = 1
-        while (true) {
-            val inner = InMemoryLocalStore()
-            val server = FakeSyncServer()
-            inner.upsertTask(task("t1", status = "IN_PROGRESS", type = "PACK"))
-            val store = KillingStore(inner, killAt)
-            val killed = try {
-                controller(store, server).completeTask("t1")
-                false
-            } catch (_: ProcessKilled) {
-                true
-            }
-            // Restart: a new engine on what reached the disk.
-            controller(inner, server).syncNow()
-
-            val status = server.applied.size
-            if (status == 0) {
-                assertEquals("kill at write $killAt", "IN_PROGRESS", inner.tasks().singleOrNull()?.status ?: "IN_PROGRESS")
-            }
-            assertTrue("kill at write $killAt", status <= 1)
-            assertEquals("kill at write $killAt", 0, inner.counts().pending)
-            if (!killed) break
-            killAt++
-        }
-        assertTrue("the sweep must cover enqueue, send and acknowledge", killAt > 4)
+        val memory = InMemoryLocalStore()
+        killAtEveryWrite { memory }
     }
 
     @Test

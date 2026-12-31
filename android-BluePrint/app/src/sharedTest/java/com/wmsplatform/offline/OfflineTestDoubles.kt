@@ -5,8 +5,18 @@ import com.wmsplatform.api.SyncApi
 import com.wmsplatform.api.SyncOperationPayload
 import com.wmsplatform.api.SyncOpResult
 import com.wmsplatform.api.SyncPullPage
+import com.wmsplatform.api.TaskPage
+import com.wmsplatform.api.TokenPayload
+import com.wmsplatform.api.WmsApi
 import com.wmsplatform.api.WorkerTask
+import com.wmsplatform.data.AuthSession
+import com.wmsplatform.data.OfflineTaskController
 import com.wmsplatform.data.SessionExpiredException
+import com.wmsplatform.data.SessionManager
+import com.wmsplatform.data.SessionStorage
+import com.wmsplatform.data.TaskWorkflowController
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import java.io.IOException
 
 /**
@@ -243,3 +253,113 @@ fun task(
 ): WorkerTask = WorkerTask(id = id, title = title, type = type, status = status, priority = "NORMAL", description = null, quantity = 5.0)
 
 fun serverError(code: Int): ApiException = ApiException("server $code", code)
+
+class ProcessKilled : Error()
+
+/** Dies before the [killAt]-th state change; every change after that never happens either. */
+class KillingStore(private val inner: LocalStore, private val killAt: Int) : LocalStore by inner {
+    var writes = 0
+        private set
+
+    private fun <T> write(block: () -> T): T {
+        if (++writes >= killAt) throw ProcessKilled()
+        return block()
+    }
+
+    override fun enqueue(op: NewOp, nowMs: Long) = write { inner.enqueue(op, nowMs) }
+    override fun markSending(opIds: List<String>) = write { inner.markSending(opIds) }
+    override fun complete(opId: String) = write { inner.complete(opId) }
+    override fun reject(opId: String, code: String, message: String) = write { inner.reject(opId, code, message) }
+    override fun requeue(opIds: List<String>) = write { inner.requeue(opIds) }
+    override fun upsertTask(task: WorkerTask) = write { inner.upsertTask(task) }
+    override fun setCursor(cursor: String?) = write { inner.setCursor(cursor) }
+}
+
+class MemorySessions(var session: AuthSession?) : SessionStorage {
+    var cleared = 0
+    override fun baseUrl() = "https://wms.test"
+    override fun lastTenantSlug() = "demo"
+    override fun lastEmail() = session?.email.orEmpty()
+    override fun loadSession() = session
+    override fun saveSession(session: AuthSession) {
+        this.session = session
+    }
+    override fun clearSession() {
+        session = null
+        cleared++
+    }
+}
+
+/** Auth side of the server: 1 h access tokens, rotating refresh token valid for 7 days. */
+class AuthServer(private val clock: () -> Long) : WmsApi {
+    var online = true
+    var refreshes = 0
+    private var refreshToken = "r0"
+    private var refreshExpiresAt = clock() + 7 * 24 * 3_600_000L
+
+    override fun refresh(baseUrl: String, refreshToken: String): TokenPayload {
+        if (!online) throw IOException("no network")
+        if (refreshToken != this.refreshToken || clock() > refreshExpiresAt) throw ApiException("revoked", 401)
+        this.refreshToken = "r${++refreshes}"
+        refreshExpiresAt = clock() + 7 * 24 * 3_600_000L
+        return TokenPayload("a$refreshes", this.refreshToken, "WORKER", 3_600)
+    }
+
+    private fun no(): Nothing = throw UnsupportedOperationException()
+    override fun login(baseUrl: String, email: String, password: String, tenantSlug: String): TokenPayload = no()
+    override fun loginWithPin(baseUrl: String, email: String, pin: String, tenantSlug: String): TokenPayload = no()
+    override fun logout(baseUrl: String, accessToken: String) = no()
+    override fun myTasks(baseUrl: String, accessToken: String, cursor: String?, limit: Int?, search: String?): TaskPage = no()
+    override fun getTask(baseUrl: String, accessToken: String, taskId: String): WorkerTask = no()
+    override fun claimTask(baseUrl: String, accessToken: String, taskId: String): WorkerTask = no()
+    override fun autoAssign(baseUrl: String, accessToken: String, warehouseId: String, type: String?): WorkerTask =
+        throw UnsupportedOperationException()
+
+    override fun startTask(baseUrl: String, accessToken: String, taskId: String): WorkerTask = no()
+    override fun completeTask(baseUrl: String, accessToken: String, taskId: String, notes: String?): WorkerTask = no()
+    override fun failTask(baseUrl: String, accessToken: String, taskId: String, reason: String): WorkerTask = no()
+    override fun scanInventory(baseUrl: String, accessToken: String, barcode: String, warehouseId: String) = no()
+}
+
+fun offlineController(
+    store: LocalStore,
+    sync: SyncApi,
+    auth: AuthorizedCall = NoAuth,
+    sessions: SessionManager = SessionManager(AuthServer { 0L }, MemorySessions(null)),
+    clock: () -> Long = { 5_000_000L },
+) = OfflineTaskController(
+    store = store,
+    engine = SyncEngine(store, sync, auth, clockMs = clock, random = { 0L }),
+    online = TaskWorkflowController(AuthServer(clock), sessions),
+    clockMs = clock,
+)
+
+/**
+ * Kill at every write of "complete a task"; after a restart it is either absent or applied exactly once.
+ * [open] opens the same storage anew, as a restarted application does.
+ */
+suspend fun killAtEveryWrite(open: () -> LocalStore) {
+    var killAt = 1
+    while (true) {
+        val server = FakeSyncServer()
+        open().upsertTask(task("t1", status = "IN_PROGRESS", type = "PACK"))
+        val killed = try {
+            offlineController(KillingStore(open(), killAt), server).completeTask("t1")
+            false
+        } catch (_: ProcessKilled) {
+            true
+        }
+        val reopened = open()
+        offlineController(reopened, server).syncNow()
+
+        val applied = server.applied.size
+        if (applied == 0) {
+            assertEquals("kill at write $killAt", "IN_PROGRESS", reopened.tasks().singleOrNull()?.status ?: "IN_PROGRESS")
+        }
+        assertTrue("kill at write $killAt", applied <= 1)
+        assertEquals("kill at write $killAt", 0, reopened.counts().pending)
+        if (!killed) break
+        killAt++
+    }
+    assertTrue("the sweep must cover enqueue, send and acknowledge", killAt > 4)
+}
