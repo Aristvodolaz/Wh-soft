@@ -38,7 +38,7 @@ export function Pagination({
           <select
             value={pageSize}
             onChange={(e) => onPageSizeChange(Number(e.target.value))}
-            className="h-8 rounded border border-neutral-200 px-2 text-sm text-neutral-600 focus:outline-none"
+            className="h-8 rounded border border-neutral-200 dark:border-neutral-700 px-2 text-sm text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300 focus:outline-none"
           >
             {PAGE_SIZE_OPTIONS.map((s) => (
               <option key={s} value={s}>
@@ -48,9 +48,10 @@ export function Pagination({
           </select>
         )}
         <button
+          aria-label="Предыдущая страница"
           onClick={() => onPageChange(page - 1)}
           disabled={page === 1}
-          className="h-8 w-8 flex items-center justify-center rounded border border-neutral-200 disabled:opacity-40 hover:bg-neutral-50"
+          className="h-8 w-8 flex items-center justify-center rounded border border-neutral-200 dark:border-neutral-700 disabled:opacity-40 hover:bg-neutral-50 dark:hover:bg-neutral-700"
         >
           <ChevronLeft className="h-4 w-4" />
         </button>
@@ -64,12 +65,14 @@ export function Pagination({
           return (
             <button
               key={p}
+              aria-label={`Страница ${p}`}
+              aria-current={p === page ? 'page' : undefined}
               onClick={() => onPageChange(p)}
               className={cn(
                 'h-8 w-8 flex items-center justify-center rounded border text-sm',
                 p === page
                   ? 'bg-primary-500 text-white border-primary-500'
-                  : 'border-neutral-200 text-neutral-600 hover:bg-neutral-50'
+                  : 'border-neutral-200 dark:border-neutral-700 text-neutral-600 hover:bg-neutral-50 dark:text-neutral-300 dark:hover:bg-neutral-700'
               )}
             >
               {p}
@@ -77,9 +80,10 @@ export function Pagination({
           )
         })}
         <button
+          aria-label="Следующая страница"
           onClick={() => onPageChange(page + 1)}
           disabled={page === totalPages}
-          className="h-8 w-8 flex items-center justify-center rounded border border-neutral-200 disabled:opacity-40 hover:bg-neutral-50"
+          className="h-8 w-8 flex items-center justify-center rounded border border-neutral-200 dark:border-neutral-700 disabled:opacity-40 hover:bg-neutral-50 dark:hover:bg-neutral-700"
         >
           <ChevronRight className="h-4 w-4" />
         </button>

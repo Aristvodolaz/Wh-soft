@@ -3,7 +3,7 @@
  * Number inputs reach the resolver as strings, so coercion is tested with strings.
  */
 import { Role } from '@/entities/auth/types'
-import { MovementType, ProductUnit } from '@/entities/inventory/types'
+import { ProductUnit } from '@/entities/inventory/types'
 import { OrderType } from '@/entities/order/types'
 import { TaskType, TaskPriority } from '@/entities/task/types'
 import { employeeSchema } from '../employees/form-schema'
@@ -47,18 +47,18 @@ describe('employeeSchema', () => {
 })
 
 describe('moveSchema', () => {
-  it('coerces quantity and defaults type to TRANSFER', () => {
-    const r = moveSchema.safeParse({ inventoryItemId: 'i1', quantity: '3' })
-    expect(r.success && r.data).toMatchObject({ quantity: 3, type: MovementType.TRANSFER })
+  it('coerces quantity and trims the scanned cell code', () => {
+    const r = moveSchema.safeParse({ toCell: ' B-02 ', quantity: '3' })
+    expect(r.success && r.data).toMatchObject({ quantity: 3, toCell: 'B-02' })
   })
 
-  it.each([['0'], ['-1'], ['abc']])('rejects quantity %s', (quantity) => {
-    expect(moveSchema.safeParse({ inventoryItemId: 'i1', quantity }).success).toBe(false)
+  it.each([['0'], ['-1'], ['abc'], ['1.5']])('rejects quantity %s', (quantity) => {
+    expect(moveSchema.safeParse({ toCell: 'B-02', quantity }).success).toBe(false)
   })
 
-  it('requires an inventory item', () => {
-    const r = moveSchema.safeParse({ inventoryItemId: '', quantity: '1' })
-    expect(r.error?.issues[0].message).toBe('Укажите позицию')
+  it('requires a destination cell', () => {
+    const r = moveSchema.safeParse({ toCell: ' ', quantity: '1' })
+    expect(r.error?.issues[0].message).toBe('Укажите ячейку')
   })
 })
 

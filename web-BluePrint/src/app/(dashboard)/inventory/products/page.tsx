@@ -1,10 +1,11 @@
 'use client'
 
 import { useState, useRef } from 'react'
-import { useProducts, useCreateProduct } from '@/features/inventory/api/use-inventory'
+import { useProducts, useCreateProduct, useUpdateProduct, inventoryKeys } from '@/features/inventory/api/use-inventory'
+import { inventoryApi } from '@/features/inventory/api/inventory-api'
 import { ProductSizeForm } from '@/widgets/inventory/product-size-form'
 import { ProductTable } from '@/widgets/inventory/product-table'
-import { Button } from '@/shared/ui/button'
+import { Button, buttonVariants } from '@/shared/ui/button'
 import { Modal } from '@/shared/ui/modal'
 import { Input } from '@/shared/ui/input'
 import { Select } from '@/shared/ui/select'
@@ -15,13 +16,16 @@ import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { createSchema } from './form-schema'
-import { Plus, Upload, FileText, AlertTriangle, Check } from 'lucide-react'
+import Link from 'next/link'
+import { Boxes, Plus, Upload, FileText, AlertTriangle, Check } from 'lucide-react'
 import type { Product } from '@/entities/inventory/types'
 import { ProductUnit } from '@/entities/inventory/types'
-import { Role } from '@/entities/auth/types'
-import { useHasRole } from '@/shared/hooks/use-permissions'
-import { UNIT_LABEL } from '@/features/micro/lib/format'
+import { errorMessage, UNIT_LABEL } from '@/features/micro/lib/format'
 import { formatDate } from '@/shared/lib/format'
+import { listTotal } from '@/shared/lib/all-pages'
+import { useHasRole } from '@/shared/hooks/use-permissions'
+import { Role } from '@/entities/auth/types'
+import { useQueryClient } from '@tanstack/react-query'
 import Papa from 'papaparse'
 import toast from 'react-hot-toast'
 
@@ -43,8 +47,13 @@ export default function ProductsPage() {
   const productsQuery = useProducts()
   const { data: products, isLoading } = productsQuery
   const createProduct = useCreateProduct()
+  const updateProduct = useUpdateProduct()
+  const queryClient = useQueryClient()
   const canEdit = useHasRole(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER)
-  const [createOpen, setCreateOpen] = useState(false)
+  // One form for a new product and for the edited one.
+  const [formOpen, setFormOpen] = useState(false)
+  const [editing, setEditing] = useState<Product | null>(null)
+  const [importErrors, setImportErrors] = useState<string[]>([])
   const [importOpen, setImportOpen] = useState(false)
   const [selected, setSelected] = useState<Product | null>(null)
   const [csvRows, setCsvRows] = useState<CsvRow[]>([])
@@ -58,15 +67,41 @@ export default function ProductsPage() {
     formState: { errors },
   } = useForm<z.input<typeof createSchema>, unknown, CreateForm>({ resolver: zodResolver(createSchema) })
 
+  const openForm = (product: Product | null) => {
+    setEditing(product)
+    reset(
+      product
+        ? {
+            sku: product.sku,
+            name: product.name,
+            barcode: product.barcode ?? '',
+            unit: product.unit,
+            minStockLevel: product.minStockLevel ?? '',
+            maxStockLevel: product.maxStockLevel ?? '',
+            weight: product.weight ?? '',
+          }
+        : { sku: '', name: '', barcode: '', unit: ProductUnit.PIECE, minStockLevel: '', maxStockLevel: '', weight: '' },
+    )
+    setFormOpen(true)
+  }
+
   const onSubmit = (data: CreateForm) => {
-    createProduct.mutate(data, {
-      onSuccess: (created) => {
-        setCreateOpen(false)
-        reset()
-        // The size is typed in the card of the new product.
-        setSelected(created)
-      },
-    })
+    // An empty barcode is «no barcode»: two products with '' would collide.
+    const dto = { ...data, barcode: data.barcode?.trim() || undefined }
+    if (editing) {
+      // An emptied field is cleared, not left as it was.
+      const cleared = { barcode: null, weight: null, maxStockLevel: null, minStockLevel: 0 }
+      const filled = Object.fromEntries(Object.entries(dto).filter(([, value]) => value !== undefined))
+      updateProduct.mutate({ id: editing.id, ...cleared, ...filled }, { onSuccess: () => setFormOpen(false) })
+    } else {
+      createProduct.mutate(dto, {
+        onSuccess: (created) => {
+          setFormOpen(false)
+          // The size is typed in the card of the new product.
+          setSelected(created)
+        },
+      })
+    }
   }
 
   const onFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -80,6 +115,7 @@ export default function ProductsPage() {
           toast.error('Файл пустой или неверный формат')
           return
         }
+        setImportErrors([])
         setCsvRows(result.data)
       },
       error: () => toast.error('Ошибка чтения CSV файла'),
@@ -91,59 +127,61 @@ export default function ProductsPage() {
   const onImport = async () => {
     if (csvRows.length === 0) return
     setImporting(true)
-    let success = 0
-    let failed = 0
-    for (const row of csvRows) {
-      if (!row.sku || !row.name) { failed++; continue }
+    const errors: string[] = []
+    for (const [i, row] of csvRows.entries()) {
       try {
-        await new Promise<void>((resolve, reject) => {
-          createProduct.mutate(
-            {
-              sku: row.sku,
-              name: row.name,
-              barcode: row.barcode || undefined,
-              unit: (row.unit as ProductUnit) || ProductUnit.PIECE,
-              minStockLevel: row.minStockLevel ? Number(row.minStockLevel) : undefined,
-              maxStockLevel: row.maxStockLevel ? Number(row.maxStockLevel) : undefined,
-              weight: row.weight ? Number(row.weight) : undefined,
-              description: row.description || undefined,
-            },
-            { onSuccess: () => resolve(), onError: () => reject() }
-          )
-        })
-        success++
-      } catch {
-        failed++
+        const product = createSchema.safeParse({ ...row, unit: row.unit?.trim().toUpperCase() || undefined, barcode: row.barcode?.trim() || undefined })
+        if (!product.success) throw new Error(product.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; '))
+        await inventoryApi.createProduct(product.data)
+      } catch (error) {
+        errors.push(`Строка ${i + 2}, ${row.sku || 'без артикула'}: ${errorMessage(error)}`)
       }
     }
+    queryClient.invalidateQueries({ queryKey: inventoryKeys.products })
     setImporting(false)
+    setImportErrors(errors)
+    setCsvRows([])
+    const done = csvRows.length - errors.length
+    if (errors.length) {
+      toast.error(`Импортировано: ${done}, с ошибками: ${errors.length}`)
+    } else {
+      setImportOpen(false)
+      toast.success(`Импортировано товаров: ${done}`)
+    }
+  }
+
+  const closeImport = () => {
     setImportOpen(false)
     setCsvRows([])
-    if (failed === 0) {
-      toast.success(`Импортировано ${success} товаров`)
-    } else {
-      toast(`Импортировано: ${success}, ошибок: ${failed}`, { icon: '⚠️' })
-    }
+    setImportErrors([])
   }
 
   return (
     <div className="p-6 space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100">Товары</h1>
           <p className="text-sm text-neutral-500 mt-0.5">
-            {!productsQuery.isLoadingError && `${products?.length ?? 0} товаров в каталоге`}
+            {!productsQuery.isLoadingError && `В каталоге: ${listTotal(products?.length ?? 0)}`}
           </p>
         </div>
-        <div className="flex gap-2">
-          <Button variant="secondary" onClick={() => setImportOpen(true)}>
-            <Upload className="h-4 w-4" />
-            Импорт CSV
-          </Button>
-          <Button onClick={() => setCreateOpen(true)}>
-            <Plus className="h-4 w-4" />
-            Добавить товар
-          </Button>
+        <div className="flex flex-wrap gap-2">
+          <Link href="/inventory" className={buttonVariants({ variant: 'secondary' })}>
+            <Boxes className="h-4 w-4" />
+            Остатки
+          </Link>
+          {canEdit && (
+            <>
+              <Button variant="secondary" onClick={() => setImportOpen(true)}>
+                <Upload className="h-4 w-4" />
+                Импорт CSV
+              </Button>
+              <Button onClick={() => openForm(null)}>
+                <Plus className="h-4 w-4" />
+                Добавить товар
+              </Button>
+            </>
+          )}
         </div>
       </div>
 
@@ -154,15 +192,16 @@ export default function ProductsPage() {
           products={products}
           loading={isLoading}
           onSelect={setSelected}
+          onEdit={canEdit ? openForm : undefined}
         />
       )}
 
       {/* Create Modal */}
-      <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Новый товар" size="lg">
+      <Modal open={formOpen} onClose={() => setFormOpen(false)} title={editing ? 'Изменить товар' : 'Новый товар'} size="lg">
         <form onSubmit={handleSubmit(onSubmit)} className="p-6 space-y-4">
           <div className="grid grid-cols-2 gap-4">
             <Input
-              label="SKU"
+              label="Артикул"
               placeholder="MILK-001"
               error={errors.sku?.message}
               required
@@ -170,7 +209,7 @@ export default function ProductsPage() {
             />
             <Select label="Единица измерения" {...register('unit')}>
               {Object.values(ProductUnit).map((u) => (
-                <option key={u} value={u}>{u}</option>
+                <option key={u} value={u}>{UNIT_LABEL[u]}</option>
               ))}
             </Select>
           </div>
@@ -182,29 +221,29 @@ export default function ProductsPage() {
             {...register('name')}
           />
           <Input label="Штрихкод" placeholder="4607100931867" {...register('barcode')} />
-          <div className="grid grid-cols-3 gap-4">
-            <Input label="Мин. остаток" type="number" {...register('minStockLevel')} />
-            <Input label="Макс. остаток" type="number" {...register('maxStockLevel')} />
-            <Input label="Вес (кг)" type="number" step="0.001" {...register('weight')} />
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <Input label="Мин. остаток" type="number" error={errors.minStockLevel?.message} {...register('minStockLevel')} />
+            <Input label="Макс. остаток" type="number" error={errors.maxStockLevel?.message} {...register('maxStockLevel')} />
+            <Input label="Вес (кг)" type="number" step="0.001" error={errors.weight?.message} {...register('weight')} />
           </div>
           <div className="flex justify-end gap-3 pt-2">
-            <Button variant="secondary" type="button" onClick={() => setCreateOpen(false)}>
+            <Button variant="secondary" type="button" onClick={() => setFormOpen(false)}>
               Отмена
             </Button>
-            <Button type="submit" loading={createProduct.isPending}>
-              Создать
+            <Button type="submit" loading={createProduct.isPending || updateProduct.isPending}>
+              {editing ? 'Сохранить' : 'Создать'}
             </Button>
           </div>
         </form>
       </Modal>
 
       {/* CSV Import Modal */}
-      <Modal open={importOpen} onClose={() => { setImportOpen(false); setCsvRows([]) }} title="Импорт товаров из CSV" size="lg">
+      <Modal open={importOpen} onClose={closeImport} title="Импорт товаров из CSV" size="lg">
         <div className="p-6 space-y-4">
           <div className="rounded-lg border-2 border-dashed border-neutral-300 p-6 text-center">
             <FileText className="h-10 w-10 text-neutral-400 mx-auto mb-2" />
-            <p className="text-sm text-neutral-600 mb-3">
-              CSV с заголовками: <code className="font-mono-sku text-xs bg-neutral-100 px-1 rounded">sku, name, barcode, unit, minStockLevel, maxStockLevel, weight</code>
+            <p className="text-sm text-neutral-600 dark:text-neutral-300 mb-3">
+              CSV с заголовками: <code className="font-mono-sku text-xs bg-neutral-100 dark:bg-neutral-700 px-1 rounded">sku, name, barcode, unit, minStockLevel, maxStockLevel, weight</code>
             </p>
             <Button variant="secondary" size="sm" onClick={() => fileRef.current?.click()}>
               <Upload className="h-4 w-4" /> Выбрать файл
@@ -222,22 +261,22 @@ export default function ProductsPage() {
             <div>
               <div className="flex items-center gap-2 mb-2">
                 <Check className="h-4 w-4 text-success-500" />
-                <span className="text-sm font-medium text-neutral-700">
+                <span className="text-sm font-medium text-neutral-700 dark:text-neutral-300">
                   Найдено {csvRows.length} записей
                 </span>
               </div>
               <div className="border rounded-lg overflow-auto max-h-48">
                 <table className="w-full text-xs">
-                  <thead className="bg-neutral-50 border-b">
+                  <thead className="bg-neutral-50 dark:bg-neutral-900/40 border-b">
                     <tr>
                       {['sku', 'name', 'barcode', 'unit'].map((h) => (
                         <th key={h} className="px-3 py-2 text-left font-medium text-neutral-600">{h}</th>
                       ))}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-neutral-100">
+                  <tbody className="divide-y divide-neutral-100 dark:divide-neutral-700">
                     {csvRows.slice(0, 10).map((row, i) => (
-                      <tr key={i} className={!row.sku || !row.name ? 'bg-danger-50' : ''}>
+                      <tr key={i} className={!row.sku || !row.name ? 'bg-danger-50 dark:bg-danger-950' : ''}>
                         <td className="px-3 py-1.5 font-mono-sku">{row.sku}</td>
                         <td className="px-3 py-1.5">{row.name}</td>
                         <td className="px-3 py-1.5 font-mono-sku">{row.barcode}</td>
@@ -257,14 +296,21 @@ export default function ProductsPage() {
               {csvRows.some((r) => !r.sku || !r.name) && (
                 <p className="text-xs text-danger-600 mt-1 flex items-center gap-1">
                   <AlertTriangle className="h-3.5 w-3.5" />
-                  Строки без SKU или названия будут пропущены
+                  Строки без артикула или названия не будут импортированы
                 </p>
               )}
             </div>
           )}
 
+          {importErrors.length > 0 && (
+            <div role="alert" className="max-h-48 overflow-y-auto rounded-lg border border-danger-500 p-3 text-xs text-danger-700 dark:text-danger-400">
+              <p className="mb-1 font-medium">Не импортировано:</p>
+              {importErrors.map((text) => <p key={text}>{text}</p>)}
+            </div>
+          )}
+
           <div className="flex justify-end gap-3">
-            <Button variant="secondary" onClick={() => { setImportOpen(false); setCsvRows([]) }}>
+            <Button variant="secondary" onClick={closeImport}>
               Отмена
             </Button>
             <Button
@@ -287,7 +333,7 @@ export default function ProductsPage() {
         {selected && (
           <div className="p-6 space-y-4">
             <div className="space-y-1">
-              <p className="text-xs text-neutral-400">SKU</p>
+              <p className="text-xs text-neutral-400">Артикул</p>
               <p className="font-mono-sku font-medium">{selected.sku}</p>
             </div>
             {selected.barcode && (

@@ -11,16 +11,16 @@ interface KpiSectionProps {
 
 export function KpiSection({ data, loading }: KpiSectionProps) {
   return (
-    <div className="grid grid-cols-4 gap-4">
+    <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
       <KpiCard
-        title="Заказов сегодня"
+        title="Заказов за 30 дней"
         value={data?.orders.total ?? 0}
         accent="primary"
         icon={<ShoppingCart className="h-5 w-5" />}
         loading={loading}
       />
       <KpiCard
-        title="Активных приёмок"
+        title="Заказов в сборке"
         value={data?.orders.inPicking ?? 0}
         accent="warning"
         icon={<Package className="h-5 w-5" />}

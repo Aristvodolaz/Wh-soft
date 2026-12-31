@@ -54,7 +54,11 @@ export interface CreateProductDto {
   attributes?: Record<string, unknown>
 }
 
-export interface UpdateProductDto extends Partial<CreateProductDto> {
+/** null clears a field, undefined leaves it as it is. */
+export interface UpdateProductDto extends Partial<Omit<CreateProductDto, 'barcode' | 'maxStockLevel' | 'weight'>> {
+  barcode?: string | null
+  maxStockLevel?: number | null
+  weight?: number | null
   isActive?: boolean
 }
 

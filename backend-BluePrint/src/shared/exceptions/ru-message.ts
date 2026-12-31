@@ -8,16 +8,20 @@ const THINGS: Record<string, [name: string, ending: '' | 'а' | 'о']> = {
   Barcode: ['Штрихкод', ''],
   Cell: ['Ячейка', 'а'],
   'Cell zone': ['Зона ячейки', 'а'],
+  'Eligible storage cell': ['Подходящая ячейка хранения', 'а'],
   Employee: ['Сотрудник', ''],
+  'Integration key': ['Ключ API', ''],
   InventoryItem: ['Остаток', ''],
   Order: ['Заказ', ''],
   OrderItem: ['Строка заказа', 'а'],
   PendingTask: ['Свободное задание', 'о'],
   Product: ['Товар', ''],
+  'Product stock': ['Остаток товара', ''],
   StockCount: ['Инвентаризация', 'а'],
   StockCountLine: ['Строка инвентаризации', 'а'],
   Task: ['Задание', 'о'],
   User: ['Сотрудник', ''],
+  Vehicle: ['Машина', 'а'],
   Warehouse: ['Склад', ''],
   Zone: ['Зона', 'а'],
 };
@@ -157,9 +161,125 @@ const TEXTS: Record<string, string> = {
   'Duplicate cell codes found in the request payload': 'В списке повторяются коды ячеек',
   'Invalid list cursor': BAD_LIST,
   'Invalid movement cursor': BAD_LIST,
+  'Invalid history cursor': BAD_LIST,
+
+  // Loading and slotting
+  'Provide `cargo` or `orders` with at least one item': 'Добавьте хотя бы один груз или заказ',
+  'Order items for the given orders not found': 'В выбранных заказах нет строк',
+  'Slotting plan is stale': 'План устарел: остатки изменились. Рассчитайте его заново',
+  'Slotting moves contain a cycle':
+    'Перемещения в плане зависят друг от друга по кругу. Рассчитайте план заново',
+
+  // Integrations
+  'Unknown or revoked API key': 'Ключ API неизвестен или отозван',
+  'This key may only read': 'Ключ API разрешает только чтение',
+  'A SKU appears twice in the request': 'Артикул повторяется в запросе',
+  'A barcode already belongs to another product': 'Штрихкод уже принадлежит другому товару',
+  'Invalid cursor': BAD_LIST,
+
+  // Organisation and platform console
+  'Access for this organisation is not available': 'Доступ для организации закрыт',
+  'Client access for this organisation is not available.': 'Доступ для организации закрыт',
+  'The organisation subscription is read-only': 'Подписка разрешает только просмотр',
+  'The organisation subscription is read-only. Changes are not allowed.':
+    'Подписка разрешает только просмотр. Изменения недоступны',
+  'Command rejected': 'Операция отклонена',
+  'The same command is still being processed. Retry shortly.':
+    'Эта операция ещё выполняется. Повторите чуть позже',
+  'Organisation not found': 'Организация не найдена',
+  'Organization not found': 'Организация не найдена',
+  'organisation not found': 'Организация не найдена',
+  'Platform administration requires a platform administrator':
+    'Консоль платформы доступна только администратору платформы',
+  'This platform action is not permitted for your administrator role':
+    'Недостаточно прав для этого действия в консоли платформы',
+  'unknown platform role': 'Неизвестная роль платформы',
+  'reason is required': 'Укажите причину',
+  'active user not found': 'Действующий пользователь не найден',
+  'the user already holds a platform role': 'У пользователя уже есть роль платформы',
+  'no active platform role for this user': 'У пользователя нет действующей роли платформы',
+  'cannot revoke the last active platform super administrator':
+    'Это последний главный администратор платформы. Сначала назначьте другого',
+  'provisioningKey was already used for a different request': REPEATED,
+  'idempotencyKey was already used for a different action': REPEATED,
+  'slug is already used by another organisation': 'Этот код уже занят другой организацией',
+  'timeZone must be a valid IANA time zone': 'Неизвестный часовой пояс',
+  'timeZone must be a valid IANA time zone, e.g. Europe/Moscow':
+    'Неизвестный часовой пояс. Пример: Europe/Moscow',
+  'organisation is suspended': 'Организация приостановлена',
+  'organisation is already suspended': 'Организация уже приостановлена',
+  'organisation is not suspended': 'Организация не приостановлена',
+  'organisation is not active': 'Организация не активна',
+  'organisation is blocked: reactivate it first':
+    'Организация заблокирована. Сначала восстановите доступ',
+  'invitation not found or no longer open': 'Приглашение не найдено или уже недействительно',
+  'an account with this email already exists': 'Учётная запись с таким email уже есть',
+  'this email already has an account in the organisation':
+    'У этого email уже есть учётная запись в организации',
+  'an open invitation already exists for this email': 'На этот email уже отправлено приглашение',
+  'activate the organisation before inviting its administrator':
+    'Сначала активируйте организацию, затем приглашайте администратора',
+  'activate the organisation before extending its trial':
+    'Сначала активируйте организацию, затем продлевайте пробный период',
+  'This invitation is not valid. Ask your administrator for a new one.':
+    'Приглашение недействительно. Попросите администратора прислать новое',
+  'assign a plan before starting the commercial subscription':
+    'Сначала назначьте тариф, затем включайте платную подписку',
+  'give exactly one of preset or until': 'Выберите либо срок продления, либо дату',
+  'until must be in the future': 'Дата окончания должна быть в будущем',
+  'until is more than 5 years ahead': 'Дата окончания не может быть дальше пяти лет',
+  'unknown plan': 'Неизвестный тариф',
+  'name must be 2-255 characters': 'Название должно содержать от 2 до 255 знаков',
+  'slug must be lowercase letters, digits and hyphens':
+    'Код организации: строчные латинские буквы, цифры и дефисы',
+  'provisioningKey must be 8-64 letters, digits, "-" or "_"':
+    'Ключ запроса: от 8 до 64 латинских букв, цифр, «-» или «_»',
+  'operationalProfile must be MICRO, BUSINESS or WMS': 'Неизвестный профиль организации',
+  'industryProfile is not a supported industry': 'Неизвестная отрасль',
+  'email is not valid': 'Укажите правильный адрес почты',
+  'password must be at most 72 bytes in UTF-8': 'Пароль слишком длинный',
+
+  // Own texts of request fields
+  'email must be a valid email address': 'Укажите правильный адрес почты',
+  'PIN must be at least 4 digits': 'PIN должен быть не короче 4 цифр',
+  'PIN must not exceed 8 digits': 'PIN должен быть не длиннее 8 цифр',
+  'PIN must contain digits only': 'PIN должен состоять только из цифр',
+  'At least one cell must be provided': 'Добавьте хотя бы одну ячейку',
+  'Maximum 1 000 cells per request': 'За один раз можно создать не больше 1000 ячеек',
+  'code must contain only uppercase letters, digits, hyphens, or underscores':
+    'Код: только заглавные латинские буквы, цифры, дефис и подчёркивание',
+
+  // The framework
+  'ThrottlerException: Too Many Requests': 'Слишком много запросов. Подождите минуту и повторите',
+  'request entity too large': 'Слишком много данных в одном запросе',
 };
 
 const PATTERNS: Array<[RegExp, string]> = [
+  [/^Validation failed \(/, 'Адрес или идентификатор указан неверно. Обновите страницу'],
+  [/^Cannot (?:GET|POST|PUT|PATCH|DELETE) /, 'Такого адреса нет'],
+  [/^Insufficient available stock\. Available: (.+)$/, 'Не хватает свободного товара: есть $1'],
+  [/^Order "(.+)" already exists with other contents$/, 'Заказ $1 уже есть с другим содержимым'],
+  [/^SKU "(.+)" appears twice in the order$/, 'Артикул $1 повторяется в заказе'],
+  [/^Unknown or inactive SKU: (.+)$/, 'Артикул не найден или отключён: $1'],
+  [/^Product with barcode "(.+)" already exists$/, 'Товар со штрихкодом $1 уже есть'],
+  [/^Too many boxes /, 'Слишком много мест для одного расчёта. Разделите груз на части'],
+  [/^Capability .+ is not available$/, 'Эта функция недоступна вашей организации'],
+  [/^unknown capability: (.+)$/, 'Неизвестная функция: $1'],
+  [/^subscription cannot change from /, 'Из текущего состояния подписки этот переход невозможен'],
+  [/^a .+ subscription cannot be resumed$/, 'Подписку в этом состоянии нельзя возобновить'],
+  [
+    /^the trial of a .+ subscription cannot be extended$/,
+    'В этом состоянии подписки пробный период не продлевают',
+  ],
+  [/^the plan includes at most (\d+) modules$/, 'В тариф входит модулей: не больше $1'],
+  [
+    /^the organisation has (\d+) active users and (\d+) warehouses, the plan allows (\S+) and (\S+)$/,
+    'В организации пользователей: $1, складов: $2. Тариф допускает пользователей: $3, складов: $4',
+  ],
+  [/^firstName must be 1-100 characters$/, 'Укажите имя, не длиннее 100 знаков'],
+  [/^lastName must be 1-100 characters$/, 'Укажите фамилию, не длиннее 100 знаков'],
+  [/^reason must be 1-100 characters$/, 'Укажите причину, не длиннее 100 знаков'],
+  [/^password must be (\d+)-128 characters$/, 'Пароль должен содержать от $1 до 128 знаков'],
   [
     /^Insufficient available stock\. Requested: (.+), Available: (.+)$/,
     'Не хватает свободного товара: нужно $1, есть $2',

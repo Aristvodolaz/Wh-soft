@@ -5,10 +5,13 @@ import { useRouter } from 'next/navigation'
 import { useWarehouses } from '@/features/warehouses/api/use-warehouses'
 import { useProducts } from '@/features/inventory/api/use-inventory'
 import { useOrders } from '@/features/orders/api/use-orders'
-import { Search, Warehouse, Package, ShoppingCart, Truck, LayoutDashboard, X } from 'lucide-react'
+import { Search, Warehouse, Package, ShoppingCart, Truck, LayoutDashboard, X, Boxes, ClipboardList } from 'lucide-react'
 import { cn } from '@/shared/lib/cn'
 import { Button } from '@/shared/ui/button'
 import { isAxiosError } from 'axios'
+import { ORDER_STATUS_LABELS } from '@/entities/order/types'
+import { Role } from '@/entities/auth/types'
+import { useHasRole, usePermissions } from '@/shared/hooks/use-permissions'
 
 interface CommandItem {
   id: string
@@ -26,9 +29,13 @@ export function CommandPalette() {
   const inputRef = useRef<HTMLInputElement>(null)
   const router = useRouter()
 
-  const warehousesQuery = useWarehouses()
-  const productsQuery = useProducts()
-  const ordersQuery = useOrders()
+  const { nav } = usePermissions()
+  const isWorker = useHasRole(Role.WORKER)
+  // Whole lists: asked for when the search opens, and not for a role the server refuses.
+  const enabled = open && !isWorker
+  const warehousesQuery = useWarehouses(enabled)
+  const productsQuery = useProducts(enabled)
+  const ordersQuery = useOrders(undefined, enabled)
   const warehouses = warehousesQuery.data
   const products = productsQuery.data
   const orders = ordersQuery.data
@@ -43,7 +50,12 @@ export function CommandPalette() {
     { id: 'receiving', label: 'Приёмка', icon: <Truck className="h-4 w-4" />, href: '/receiving', group: 'Навигация' },
     { id: 'orders', label: 'Заказы', icon: <ShoppingCart className="h-4 w-4" />, href: '/orders', group: 'Навигация' },
     { id: 'products', label: 'Товары', icon: <Package className="h-4 w-4" />, href: '/inventory/products', group: 'Навигация' },
-  ]
+    { id: 'inventory', label: 'Остатки', icon: <Boxes className="h-4 w-4" />, href: '/inventory', group: 'Навигация' },
+    { id: 'myTasks', label: 'Мои задачи', icon: <ClipboardList className="h-4 w-4" />, href: '/tasks/my', group: 'Навигация' },
+  ].filter(({ id }) =>
+    // The server refuses these lists to a worker; the rest follows the menu.
+    isWorker ? id === 'myTasks' : id === 'inventory' ? nav.products : nav[id as keyof typeof nav],
+  )
 
   const dynamicItems: CommandItem[] = [
     ...(warehouses?.map((w) => ({
@@ -65,7 +77,7 @@ export function CommandPalette() {
     ...(orders?.slice(0, 20).map((o) => ({
       id: `o-${o.id}`,
       label: o.orderNumber ?? `Заказ ${o.id.slice(0, 8)}`,
-      sublabel: o.customerName ?? o.status,
+      sublabel: [ORDER_STATUS_LABELS[o.status], o.customerName].filter(Boolean).join(' · '),
       icon: <ShoppingCart className="h-4 w-4" />,
       href: `/orders/${o.id}`,
       group: 'Заказы',
@@ -160,7 +172,7 @@ export function CommandPalette() {
             className="flex-1 bg-transparent text-sm text-neutral-900 dark:text-neutral-100 placeholder:text-neutral-400 outline-none"
           />
           {query && (
-            <button onClick={() => setQuery('')} className="text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-200">
+            <button aria-label="Очистить" onClick={() => setQuery('')} className="text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-200">
               <X className="h-4 w-4" />
             </button>
           )}

@@ -20,6 +20,7 @@ import { Select } from '@/shared/ui/select'
 import { TableSkeleton } from '@/shared/ui/skeleton'
 import { Table } from '@/shared/ui/table'
 import { formatDate, formatDateTime } from '@/shared/lib/format'
+import { movementQuantity } from '@/widgets/inventory/movement-history'
 import { nextDay } from './next-day'
 
 /** The types the server writes. */
@@ -92,7 +93,7 @@ export default function MovementsPage() {
         <span className="font-mono-sku">{m.fromCellCode ?? '—'} → {m.toCellCode ?? '—'}</span>
       ),
     },
-    { key: 'quantity', header: 'Кол-во', className: 'font-semibold' },
+    { key: 'quantity', header: 'Кол-во', className: 'font-semibold whitespace-nowrap', render: movementQuantity },
     { key: 'performer', header: 'Сотрудник', render: (m: MovementRow) => m.performerName ?? '—' },
   ]
 

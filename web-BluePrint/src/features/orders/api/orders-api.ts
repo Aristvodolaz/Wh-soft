@@ -2,6 +2,7 @@ import { apiClient } from '@/shared/api'
 import type {
   Order,
   OrderItem,
+  OrderReceipt,
   CreateOrderDto,
   UpdateOrderDto,
   AddOrderItemDto,
@@ -36,7 +37,14 @@ export const ordersApi = {
   },
 
   update: async ({ id, ...dto }: UpdateOrderDto & { id: string }): Promise<Order> => {
-    const { data } = await apiClient.patch<Order>(`/orders/${id}`, dto)
+    // An emptied date is cleared with null: the server refuses '' as a date.
+    const expectedAt = dto.expectedAt === undefined ? undefined : dto.expectedAt ? new Date(dto.expectedAt).toISOString() : null
+    const { data } = await apiClient.patch<Order>(`/orders/${id}`, { ...dto, expectedAt })
+    return data
+  },
+
+  receipts: async (id: string): Promise<OrderReceipt[]> => {
+    const { data } = await apiClient.get<OrderReceipt[]>(`/orders/${id}/receipts`)
     return data
   },
 

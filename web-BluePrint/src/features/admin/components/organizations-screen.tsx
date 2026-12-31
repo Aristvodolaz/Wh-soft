@@ -5,6 +5,7 @@ import { Button } from '@/shared/ui/button'
 import { Input } from '@/shared/ui/input'
 import { Select } from '@/shared/ui/select'
 import { SubscriptionStatus, type SubscriptionState } from '@/shared/ui'
+import { ConfirmDialog } from '@/shared/ui/confirm-dialog'
 import { Modal } from '@/shared/ui/modal'
 import { Table } from '@/shared/ui/table'
 import { SubscriptionDialog } from './subscription-dialog'
@@ -41,6 +42,7 @@ export function OrganizationsScreen({ me }: { me: PlatformMe }) {
   const [creating, setCreating] = useState(false)
   const [inviteFor, setInviteFor] = useState<OrganizationRow | null>(null)
   const [subscriptionFor, setSubscriptionFor] = useState<OrganizationRow | null>(null)
+  const [activating, setActivating] = useState<OrganizationRow | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
 
   const list = useOrganizations({ page, pageSize: PAGE_SIZE, search })
@@ -53,14 +55,8 @@ export function OrganizationsScreen({ me }: { me: PlatformMe }) {
 
   const rows = list.data?.items ?? []
 
+  const timeZone = browserTimeZone()
   const onActivate = async (row: OrganizationRow) => {
-    const timeZone = browserTimeZone()
-    if (
-      !window.confirm(
-        `Активировать «${row.name}»? Пробный период начнётся сразу и больше не перезапустится. Часовой пояс: ${timeZone}, его можно изменить в окне «Подписка».`,
-      )
-    )
-      return
     setActionError(null)
     try {
       await activate.mutateAsync({ id: row.id, timeZone })
@@ -144,7 +140,7 @@ export function OrganizationsScreen({ me }: { me: PlatformMe }) {
             render: (r) => (
               <div className="flex gap-2">
                 {!r.activatedAt && canActivate && r.isActive && (
-                  <Button size="sm" variant="secondary" onClick={() => onActivate(r)} disabled={activate.isPending}>
+                  <Button size="sm" variant="secondary" onClick={() => setActivating(r)} disabled={activate.isPending}>
                     Активировать
                   </Button>
                 )}
@@ -154,7 +150,7 @@ export function OrganizationsScreen({ me }: { me: PlatformMe }) {
                   </Button>
                 )}
                 {r.activatedAt && canInvite && (
-                  <Button size="sm" variant="secondary" onClick={() => setInviteFor(r)}>
+                  <Button size="sm" variant="secondary" className="whitespace-nowrap" onClick={() => setInviteFor(r)}>
                     Пригласить администратора
                   </Button>
                 )}
@@ -171,6 +167,15 @@ export function OrganizationsScreen({ me }: { me: PlatformMe }) {
       <CreateOrganizationDialog open={creating} onClose={() => setCreating(false)} />
       <InviteDialog organization={inviteFor} onClose={() => setInviteFor(null)} />
       {/* Fresh row from the refetched list, so the dialog shows the state after an action, not the snapshot from opening. */}
+      <ConfirmDialog
+        open={activating !== null}
+        onClose={() => setActivating(null)}
+        onConfirm={() => activating && onActivate(activating)}
+        title={`Активировать «${activating?.name ?? ''}»?`}
+        confirmLabel="Активировать"
+      >
+        Пробный период начнётся сразу и больше не перезапустится. Часовой пояс: {timeZone}, его можно изменить в окне «Подписка».
+      </ConfirmDialog>
       <SubscriptionDialog organization={subscriptionFor && (rows.find((r) => r.id === subscriptionFor.id) ?? subscriptionFor)} permissions={me.permissions} onClose={() => setSubscriptionFor(null)} />
     </section>
   )

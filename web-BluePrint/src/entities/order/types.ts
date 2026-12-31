@@ -59,6 +59,26 @@ export interface Order {
   updatedAt: string
 }
 
+/** One receipt of a supply line, or a refusal to receive it (accepted 0 with a note). */
+export interface OrderReceipt {
+  id: string
+  orderItemId: string
+  sku: string
+  productName: string
+  expectedQuantity: number
+  accepted: number
+  /** Still missing after this receipt; negative means a surplus. */
+  discrepancy: number
+  /** The line was closed early: the discrepancy is its shortage. */
+  closesLine: boolean
+  note: string | null
+  lotNumber: string | null
+  serialNumber: string | null
+  expiryDate: string | null
+  performedByName: string | null
+  createdAt: string | null
+}
+
 export interface CreateOrderItemDto {
   productId: string
   requestedQuantity: number

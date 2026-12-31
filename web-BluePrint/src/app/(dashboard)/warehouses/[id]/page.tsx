@@ -19,6 +19,8 @@ import { FullPageSpinner } from '@/shared/ui/spinner'
 import { EmptyState } from '@/shared/ui/empty-state'
 import { ZoneType } from '@/entities/warehouse/types'
 import type { Zone, Cell } from '@/entities/warehouse/types'
+import { useHasRole } from '@/shared/hooks/use-permissions'
+import { Role } from '@/entities/auth/types'
 import Link from 'next/link'
 import { MapPin, Globe, Plus, Layers, QrCode, Printer, Barcode, Ruler, CheckSquare, Square } from 'lucide-react'
 import { BarcodeLabel } from '@/widgets/inventory/barcode-label'
@@ -27,8 +29,6 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { bulkCellsSchema, cellSpecs } from './form-schema'
 import QRCode from 'qrcode'
-import { Role } from '@/entities/auth/types'
-import { useHasRole } from '@/shared/hooks/use-permissions'
 import { CellLimitsForm } from '@/widgets/warehouse/cell-limits-form'
 import { ZoneHeatmap } from '@/widgets/warehouse/zone-heatmap'
 import { zoneOccupancy } from '@/widgets/warehouse/zone-occupancy'
@@ -91,7 +91,7 @@ function QrModal({ zone, onClose }: { zone: Zone; onClose: () => void }) {
       <div className="p-6 flex flex-col items-center gap-4">
         <canvas ref={canvasRef} className="border rounded-lg" />
         <div className="text-center">
-          <p className="font-semibold text-neutral-900">{zone.name}</p>
+          <p className="font-semibold text-neutral-900 dark:text-neutral-100">{zone.name}</p>
           <p className="font-mono text-sm text-neutral-400">{zone.code}</p>
         </div>
         <div className="flex gap-3">
@@ -206,7 +206,7 @@ function CellPrintModal({ cells, zoneName, onClose }: PrintModalProps) {
     >
       <div className="flex flex-col h-full">
         {/* Toolbar */}
-        <div className="px-6 py-3 border-b border-neutral-100 flex items-center justify-between gap-4 flex-wrap">
+        <div className="px-6 py-3 border-b border-neutral-100 dark:border-neutral-700 flex items-center justify-between gap-4 flex-wrap">
           <div className="flex items-center gap-3">
             <button
               onClick={toggleAll}
@@ -232,7 +232,7 @@ function CellPrintModal({ cells, zoneName, onClose }: PrintModalProps) {
                   'w-7 h-7 rounded text-xs font-medium border transition-colors',
                   cols === n
                     ? 'bg-primary-500 text-white border-primary-500'
-                    : 'border-neutral-200 text-neutral-600 hover:border-primary-300',
+                    : 'border-neutral-200 dark:border-neutral-700 text-neutral-600 hover:border-primary-300',
                 ].join(' ')}
               >
                 {n}
@@ -243,7 +243,7 @@ function CellPrintModal({ cells, zoneName, onClose }: PrintModalProps) {
 
         {/* Grid preview */}
         <div
-          className="p-4 overflow-y-auto max-h-[52vh] bg-neutral-50"
+          className="p-4 overflow-y-auto max-h-[52vh] bg-neutral-50 dark:bg-neutral-900/40"
           style={{ display: 'grid', gridTemplateColumns: `repeat(${cols}, 1fr)`, gap: '10px' }}
         >
           {cells.map((cell) => {
@@ -253,10 +253,10 @@ function CellPrintModal({ cells, zoneName, onClose }: PrintModalProps) {
                 key={cell.id}
                 onClick={() => toggle(cell.id)}
                 className={[
-                  'flex flex-col items-center border rounded-lg p-2 transition-all bg-white',
+                  'flex flex-col items-center border rounded-lg p-2 transition-all bg-white dark:bg-neutral-800',
                   isOn
                     ? 'border-primary-400 shadow-sm ring-1 ring-primary-200'
-                    : 'border-neutral-200 opacity-40',
+                    : 'border-neutral-200 dark:border-neutral-700 opacity-40',
                 ].join(' ')}
               >
                 <BarcodeLabel
@@ -273,10 +273,10 @@ function CellPrintModal({ cells, zoneName, onClose }: PrintModalProps) {
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-4 border-t border-neutral-100 flex items-center justify-between">
+        <div className="px-6 py-4 border-t border-neutral-100 dark:border-neutral-700 flex items-center justify-between">
           <p className="text-sm text-neutral-500">
             Будет напечатано:{' '}
-            <span className="font-semibold text-neutral-800">{toPrint.length}</span> этикеток
+            <span className="font-semibold text-neutral-800 dark:text-neutral-100">{toPrint.length}</span> этикеток
           </p>
           <div className="flex gap-3">
             <Button variant="secondary" onClick={onClose}>Закрыть</Button>
@@ -343,10 +343,10 @@ export default function WarehousePage() {
   const zonesQuery = useZones(id)
   const { data: zones, isLoading: zLoading } = zonesQuery
   const { data: cellMap, isError: cellMapFailed, refetch: refetchCellMap } = useCellMap(id)
+  const canEdit = useHasRole(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN)
   const createZone = useCreateZone()
   const bulkCreateCells = useBulkCreateCells()
   const updateLimits = useUpdateCellLimits()
-  const canEditCells = useHasRole(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN)
 
   const [zoneOpen, setZoneOpen] = useState(false)
   const [cellsOpen, setCellsOpen] = useState<Zone | null>(null)
@@ -397,7 +397,7 @@ export default function WarehousePage() {
       <div className="flex items-center gap-2 text-sm text-neutral-500">
         <Link href="/warehouses" className="hover:text-neutral-700">Склады</Link>
         <span>/</span>
-        <span className="text-neutral-900 font-medium">{warehouse.name}</span>
+        <span className="text-neutral-900 dark:text-neutral-100 font-medium">{warehouse.name}</span>
       </div>
 
       <div className="flex items-start justify-between">
@@ -430,14 +430,16 @@ export default function WarehousePage() {
           <h2 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">
             Зоны склада {!zLoading && zones && `(${zones.length})`}
           </h2>
-          <Button size="sm" onClick={() => setZoneOpen(true)}>
-            <Plus className="h-4 w-4" />
-            Добавить зону
-          </Button>
+          {canEdit && (
+            <Button size="sm" onClick={() => setZoneOpen(true)}>
+              <Plus className="h-4 w-4" />
+              Добавить зону
+            </Button>
+          )}
         </div>
 
         {zLoading ? (
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
             {Array.from({ length: 3 }).map((_, i) => (
               <Card key={i} className="p-4">
                 <Skeleton className="h-5 w-24 mb-2" />
@@ -450,7 +452,7 @@ export default function WarehousePage() {
         ) : !zones?.length ? (
           <EmptyState title="Нет зон" description="Добавьте зоны для организации склада" />
         ) : (
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
             {zones.map((zone) => (
               <Card key={zone.id} className="p-4">
                 <div className="flex items-center justify-between mb-2">
@@ -464,14 +466,16 @@ export default function WarehousePage() {
                   <p className="text-sm text-neutral-500 mb-3">{zone.description}</p>
                 )}
                 <div className="flex gap-2 flex-wrap">
-                  <Button
-                    size="xs"
-                    variant="secondary"
-                    onClick={() => { setCellsOpen(zone); cellsForm.reset() }}
-                  >
-                    <Layers className="h-3 w-3" />
-                    Ячейки
-                  </Button>
+                  {canEdit && (
+                    <Button
+                      size="xs"
+                      variant="secondary"
+                      onClick={() => { setCellsOpen(zone); cellsForm.reset() }}
+                    >
+                      <Layers className="h-3 w-3" />
+                      Добавить ячейки
+                    </Button>
+                  )}
                   <Button
                     size="xs"
                     variant="secondary"
@@ -488,7 +492,7 @@ export default function WarehousePage() {
                     icon={<Barcode className="h-3 w-3" />}
                     onLoaded={(cells) => setPrintState({ cells, zoneName: zone.name })}
                   />
-                  {canEditCells && (
+                  {canEdit && (
                     <ZoneCellsButton
                       warehouseId={id}
                       zone={zone}
@@ -592,7 +596,7 @@ export default function WarehousePage() {
             />
           </div>
           <p className="text-sm text-neutral-500">
-            Будет создано: <span className="font-semibold text-neutral-900">{totalCells}</span> ячеек
+            Будет создано: <span className="font-semibold text-neutral-900 dark:text-neutral-100">{totalCells}</span> ячеек
           </p>
           <div className="flex justify-end gap-3 pt-2">
             <Button variant="secondary" type="button" onClick={() => setCellsOpen(null)}>Отмена</Button>

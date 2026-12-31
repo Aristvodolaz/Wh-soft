@@ -2,7 +2,7 @@
 
 import { Table } from '@/shared/ui/table'
 import { Badge } from '@/shared/ui/badge'
-import { Button } from '@/shared/ui/button'
+import { Button, buttonVariants } from '@/shared/ui/button'
 import { TableSkeleton } from '@/shared/ui/skeleton'
 import { EmptyState } from '@/shared/ui/empty-state'
 import { Card } from '@/shared/ui/card'
@@ -24,7 +24,7 @@ export function WarehouseTable({ warehouses = [], loading, onEdit }: WarehouseTa
       header: 'Название',
       render: (row: Warehouse) => (
         <div>
-          <p className="font-medium text-neutral-900">{row.name}</p>
+          <p className="font-medium text-neutral-900 dark:text-neutral-100">{row.name}</p>
           <p className="text-xs font-mono-sku text-neutral-400">{row.code}</p>
         </div>
       ),
@@ -36,7 +36,7 @@ export function WarehouseTable({ warehouses = [], loading, onEdit }: WarehouseTa
     },
     {
       key: 'timezone' as const,
-      header: 'Timezone',
+      header: 'Часовой пояс',
       render: (row: Warehouse) => (
         <span className="font-mono-sku text-sm">{row.timezone}</span>
       ),
@@ -60,14 +60,19 @@ export function WarehouseTable({ warehouses = [], loading, onEdit }: WarehouseTa
       header: 'Действия',
       render: (row: Warehouse) => (
         <div className="flex items-center gap-1">
-          <Link href={`/warehouses/${row.id}`}>
-            <Button variant="ghost" size="icon-sm">
-              <Eye className="h-4 w-4" />
-            </Button>
+          <Link
+            href={`/warehouses/${row.id}`}
+            title="Открыть"
+            aria-label={`Открыть склад ${row.name}`}
+            className={buttonVariants({ variant: 'ghost', size: 'icon-sm' })}
+          >
+            <Eye className="h-4 w-4" />
           </Link>
-          <Button variant="ghost" size="icon-sm" onClick={() => onEdit?.(row)}>
-            <Pencil className="h-4 w-4" />
-          </Button>
+          {onEdit && (
+            <Button variant="ghost" size="icon-sm" title="Изменить" aria-label={`Изменить склад ${row.name}`} onClick={() => onEdit(row)}>
+              <Pencil className="h-4 w-4" />
+            </Button>
+          )}
         </div>
       ),
     },
