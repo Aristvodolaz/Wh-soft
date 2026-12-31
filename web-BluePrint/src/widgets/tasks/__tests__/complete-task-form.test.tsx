@@ -141,3 +141,11 @@ it('one click is enough when the task itself says everything', () => {
   for (const type of [TaskType.PACK, TaskType.LOAD, TaskType.SHIP, TaskType.INSPECT]) expect(needsScan(manual(type))).toBe(false)
   for (const type of [TaskType.RECEIVE, TaskType.PUT_AWAY, TaskType.COUNT]) expect(needsScan(manual(type))).toBe(true)
 })
+
+it('a load with a scheme is finished on the terminal, not here', () => {
+  const load = { ...manual(TaskType.LOAD), metadata: { loadingPlan: { steps: [] } } }
+  expect(needsScan(load)).toBe(true)
+  render(<CompleteTaskForm task={load} onClose={jest.fn()} />)
+  expect(screen.getByText(/завершают на терминале.*рассчитайте погрузку заново/)).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /^Завершить/ })).toBeNull()
+})

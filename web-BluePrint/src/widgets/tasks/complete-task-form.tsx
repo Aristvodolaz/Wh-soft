@@ -35,9 +35,12 @@ function postsNothing(task: Task): string | null {
   return null
 }
 
+/** The server takes such a load only from the terminal, where every box is marked. */
+const isPlannedLoad = (task: Task) => task.type === TaskType.LOAD && !!task.metadata?.loadingPlan
+
 /** Finishing these takes more than a click: a scan, or a word about what will not happen. A move of a known stock row takes only a click. */
 export const needsScan = (task: Task) =>
-  !!postsNothing(task) || (task.type in TEXT && !(isMove(task) && task.metadata?.inventoryItemId))
+  isPlannedLoad(task) || !!postsNothing(task) || (task.type in TEXT && !(isMove(task) && task.metadata?.inventoryItemId))
 
 /** Where the goods lie and which of them; without the stock, so that a count stays a count. */
 const place = (item: InventoryItem, scan?: { name?: string; cellCode?: string }) =>
@@ -57,6 +60,14 @@ interface CompleteTaskFormProps {
 export function CompleteTaskForm({ task, onClose }: CompleteTaskFormProps) {
   const { complete } = useTaskTransition()
   const warning = postsNothing(task)
+  if (isPlannedLoad(task))
+    return (
+      <Modal open onClose={onClose} title={`Завершить: ${task.title}`}>
+        <p className="p-6 text-sm text-[color:var(--ds-color-text-primary)]">
+          Погрузку по схеме завершают на терминале, отметив каждое место. Если терминал недоступен или схема не читается, отмените задание и рассчитайте погрузку заново.
+        </p>
+      </Modal>
+    )
   if (!warning) return <ScanForm task={task} onClose={onClose} />
   return (
     <ConfirmDialog

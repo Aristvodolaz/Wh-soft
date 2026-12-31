@@ -206,7 +206,7 @@
 | Ссылки на код | [fulfill-stock.ts:25](../../backend-BluePrint/src/modules/orders/application/services/fulfill-stock.ts#L25), [fulfill-stock.ts:238](../../backend-BluePrint/src/modules/orders/application/services/fulfill-stock.ts#L238) |
 | Выполненные тесты | `fulfillment.migrated.pg.spec.ts`, `warehouse-cycle.e2e-spec.ts`, `orders.e2e-spec.ts` |
 | Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`. **Браузер:** прошёл, [QA](QA_ACCEPTANCE.md). **Ревью:** замечаний нет |
-| Оставшиеся ограничения | Отгрузка не снимает отметку `cells.is_occupied`, её никто не читает |
+| Оставшиеся ограничения | Нет: занятость считается по остаткам |
 | Статус | **Готово** |
 | Коммит | `a7e89fbd`, `6707c039` |
 | Следующее действие | Проверить на пилоте |
