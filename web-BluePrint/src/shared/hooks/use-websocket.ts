@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useCallback, useState } from 'react'
 import { io } from 'socket.io-client'
+import { refreshAccessToken } from '@/shared/api/interceptors'
 import { useAuthStore } from '@/features/auth/store/auth-store'
 import { RealtimeSession, type WireEvent } from './realtime-session'
 
@@ -53,19 +54,31 @@ const listeners = new Set<(e: WmsEvent) => void>()
 let session: RealtimeSession | null = null
 let globalStatus: ConnectionStatus = 'disconnected'
 let activeToken: string | null = null
+/** The connection broke at least once: changes sent meanwhile are lost, also when a new token opens a new socket. */
+let dropped = false
+
+const EXPIRED_RETRY_MS = 5_000
+const REFUSED_RETRY_MS = 60_000
 
 function sharedSession(): RealtimeSession {
   session ??= new RealtimeSession(
     (url, opts) => {
       const socket = io(url, { ...opts, transports: ['websocket'] })
-      let dropped = false
-      socket.on('disconnect', () => {
+      let retry: ReturnType<typeof setTimeout> | undefined
+      socket.on('disconnect', (reason) => {
         globalStatus = 'disconnected'
         dropped = true
+        // Socket.IO does not come back by itself when the server closed the connection.
+        if (reason !== 'io server disconnect') return
+        retry = useAuthStore.getState().isAuthenticated()
+          ? setTimeout(() => socket.connect(), REFUSED_RETRY_MS)
+          : setTimeout(() => void refreshAccessToken().catch(() => undefined), EXPIRED_RETRY_MS) // the new token opens a new socket
       })
-      socket.on('connect', () => {
+      // Sent only after the token is accepted; 'connect' comes before the check.
+      socket.on('connected', () => {
         // These messages are not kept on the server: after a break read the data again.
         if (!dropped) return
+        dropped = false
         for (const type of ['inventory.changed', 'tasks.changed', 'orders.changed'] as const) {
           const resync: WmsEvent = { type, payload: {}, tenantId: '', timestamp: '' }
           listeners.forEach((fn) => fn(resync))
@@ -80,6 +93,7 @@ function sharedSession(): RealtimeSession {
         },
         disconnect() {
           globalStatus = 'disconnected'
+          clearTimeout(retry)
           socket.disconnect()
         },
         replay(after) {
