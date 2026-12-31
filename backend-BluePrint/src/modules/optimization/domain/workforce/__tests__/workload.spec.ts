@@ -220,6 +220,79 @@ describe('forecastWorkload', () => {
       [1, 0],
     ]);
   });
+
+  it('shows free people on a day without tasks and counts a half shift as half', () => {
+    const [d] = forecastWorkload({
+      tasks: [],
+      employeesOn: () => [
+        { userId: 'a', name: 'A' },
+        { userId: 'b', name: 'B' },
+        { userId: 'c', name: 'C', minutes: 240 },
+      ],
+      norms,
+      coefficients: new Map(),
+      today: '2026-03-17',
+      horizon: ['2026-03-17'],
+    });
+    // (480 - 45) × 0.85 = 369.75 a person.
+    expect(d).toMatchObject({ tasks: 0, expectedTasks: null, fteAvailable: 3, fteSurplus: 2 });
+    expect(d.capacityMinutes).toBeCloseTo(369.75 * 2.5, 0);
+  });
+
+  it('adds the usual inflow without counting the known tasks twice', () => {
+    const args = {
+      tasks: [{ id: '1', type: 'PACK', quantity: 1, assignedTo: null, dueDay: '2026-03-18' }],
+      employeesOn: () => [],
+      norms,
+      coefficients: new Map(),
+      today: '2026-03-17',
+      horizon: ['2026-03-17', '2026-03-18'],
+      expectedOn: (day: string) => ({
+        // Today 4 of the usual 10 have come already, whether done or not.
+        PACK: { tasks: 10, quantity: 1, created: day === '2026-03-17' ? 4 : undefined },
+      }),
+    };
+    expect(forecastWorkload(args).map((d) => [d.tasks, d.expectedTasks, d.normMinutes])).toEqual([
+      [0, 6, 6],
+      [1, 9, 10],
+    ]);
+  });
+
+  it('recommends work by rights, keeps own tasks and names what nobody can take', () => {
+    const task = (
+      id: string,
+      type: string,
+      quantity: number,
+      assignedTo: string | null = null,
+    ) => ({
+      id,
+      type,
+      quantity,
+      assignedTo,
+      dueDay: null,
+    });
+    const minute = { base: 0, perUnit: 1 };
+    const [d] = forecastWorkload({
+      tasks: [
+        task('1', 'PICK', 100, 'w'),
+        task('2', 'PICK', 200),
+        task('3', 'COUNT', 50),
+        task('4', 'SHIP', 30),
+      ],
+      employeesOn: () => [
+        { userId: 'm', name: 'M', allowedTypes: ['PICK', 'COUNT'] },
+        { userId: 'w', name: 'W', allowedTypes: ['PICK'] },
+      ],
+      norms: { PICK: minute, COUNT: minute, SHIP: minute },
+      coefficients: new Map(),
+      today: '2026-03-17',
+    });
+    const plan = (id: string) => d.employees.find((e) => e.userId === id)!.plan;
+    expect(plan('w')).toEqual([{ type: 'PICK', minutes: 300 }]);
+    expect(plan('m')).toEqual([{ type: 'COUNT', minutes: 50 }]);
+    expect(d.byType.SHIP.uncoveredMinutes).toBe(30);
+    expect(d.byType.PICK.uncoveredMinutes).toBe(0);
+  });
 });
 
 describe('personalCoefficients over task types', () => {
