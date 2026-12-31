@@ -15,7 +15,7 @@ import { Badge } from '@/shared/ui/badge'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { createSchema } from './form-schema'
+import { createSchema, importSchema } from './form-schema'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { Boxes, Plus, Upload, FileText, AlertTriangle, Check } from 'lucide-react'
@@ -42,6 +42,9 @@ interface CsvRow {
   minStockLevel?: string
   maxStockLevel?: string
   weight?: string
+  length?: string
+  width?: string
+  height?: string
   description?: string
 }
 
@@ -136,7 +139,7 @@ export default function ProductsPage() {
     for (const [i, row] of csvRows.entries()) {
       setImportedRows(i)
       try {
-        const product = createSchema.safeParse({ ...row, unit: row.unit?.trim().toUpperCase() || undefined, barcode: row.barcode?.trim() || undefined })
+        const product = importSchema.safeParse({ ...row, unit: row.unit?.trim().toUpperCase() || undefined, barcode: row.barcode?.trim() || undefined })
         if (!product.success) throw new Error(product.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; '))
         await retryThrottled(() => inventoryApi.createProduct(product.data))
       } catch (error) {
@@ -251,7 +254,7 @@ export default function ProductsPage() {
           <div className="rounded-lg border-2 border-dashed border-neutral-300 p-6 text-center">
             <FileText className="h-10 w-10 text-neutral-400 mx-auto mb-2" />
             <p className="text-sm text-neutral-600 dark:text-neutral-300 mb-3">
-              CSV с заголовками: <code className="font-mono-sku text-xs bg-neutral-100 dark:bg-neutral-700 px-1 rounded">sku, name, barcode, unit, minStockLevel, maxStockLevel, weight</code>
+              CSV с заголовками: <code className="font-mono-sku text-xs bg-neutral-100 dark:bg-neutral-700 px-1 rounded">sku, name, barcode, unit, minStockLevel, maxStockLevel, weight, length, width, height</code>. Обязательны sku и name, вес в килограммах, размеры в сантиметрах
             </p>
             <Button variant="secondary" size="sm" onClick={() => fileRef.current?.click()}>
               <Upload className="h-4 w-4" /> Выбрать файл
