@@ -1,4 +1,5 @@
 import { createParamDecorator, ExecutionContext } from '@nestjs/common';
+import { Role } from '../types/role.enum';
 
 export interface JwtPayload {
   sub: string;
@@ -21,6 +22,10 @@ export interface JwtPayload {
   iat?: number;
   exp?: number;
 }
+
+/** A PIN is enough for a warehouse worker only: a raised role asks for the password again. */
+export const pinRoleRaised = (pin: boolean | undefined, role: string): boolean =>
+  pin === true && role !== Role.WORKER;
 
 export const CurrentUser = createParamDecorator(
   (_data: unknown, ctx: ExecutionContext): JwtPayload => {

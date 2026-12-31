@@ -180,6 +180,19 @@ describe('Vehicle loading (e2e)', () => {
     ];
 
     expect((await send('post', path, 'WORKER', { vehicleId, orders })).status).toBe(403);
+    // Not picked yet: a preview is fine, a task would list boxes that may never be picked.
+    const { id: later } = await ok('post', 'orders', 'MANAGER', {
+      warehouseId,
+      type: 'OUTBOUND',
+      orderNumber: 'SO-EARLY',
+      items: [{ productId: box, requestedQuantity: 20 }],
+    });
+    await ok('post', `orders/${later}/confirm`, 'MANAGER');
+    const ahead = { vehicleId, orders: [{ orderId: later, stop: 1 }], acceptWarnings: true };
+    expect((await send('post', path, 'MANAGER', { ...ahead, dryRun: true })).status).toBe(200);
+    const refused = await send('post', path, 'MANAGER', ahead);
+    expect(refused.status).toBe(422);
+    expect(refused.body.message).toContain('Сначала закончите отбор: SO-EARLY');
     const dry = await ok('post', path, 'MANAGER', { vehicleId, orders, dryRun: true });
     expect(dry).toMatchObject({ taskId: null, blockers: [], unplaced: [] });
     expect(dry.scheme.steps).toHaveLength(39);
@@ -247,6 +260,21 @@ describe('Vehicle loading (e2e)', () => {
       metadata: { loadingPlan: { steps: [] } },
     });
     expect(forged.status).toBe(422);
+    // Nor a move that the slotting reports would count and, with a text instead of a number, fail on.
+    const move = { warehouseId, type: 'TRANSFER', title: 'Перемещение' };
+    for (const metadata of [{ source: 'dynamic-slotting' }, { savedTravelM: 'abc' }]) {
+      expect((await send('post', 'tasks', 'MANAGER', { ...move, metadata })).status).toBe(422);
+    }
+    // A value that the database cannot store is the sender's mistake, not a failure of the server.
+    for (const url of [
+      `orders?warehouseId=${warehouseId}&status=x`,
+      'inventory/products?search=%00',
+      `analytics/employees/${workerId}/kpi?from=1&to=9`,
+      `analytics/employees/${workerId}/kpi?from=2026-02-30`,
+    ]) {
+      const res = await send('get', url, 'MANAGER');
+      expect([url, res.status]).toEqual([url, 422]);
+    }
     expect(await loadTasks()).toBe(before);
   }, 60_000);
 

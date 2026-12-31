@@ -20,6 +20,8 @@ const MAX_UNITS = 500;
 const ALTERNATIVES = { count: 3, totalMs: 1500, eachMs: 300 };
 /** Orders that no longer have, or do not have yet, goods to load. */
 const NOT_LOADABLE = ['DRAFT', 'SHIPPED', 'DELIVERED', 'CANCELLED', 'RETURNED'];
+/** A calculation may run ahead; a task for the terminal needs the goods picked, or it lists boxes that do not exist. */
+const NOT_PICKED = ['CONFIRMED', 'IN_PICKING'];
 
 export interface LoadingPlan extends PackResult {
   /** Order of unloading — what the driver sees along the route. */
@@ -143,6 +145,7 @@ export class LoadingService {
       alternatives,
     };
     if (dto.dryRun) return result;
+    await this.assertLoadable(this.dataSource.manager, tenantId, warehouseId, orderIds, true);
 
     if (blockers.length) {
       throw AppException.unprocessable(`${blockers.join('. ')}. ${adviceOf(alternatives)}`, {
@@ -163,7 +166,14 @@ export class LoadingService {
       if (!free)
         throw AppException.conflict('Другое задание на погрузку создаётся прямо сейчас. Повторите');
       // Locked until the task exists: an order shipped or cancelled meanwhile would leave a task for goods that are gone.
-      await this.assertLoadable(manager, tenantId, warehouseId, orderIds, 'FOR NO KEY UPDATE');
+      await this.assertLoadable(
+        manager,
+        tenantId,
+        warehouseId,
+        orderIds,
+        true,
+        'FOR NO KEY UPDATE',
+      );
       const busy = await manager.query(
         `SELECT 1 FROM tasks WHERE tenant_id = $1 AND type = 'LOAD' AND status IN ('PENDING','ASSIGNED','IN_PROGRESS')
            AND jsonb_exists_any(metadata->'orderIds', $2::text[]) LIMIT 1`,
@@ -253,6 +263,7 @@ export class LoadingService {
     tenantId: string,
     warehouseId: string,
     orderIds: string[],
+    picked = false,
     lock = '',
   ): Promise<void> {
     const rows: Array<{ order_number: string; type: string; status: string }> = await manager.query(
@@ -269,6 +280,12 @@ export class LoadingService {
     if (wrong.length) {
       throw AppException.unprocessable(
         `Нельзя погрузить: ${wrong.map((r) => r.order_number).join(', ')}`,
+      );
+    }
+    const early = rows.filter((r) => picked && NOT_PICKED.includes(r.status));
+    if (early.length) {
+      throw AppException.unprocessable(
+        `Сначала закончите отбор: ${early.map((r) => r.order_number).join(', ')}`,
       );
     }
   }

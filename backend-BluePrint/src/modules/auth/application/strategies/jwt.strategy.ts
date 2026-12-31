@@ -4,7 +4,7 @@ import { PassportStrategy } from '@nestjs/passport';
 import { createSecretKey } from 'crypto';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { bindTenant } from '../../../../shared/database/tenant-context';
-import { JwtPayload } from '../../../../shared/decorators/current-user.decorator';
+import { JwtPayload, pinRoleRaised } from '../../../../shared/decorators/current-user.decorator';
 import {
   OpenAccess,
   SessionRepository,
@@ -64,7 +64,8 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
 
     bindTenant(payload.tenantId); // from the verified token; the session itself is read inside this organisation
     const access = await this.sessions.findOpenAccess(payload.sid, payload.sub, payload.tenantId);
-    if (!access) throw new UnauthorizedException('Session is no longer valid');
+    if (!access || pinRoleRaised(payload.pin, access.role))
+      throw new UnauthorizedException('Session is no longer valid');
     request.tenantAccess = access;
 
     return {

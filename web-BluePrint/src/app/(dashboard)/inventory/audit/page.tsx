@@ -130,7 +130,15 @@ export default function InventoryAuditPage() {
     } else {
       toast.error(`Ошибок: ${Object.keys(errors).length}, успешно: ${successCount}`)
     }
-    refetch()
+    // A refused row takes the new stock of the server, so that the count can be checked and sent again.
+    const { data: fresh } = await refetch()
+    setAuditMap((prev) => {
+      const next = { ...prev }
+      for (const item of fresh ?? []) {
+        if (errors[item.id] && next[item.id]) next[item.id] = { ...next[item.id], item }
+      }
+      return next
+    })
   }
 
   const resetAudit = () => {

@@ -52,6 +52,14 @@ describe('JwtStrategy', () => {
     await expect(strategy.validate({}, payload)).rejects.toThrow(UnauthorizedException);
   });
 
+  it('a PIN session ends when the worker gets a higher role', async () => {
+    await expect(strategy.validate({}, { ...payload, pin: true })).rejects.toThrow(
+      UnauthorizedException,
+    );
+    findOpenAccess.mockResolvedValue({ ...row, role: Role.WORKER });
+    await expect(strategy.validate({}, { ...payload, pin: true })).resolves.toBeDefined();
+  });
+
   it('rejects a token without a session id', async () => {
     await expect(strategy.validate({}, { ...payload, sid: undefined })).rejects.toThrow(
       UnauthorizedException,

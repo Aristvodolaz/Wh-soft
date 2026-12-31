@@ -64,7 +64,7 @@ beforeEach(() => {
   jest.mocked(useInventory).mockReturnValue({
     data: [item],
     isLoading: false,
-    refetch: jest.fn(),
+    refetch: jest.fn().mockResolvedValue({ data: [item] }),
   } as never)
   jest.mocked(useWarehouses).mockReturnValue({
     data: [
@@ -110,6 +110,30 @@ describe('InventoryAuditPage conflict', () => {
     expect(row).not.toHaveTextContent('Исправлено')
     expect(toast.success).not.toHaveBeenCalled()
     expect(toast.error).toHaveBeenCalled()
+  })
+
+  it('a refused count can be sent again against the new stock, and the entered number stays', async () => {
+    jest.mocked(inventoryApi.adjust).mockRejectedValueOnce(conflict).mockResolvedValue({} as never)
+    jest.mocked(useInventory).mockReturnValue({
+      data: [item],
+      isLoading: false,
+      refetch: jest.fn().mockResolvedValue({ data: [{ ...item, quantity: 9 }] }),
+    } as never)
+    render(<InventoryAuditPage />)
+    const apply = () => {
+      fireEvent.click(screen.getByRole('button', { name: /Применить корректировки/ }))
+      fireEvent.click(screen.getByRole('button', { name: 'Применить' }))
+    }
+    fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '8' } })
+    apply()
+    await screen.findByRole('alert')
+    expect(screen.getByRole('spinbutton')).toHaveValue(8)
+    apply()
+    await waitFor(() => {
+      expect(inventoryApi.adjust).toHaveBeenLastCalledWith(
+        expect.objectContaining({ expectedQuantity: 9, actualQuantity: 8 }),
+      )
+    })
   })
 
   it('clears the conflict when the warehouse changes', async () => {

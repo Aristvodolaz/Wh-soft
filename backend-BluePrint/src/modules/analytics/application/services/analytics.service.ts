@@ -315,7 +315,9 @@ export class AnalyticsService {
     allowed: string[] | null = null,
   ): Promise<EmployeeKpiDto> {
     const toDate = to ?? new Date().toISOString();
-    if ([from, toDate].some((at) => Number.isNaN(Date.parse(at)))) {
+    // Date.parse alone lets «1» and 2026-02-30 through, and the database refuses them.
+    const valid = (at: string) => isDay(at.slice(0, 10)) && !Number.isNaN(Date.parse(at));
+    if (![from, toDate].every(valid)) {
       throw AppException.unprocessable('Укажите период датами, например 2026-12-01');
     }
     const start = isDay(from) ? instantOf('$3::date::timestamp') : '$3::timestamptz';

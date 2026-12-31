@@ -19,4 +19,14 @@ describe('HttpExceptionFilter', () => {
       code: 'CONCURRENT_CHANGE',
     });
   });
+
+  it.each(['22003', '22021', '22007', '22008', '22P02'])(
+    'answers 422 to a value refused with %s',
+    (code) => {
+      expect(answer(Object.assign(new Error('numeric field overflow'), { code }))).toMatchObject({
+        statusCode: 422,
+        code: 'INVALID_VALUE',
+      });
+    },
+  );
 });
