@@ -98,14 +98,14 @@ internal fun textForWorker(text: String?, fallback: String): String =
     text?.takeIf { it.any { ch -> ch in 'А'..'я' } } ?: fallback
 
 private val json = Json { ignoreUnknownKeys = true }
-private val PIN_REGEX = Regex("^\\d{4,8}$")
+private val PIN_REGEX = Regex("^\\d{4,6}$")
 
-/** Validates numeric worker PIN (4-8 digits). Returns a Russian error message or null when valid. */
+/** Validates numeric worker PIN (4-6 digits, as the server takes). Returns a Russian error message or null when valid. */
 fun validatePin(pin: String): String? {
     val trimmed = pin.trim()
     if (trimmed.isEmpty()) return "Введите PIN-код"
     if (trimmed.length < 4) return "PIN-код должен содержать минимум 4 цифры"
-    if (trimmed.length > 8) return "PIN-код должен содержать не более 8 цифр"
+    if (trimmed.length > 6) return "PIN-код должен содержать не более 6 цифр"
     if (!PIN_REGEX.matches(trimmed)) return "PIN-код должен содержать только цифры"
     return null
 }

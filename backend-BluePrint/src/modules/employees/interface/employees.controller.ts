@@ -108,6 +108,12 @@ export class EmployeesController {
     return this.employees.deactivate(actor, id);
   }
 
+  @Post(':id/activate')
+  @WarehouseSelfScoped()
+  activate(@CurrentUser() actor: JwtPayload, @Param('id', ParseUUIDPipe) id: string) {
+    return this.employees.activate(actor, id);
+  }
+
   @Post(':id/pin')
   @WarehouseSelfScoped()
   pin(

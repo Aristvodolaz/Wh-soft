@@ -42,6 +42,41 @@ export class ZoneRepository {
     return this.repo.save(zone);
   }
 
+  /**
+   * Deletes the zone with its cells unless anything refers to them: history would lose its cell (SET NULL).
+   * The locks make a concurrent movement, task or new cell wait, and then fail on its foreign key.
+   */
+  async deleteUnused(
+    id: string,
+    warehouseId: string,
+    tenantId: string,
+  ): Promise<'deleted' | 'used' | 'missing'> {
+    return this.repo.manager.transaction(async (manager) => {
+      const zone: unknown[] = await manager.query(
+        `SELECT id FROM zones WHERE id = $1 AND warehouse_id = $2 AND tenant_id = $3 FOR UPDATE`,
+        [id, warehouseId, tenantId],
+      );
+      if (!zone.length) return 'missing';
+      await manager.query(`SELECT id FROM cells WHERE zone_id = $1 ORDER BY id FOR UPDATE`, [id]);
+      const [{ used }]: Array<{ used: boolean }> = await manager.query(
+        `WITH c AS MATERIALIZED (SELECT id FROM cells WHERE zone_id = $1)
+         SELECT EXISTS (SELECT 1 FROM stock_counts WHERE zone_id = $1)
+             OR EXISTS (SELECT 1 FROM c JOIN inventory_items x ON x.cell_id = c.id)
+             OR EXISTS (SELECT 1 FROM c JOIN inventory_movements x ON x.from_cell_id = c.id)
+             OR EXISTS (SELECT 1 FROM c JOIN inventory_movements x ON x.to_cell_id = c.id)
+             OR EXISTS (SELECT 1 FROM c JOIN tasks x ON x.from_cell_id = c.id)
+             OR EXISTS (SELECT 1 FROM c JOIN tasks x ON x.to_cell_id = c.id)
+             OR EXISTS (SELECT 1 FROM c JOIN order_picks x ON x.cell_id = c.id)
+             OR EXISTS (SELECT 1 FROM c JOIN stock_count_lines x ON x.cell_id = c.id) AS used`,
+        [id],
+      );
+      if (used) return 'used';
+      await manager.query(`DELETE FROM cells WHERE zone_id = $1`, [id]);
+      await manager.query(`DELETE FROM zones WHERE id = $1`, [id]);
+      return 'deleted';
+    });
+  }
+
   async existsByCode(
     code: string,
     warehouseId: string,

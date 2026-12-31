@@ -5,13 +5,14 @@ import { useState, useEffect, useRef } from 'react'
 import toast from 'react-hot-toast'
 import {
   useWarehouse, useZones, useCellMap, useCreateZone, useBulkCreateCells, useCells,
-  useUpdateCellLimits,
+  useUpdateCellLimits, useUpdateZone, useDeleteZone,
 } from '@/features/warehouses/api/use-warehouses'
 import { escapeHtml } from '@/shared/lib/escape-html'
 import { Badge } from '@/shared/ui/badge'
 import { Button } from '@/shared/ui/button'
 import { Card } from '@/shared/ui/card'
 import { Skeleton } from '@/shared/ui/skeleton'
+import { ConfirmDialog } from '@/shared/ui/confirm-dialog'
 import { Modal } from '@/shared/ui/modal'
 import { Input } from '@/shared/ui/input'
 import { Select } from '@/shared/ui/select'
@@ -22,13 +23,14 @@ import type { Zone, Cell } from '@/entities/warehouse/types'
 import { useHasRole } from '@/shared/hooks/use-permissions'
 import { Role } from '@/entities/auth/types'
 import Link from 'next/link'
-import { MapPin, Globe, Plus, Layers, QrCode, Printer, Barcode, Ruler, CheckSquare, Square } from 'lucide-react'
+import { MapPin, Globe, Plus, Layers, QrCode, Printer, Barcode, Ruler, Pencil, Trash2, CheckSquare, Square } from 'lucide-react'
 import { BarcodeLabel } from '@/widgets/inventory/barcode-label'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { bulkCellsSchema, cellSpecs } from './form-schema'
 import QRCode from 'qrcode'
+import { ZoneEditForm } from '@/widgets/warehouse/zone-edit-form'
 import { CellLimitsForm } from '@/widgets/warehouse/cell-limits-form'
 import { ZoneHeatmap } from '@/widgets/warehouse/zone-heatmap'
 import { zoneOccupancy } from '@/widgets/warehouse/zone-occupancy'
@@ -338,10 +340,14 @@ export default function WarehousePage() {
   const createZone = useCreateZone()
   const bulkCreateCells = useBulkCreateCells()
   const updateLimits = useUpdateCellLimits()
+  const updateZone = useUpdateZone()
+  const deleteZone = useDeleteZone()
 
   const [zoneOpen, setZoneOpen] = useState(false)
   const [cellsOpen, setCellsOpen] = useState<Zone | null>(null)
   const [limitsOf, setLimitsOf] = useState<{ zone: Zone; cells: Cell[] } | null>(null)
+  const [editZone, setEditZone] = useState<Zone | null>(null)
+  const [dropZone, setDropZone] = useState<Zone | null>(null)
   const [qrZone, setQrZone] = useState<Zone | null>(null)
   const [printState, setPrintState] = useState<{ cells: Cell[]; zoneName: string } | null>(null)
 
@@ -493,6 +499,24 @@ export default function WarehousePage() {
                       onLoaded={(cells) => setLimitsOf({ zone, cells })}
                     />
                   )}
+                  {canEdit && (
+                    <>
+                      <Button size="xs" variant="secondary" aria-label={`Изменить зону: ${zone.name}`} onClick={() => setEditZone(zone)}>
+                        <Pencil aria-hidden className="h-3 w-3" />
+                        Изменить
+                      </Button>
+                      <Button
+                        size="xs"
+                        variant="secondary"
+                        aria-label={`Удалить зону: ${zone.name}`}
+                        loading={deleteZone.isPending && deleteZone.variables.zoneId === zone.id}
+                        onClick={() => setDropZone(zone)}
+                      >
+                        <Trash2 aria-hidden className="h-3 w-3 text-danger-500" />
+                        Удалить
+                      </Button>
+                    </>
+                  )}
                 </div>
               </Card>
             ))}
@@ -545,6 +569,29 @@ export default function WarehousePage() {
           </div>
         </form>
       </Modal>
+
+      {editZone && (
+        <ZoneEditForm
+          zone={editZone}
+          busy={updateZone.isPending}
+          onSave={(dto) =>
+            updateZone.mutate({ warehouseId: id, zoneId: editZone.id, ...dto }, { onSuccess: () => setEditZone(null) })
+          }
+          onClose={() => setEditZone(null)}
+        />
+      )}
+
+      <ConfirmDialog
+        open={!!dropZone}
+        onClose={() => setDropZone(null)}
+        onConfirm={() => dropZone && deleteZone.mutate({ warehouseId: id, zoneId: dropZone.id })}
+        title="Удалить зону?"
+        confirmLabel="Удалить зону"
+        danger
+      >
+        Зона «{dropZone?.name}» ({dropZone?.code}) будет удалена вместе с ячейками, вернуть её нельзя. Если в ячейках
+        уже были остатки, движения, задания или пересчёты, система откажет.
+      </ConfirmDialog>
 
       {/* Bulk Create Cells Modal */}
       <Modal

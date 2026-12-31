@@ -37,10 +37,10 @@ class ApiContractTest {
     @Test
     fun pinValidationRejectsInvalidPinsAndEmptyFields() {
         assertNull(validatePin("1234"))
-        assertNull(validatePin("12345678"))
+        assertNull(validatePin("123456"))
         assertNotNull(validatePin(""))
         assertNotNull(validatePin("123"))
-        assertNotNull(validatePin("123456789"))
+        assertNotNull(validatePin("1234567"))
         assertNotNull(validatePin("12a4"))
 
         assertThrows(ApiException::class.java) {

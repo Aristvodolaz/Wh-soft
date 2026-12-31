@@ -30,6 +30,9 @@ export const employeesApi = {
   setPin: async (id: string, pin: string) => {
     await apiClient.post(`/employees/${id}/pin`, { pin })
   },
+  activate: async (id: string) => {
+    await apiClient.post(`/employees/${id}/activate`)
+  },
   deactivate: async (id: string) => {
     const { data } = await apiClient.post(`/employees/${id}/deactivate`)
     return data

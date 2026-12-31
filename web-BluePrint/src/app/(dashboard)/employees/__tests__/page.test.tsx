@@ -73,6 +73,7 @@ jest.mock('@/features/employees/api/employees-api', () => ({
     updateProfile: jest.fn().mockResolvedValue(undefined),
     changeRole: jest.fn().mockResolvedValue(undefined),
     setWarehouseAccess: jest.fn().mockResolvedValue(undefined),
+    activate: jest.fn().mockResolvedValue(undefined),
     deactivate: jest.fn().mockResolvedValue(undefined),
     setPin: jest.fn().mockResolvedValue(undefined),
   },
@@ -201,7 +202,7 @@ describe('EmployeesPage', () => {
     const buttons = row!.querySelectorAll('button')
     fireEvent.click(buttons[buttons.length - 1])
     await waitFor(() => {
-      expect(screen.getByText('Удалить сотрудника?')).toBeInTheDocument()
+      expect(screen.getByText('Отключить сотрудника?')).toBeInTheDocument()
     })
   })
 
@@ -211,11 +212,24 @@ describe('EmployeesPage', () => {
     const row = screen.getByText('ivan@acme.com').closest('tr')!
     const buttons = row.querySelectorAll('button')
     fireEvent.click(buttons[buttons.length - 1])
-    await waitFor(() => screen.getByText('Удалить сотрудника?'))
-    fireEvent.click(screen.getByText('Удалить'))
+    await waitFor(() => screen.getByText('Отключить сотрудника?'))
+    fireEvent.click(screen.getByText('Отключить'))
     await waitFor(() => {
       expect(employeesApi.deactivate).toHaveBeenCalledWith(sampleEmployee.id)
     })
+  })
+
+  it('brings an inactive employee back and shows the refusal of the plan limit', async () => {
+    show([{ ...sampleEmployee, isActive: false }])
+    render(<EmployeesPage />)
+    expect(screen.queryByRole('button', { name: /^Отключить/ })).not.toBeInTheDocument()
+    const refusal = 'Достигнут предел тарифа: активных пользователей — 10'
+    jest.mocked(employeesApi.activate).mockRejectedValueOnce({ response: { data: { message: refusal } } })
+    fireEvent.click(screen.getByRole('button', { name: 'Включить: Иван Иванов' }))
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(refusal))
+    fireEvent.click(screen.getByRole('button', { name: 'Включить: Иван Иванов' }))
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Сотрудник включён'))
+    expect(jest.mocked(employeesApi.activate).mock.calls.map(([id]) => id)).toEqual([sampleEmployee.id, sampleEmployee.id])
   })
 
   it('creates and edits through the employee API', async () => {

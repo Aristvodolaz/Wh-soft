@@ -72,6 +72,8 @@ export interface CreateZoneDto {
   description?: string
 }
 
+export type UpdateZoneDto = Pick<Zone, 'name' | 'type'>
+
 // --- Cell ---
 
 export interface Cell {

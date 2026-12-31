@@ -117,6 +117,7 @@ export interface OrganizationCapabilities {
   operationalProfile: 'MICRO' | 'BUSINESS' | 'WMS'
   subscriptionStatus: string
   trialEndsAt: string | null
+  licenseEndsAt?: string | null
   readOnly: boolean
   capabilities: string[]
 }

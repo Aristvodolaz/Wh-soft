@@ -15,7 +15,7 @@ export interface TenantUser {
 }
 
 export const usersApi = {
-  list: async (params?: { search?: string; cursor?: string; limit?: number }): Promise<{ items: TenantUser[]; nextCursor: string | null }> => {
+  list: async (params?: { search?: string; cursor?: string; limit?: number; includeInactive?: boolean }): Promise<{ items: TenantUser[]; nextCursor: string | null }> => {
     const { data } = await apiClient.get<{ items: TenantUser[]; nextCursor: string | null }>('/users', { params })
     return data
   },

@@ -78,6 +78,9 @@ export interface AssignTaskDto {
 
 export interface CompleteTaskDto {
   notes?: string
+  /** PUT_AWAY: the scanned destination and how much went there. */
+  cellId?: string
+  quantity?: number
 }
 
 /** Human-readable labels */

@@ -51,7 +51,7 @@ class WmsClient(
         return parseToken(body)
     }
 
-    /** POST /auth/mobile-pin with tenant slug, worker email and 4-8 digit PIN. Returns the token pair. */
+    /** POST /auth/mobile-pin with tenant slug, worker email and 4-6 digit PIN. Returns the token pair. */
     override fun loginWithPin(baseUrl: String, email: String, pin: String, tenantSlug: String): TokenPayload {
         val payload = pinLoginRequestJson(email, pin, tenantSlug)
         val request = Request.Builder()

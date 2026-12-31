@@ -23,9 +23,9 @@ export class UserRepository {
     return this.repo.findOne({ where: { id, tenantId } });
   }
 
-  /** All active users for a given tenant. */
-  async findAllByTenant(tenantId: string): Promise<User[]> {
-    return this.repo.find({ where: { tenantId, isActive: true } });
+  /** Users of a tenant, the active ones unless asked otherwise. */
+  async findAllByTenant(tenantId: string, includeInactive = false): Promise<User[]> {
+    return this.repo.find({ where: includeInactive ? { tenantId } : { tenantId, isActive: true } });
   }
 
   /** Active users filtered by role for a tenant. */

@@ -65,7 +65,7 @@ describe('Warehouse cycle (e2e)', () => {
       60_000,
     );
 
-  type Method = 'get' | 'post' | 'put' | 'patch';
+  type Method = 'get' | 'post' | 'put' | 'patch' | 'delete';
   const send = (method: Method, path: string, token: string, body?: object) => {
     const call = request(app.getHttpServer())[method](`/api/v1/${path}`);
     if (token) void call.set('Authorization', `Bearer ${token}`);
@@ -303,6 +303,85 @@ describe('Warehouse cycle (e2e)', () => {
         });
         org.workers.push(session.accessToken);
       }
+    }),
+  );
+
+  step(
+    '4a. a zone is renamed; only a zone nobody worked in is deleted, together with its cells',
+    both(async (org) => {
+      const path = `warehouses/${org.warehouseId}/zones`;
+      const zone = await ok('post', path, org.admin, { name: 'Лишняя', code: 'TMP' });
+      await ok('post', `warehouses/${org.warehouseId}/cells/bulk`, org.admin, {
+        zoneId: zone.id,
+        cells: [{ code: 'T-1' }, { code: 'T-2' }],
+      });
+      const change = { name: 'Возвраты', type: 'RETURNS' };
+      expect(await ok('patch', `${path}/${zone.id}`, org.admin, change)).toMatchObject({
+        ...change,
+        code: 'TMP',
+      });
+      expect((await send('patch', `${path}/${zone.id}`, org.admin, { code: 'NEW' })).status).toBe(
+        400,
+      );
+
+      const other = orgs.find((o) => o !== org)!;
+      for (const [token, status] of [
+        [org.manager, 403],
+        [other.admin, 404],
+      ] as const) {
+        expect((await send('patch', `${path}/${zone.id}`, token, change)).status).toBe(status);
+        expect((await send('delete', `${path}/${zone.id}`, token)).status).toBe(status);
+      }
+
+      const [{ id: task }] = await query(
+        `INSERT INTO tasks (tenant_id, warehouse_id, type, title, to_cell_id)
+         SELECT tenant_id, warehouse_id, 'TRANSFER', 'T', id FROM cells WHERE zone_id = $1 AND code = 'T-2'
+         RETURNING id`,
+        [zone.id],
+      );
+      const refused = await send('delete', `${path}/${zone.id}`, org.admin);
+      expect(refused.status).toBe(409);
+      expect(refused.body.message).toMatch(/Зону нельзя удалить/);
+      await query(`DELETE FROM tasks WHERE id = $1`, [task]);
+
+      expect((await send('delete', `${path}/${zone.id}`, org.admin)).status).toBe(204);
+      expect((await send('delete', `${path}/${zone.id}`, org.admin)).status).toBe(404);
+      expect(await query(`SELECT id FROM cells WHERE zone_id = $1`, [zone.id])).toEqual([]);
+      const left = await ok('get', path, org.admin);
+      expect(left.map((z: { code: string }) => z.code).sort()).toEqual(['RCV', 'STO']);
+    }),
+  );
+
+  step(
+    '4b. a deactivated employee is brought back while the plan has a place',
+    both(async (org) => {
+      const [worker] = org.workerIds;
+      await ok('post', `employees/${worker}/deactivate`, org.manager);
+      // Only a list that asks for them shows people to bring back.
+      const listed = async (params: string) =>
+        (await ok('get', `users?limit=100${params}`, org.manager)).items
+          .filter((u: { id: string }) => u.id === worker)
+          .map((u: { isActive: boolean }) => u.isActive);
+      expect([await listed(''), await listed('&includeInactive=true')]).toEqual([[], [false]]);
+      const limit = (max: number | null) =>
+        query(
+          `UPDATE tenants SET max_users = $2, plan_assigned_at = CASE WHEN $2::int IS NOT NULL THEN now() END WHERE id = $1`,
+          [org.tenantId, max],
+        );
+      await limit(3);
+      const refused = await send('post', `employees/${worker}/activate`, org.manager);
+      expect([refused.status, refused.body.code]).toEqual([409, 'PLAN_USER_LIMIT']);
+      expect(refused.body.message).toMatch(/предел тарифа/);
+      await limit(null);
+      const other = orgs.find((o) => o !== org)!;
+      expect((await send('post', `employees/${worker}/activate`, other.admin)).status).toBe(404);
+      await ok('post', `employees/${worker}/activate`, org.manager);
+      const session = await ok('post', 'auth/mobile-pin', '', {
+        email: `ivan-${org.slug}@example.invalid`,
+        pin: '482915',
+        tenantSlug: org.slug,
+      });
+      org.workers[0] = session.accessToken;
     }),
   );
 
@@ -803,6 +882,14 @@ describe('Warehouse cycle (e2e)', () => {
       await ok('get', `analytics/dashboard?warehouseId=${org.warehouseId}`, org.manager);
     }),
   );
+
+  step('a zone with history is not deleted', async () => {
+    const [org] = orgs;
+    const path = `warehouses/${org.warehouseId}/zones`;
+    for (const zone of await ok('get', path, org.admin)) {
+      expect((await send('delete', `${path}/${zone.id}`, org.admin)).status).toBe(409);
+    }
+  });
 
   step('neither organisation reaches the other one by id', async () => {
     const [a, b] = orgs;

@@ -12,5 +12,5 @@ it('loads every page of users', async () => {
     wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
   })
   await waitFor(() => expect(result.current.data?.map((u) => u.id)).toEqual(['a', 'b']))
-  expect(list.mock.calls).toEqual([[{ limit: 100, cursor: undefined }], [{ limit: 100, cursor: 'next' }]])
+  expect(list.mock.calls).toEqual([[{ limit: 100, cursor: undefined, includeInactive: true }], [{ limit: 100, cursor: 'next', includeInactive: true }]])
 })

@@ -33,7 +33,7 @@ import {
 } from 'recharts'
 import {
   Users, Search, CheckCircle, XCircle, Clock, Target,
-  Plus, Pencil, Trash2, BarChart2, ListTodo, UserCircle,
+  Plus, Pencil, UserCheck, UserX, BarChart2, ListTodo, UserCircle,
   X, Zap, ClipboardList, Warehouse,
 } from 'lucide-react'
 import { formatDate } from '@/shared/lib/format'
@@ -719,6 +719,15 @@ export default function EmployeesPage() {
     },
   })
 
+  const activate = useMutation({
+    mutationFn: employeesApi.activate,
+    onSuccess: () => {
+      toast.success('Сотрудник включён')
+      return queryClient.invalidateQueries({ queryKey: userKeys.all })
+    },
+    onError: (error) => toast.error(errorMessage(error)),
+  })
+
   const accessLabel = (ids: string[] | null) => {
     if (!ids) return 'Все склады'
     if (ids.length === 1) return warehouses?.find((w) => w.id === ids[0])?.name ?? 'Складов: 1'
@@ -1047,14 +1056,27 @@ export default function EmployeesPage() {
                       <Warehouse aria-hidden className="h-3.5 w-3.5" />
                     </Button>
                   )}
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    aria-label={`Удалить: ${e.firstName} ${e.lastName}`}
-                    onClick={(ev) => { ev.stopPropagation(); setDeleteConfirm(e) }}
-                  >
-                    <Trash2 className="h-3.5 w-3.5 text-danger-500" />
-                  </Button>
+                  {e.isActive ? (
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      title="Отключить"
+                      aria-label={`Отключить: ${e.firstName} ${e.lastName}`}
+                      onClick={(ev) => { ev.stopPropagation(); setDeleteConfirm(e) }}
+                    >
+                      <UserX aria-hidden className="h-3.5 w-3.5 text-danger-500" />
+                    </Button>
+                  ) : (
+                    <Button
+                      size="xs"
+                      variant="secondary"
+                      aria-label={`Включить: ${e.firstName} ${e.lastName}`}
+                      loading={activate.isPending && activate.variables === e.id}
+                      onClick={(ev) => { ev.stopPropagation(); activate.mutate(e.id) }}
+                    >
+                      <UserCheck aria-hidden className="h-3.5 w-3.5" /> Включить
+                    </Button>
+                  )}
                 </div>
               ),
             },
@@ -1112,20 +1134,20 @@ export default function EmployeesPage() {
         />
       )}
 
-      {/* Delete confirm */}
+      {/* Deactivate confirm */}
       {deleteConfirm && (
-        <Modal open onClose={() => setDeleteConfirm(null)} title="Удалить сотрудника?" size="sm">
+        <Modal open onClose={() => setDeleteConfirm(null)} title="Отключить сотрудника?" size="sm">
           <div className="p-6 space-y-4">
             <p className="text-neutral-700 dark:text-neutral-300">
-              Удалить{' '}
+              Отключить{' '}
               <span className="font-semibold">
                 {deleteConfirm.firstName} {deleteConfirm.lastName}
-              </span>{' '}
-              из реестра? Это действие нельзя отменить.
+              </span>
+              ? Сотрудник сразу потеряет доступ. История работы останется, включить его можно в этом же списке.
             </p>
             <div className="flex justify-end gap-3">
               <Button variant="secondary" onClick={() => setDeleteConfirm(null)}>Отмена</Button>
-              <Button variant="danger" onClick={handleDelete}>Удалить</Button>
+              <Button variant="danger" onClick={handleDelete}>Отключить</Button>
             </div>
           </div>
         </Modal>

@@ -1,15 +1,17 @@
 'use client'
 
+import { useState } from 'react'
 import { useMyTasks, useTaskTransition } from '@/features/tasks/api/use-tasks'
 import { useOnline } from '@/shared/hooks/use-online'
 import { OfflineDesk } from '@/widgets/offline/offline-desk'
+import { PutAwayForm } from '@/widgets/tasks/put-away-form'
 import { Card } from '@/shared/ui/card'
 import { Badge } from '@/shared/ui/badge'
 import { Button } from '@/shared/ui/button'
 import { TableSkeleton } from '@/shared/ui/skeleton'
 import { EmptyState } from '@/shared/ui/empty-state'
 import { QueryError } from '@/shared/ui/query-error'
-import { TaskStatus, TaskPriority, TASK_STATUS_LABELS, TASK_TYPE_LABELS, TASK_PRIORITY_LABELS } from '@/entities/task/types'
+import { TaskStatus, TaskPriority, TaskType, TASK_STATUS_LABELS, TASK_TYPE_LABELS, TASK_PRIORITY_LABELS } from '@/entities/task/types'
 import type { Task } from '@/entities/task/types'
 import { formatDateTime } from '@/shared/lib/format'
 import { Play, CheckCircle, Link as LinkIcon } from 'lucide-react'
@@ -36,6 +38,7 @@ export default function MyTasksPage() {
   const tasksQuery = useMyTasks()
   const { data: tasks, isLoading } = tasksQuery
   const transitions = useTaskTransition()
+  const [putAway, setPutAway] = useState<Task | null>(null)
 
   const active = (tasks ?? []).filter((t) =>
     [TaskStatus.ASSIGNED, TaskStatus.IN_PROGRESS].includes(t.status),
@@ -108,7 +111,7 @@ export default function MyTasksPage() {
                     <Button
                       size="sm"
                       variant="success"
-                      onClick={() => transitions.complete.mutate({ id: task.id })}
+                      onClick={() => (task.type === TaskType.PUT_AWAY ? setPutAway(task) : transitions.complete.mutate({ id: task.id }))}
                       loading={transitions.complete.isPending}
                     >
                       <CheckCircle className="h-3.5 w-3.5" />
@@ -121,6 +124,8 @@ export default function MyTasksPage() {
           ))}
         </div>
       ) : null}
+
+      {putAway && <PutAwayForm task={putAway} onClose={() => setPutAway(null)} />}
     </div>
   )
 }

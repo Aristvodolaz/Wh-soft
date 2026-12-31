@@ -50,6 +50,10 @@ export function fakeDb(rows: Row[]) {
         find(p[0], p[1])!.isActive = false;
         return [];
       }
+      if (text.startsWith('UPDATE users SET is_active = true')) {
+        find(p[0], p[1])!.isActive = true;
+        return [];
+      }
       if (text.includes('UPDATE user_sessions')) {
         revoked.push(p[0]);
         return [];

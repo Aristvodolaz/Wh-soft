@@ -8,10 +8,12 @@ interface BarcodeScannerProps {
   placeholder?: string
   label?: string
   disabled?: boolean
+  /** Takes the focus in a dialog, else the scanner types into the close button. */
+  autoFocus?: boolean
 }
 
 /** Takes a code from a hardware scanner (it types the characters and ends with Enter), typed by hand or pasted. */
-export function BarcodeScanner({ onScan, placeholder = 'Поднесите штрихкод к сканеру...', label, disabled }: BarcodeScannerProps) {
+export function BarcodeScanner({ onScan, placeholder = 'Поднесите штрихкод к сканеру...', label, disabled, autoFocus }: BarcodeScannerProps) {
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== 'Enter') return
     e.preventDefault()
@@ -28,6 +30,7 @@ export function BarcodeScanner({ onScan, placeholder = 'Поднесите шт�
         placeholder={placeholder}
         onKeyDown={handleKeyDown}
         disabled={disabled}
+        data-autofocus={autoFocus || undefined}
         autoComplete="off"
         autoCorrect="off"
         spellCheck={false}

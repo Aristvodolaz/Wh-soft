@@ -4,6 +4,7 @@ import { DataSource } from 'typeorm';
 import { JwtPayload } from '../../../shared/decorators/current-user.decorator';
 import { Sql } from '../../inventory/application/services/stock-move';
 import {
+  activateEmployee,
   addEmployeeShift,
   attachEmployee,
   cancelEmployeeShift,
@@ -79,6 +80,17 @@ export class EmployeesService {
   deactivate(actor: JwtPayload, userId: string) {
     return this.dataSource.transaction((manager) =>
       deactivateEmployee(sqlOf(manager), {
+        tenantId: actor.tenantId,
+        actorId: actor.sub,
+        allowed: actor.read_warehouses,
+        userId,
+      }),
+    );
+  }
+
+  activate(actor: JwtPayload, userId: string) {
+    return this.dataSource.transaction((manager) =>
+      activateEmployee(sqlOf(manager), {
         tenantId: actor.tenantId,
         actorId: actor.sub,
         allowed: actor.read_warehouses,
