@@ -356,7 +356,7 @@ function EmployeeKpiPanel({ employeeId }: { employeeId: string }) {
               accent={kpi.tasksFailed > 0 ? 'danger' : 'none'}
             />
             <KpiCard
-              title="Точность"
+              title="Выполнено без срыва"
               value={accuracyPct}
               icon={<Target className="h-5 w-5 text-primary-500" />}
               accent={

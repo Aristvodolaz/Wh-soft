@@ -133,6 +133,12 @@ jobs:
             -e "s|^JWT_SECRET=.*|JWT_SECRET=${JWT_SECRET}|" \
             -e "s|^JWT_REFRESH_SECRET=.*|JWT_REFRESH_SECRET=${JWT_REFRESH_SECRET}|" .env.test
       - run: npm run migration:run
+      - name: PostgreSQL suites on copies of the migrated database
+        run: |
+          for db in pg_suites_test inventum_r05_test; do
+            docker exec ci-postgres createdb -U inventum_ci -T wms_test "$db"
+          done
+          bash test/run-pg-suites.sh pg_suites_test
       - run: E2E_DB_NAME="$DB_NAME" npm run test:e2e:split
       - name: Remove PostgreSQL container
         if: always()

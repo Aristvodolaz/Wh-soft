@@ -124,6 +124,10 @@ export default function AnalyticsPage() {
         <KpiCard title="Всего SKU" value={inventory?.totalSkus ?? 0} loading={invLoading}
           icon={<TrendingUp className="h-5 w-5" />} />
         <KpiCard title="Единиц на складе" value={inventory?.totalUnits ?? 0} loading={invLoading} />
+        <KpiCard title="Доступно" value={inventory?.availableUnits ?? 0} loading={invLoading} />
+        <KpiCard title="В резерве" value={inventory?.reservedUnits ?? 0} loading={invLoading} />
+        <KpiCard title="Просрочено" value={inventory?.expiredUnits ?? 0}
+          accent={inventory?.expiredUnits ? 'danger' : 'none'} loading={invLoading} />
         <KpiCard title="Низкий остаток" value={inventory?.lowStockCount ?? 0}
           accent={inventory?.lowStockCount ? 'warning' : 'none'} loading={invLoading}
           icon={inventory?.lowStockCount ? <AlertTriangle className="h-5 w-5 text-warning-500" /> : undefined} />
