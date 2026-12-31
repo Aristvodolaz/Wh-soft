@@ -6,14 +6,16 @@ import { inventoryApi } from '@/features/inventory/api/inventory-api'
 import { useInventory } from '@/features/inventory/api/use-inventory'
 import { useWarehouses } from '@/features/warehouses/api/use-warehouses'
 import { ProductUnit, type InventoryItem } from '@/entities/inventory/types'
+import { LIST_CAP } from '@/shared/lib/all-pages'
 import InventoryAuditPage from '../page'
 
 jest.mock('@/features/inventory/api/use-inventory', () => ({
+  ...jest.requireActual('@/features/inventory/api/use-inventory'),
   useInventory: jest.fn(),
 }))
 
 jest.mock('@/features/inventory/api/inventory-api', () => ({
-  inventoryApi: { adjust: jest.fn() },
+  inventoryApi: { adjust: jest.fn(), listInventory: jest.fn() },
 }))
 
 jest.mock('@/features/warehouses/api/use-warehouses', () => ({
@@ -92,6 +94,41 @@ describe('InventoryAuditPage input', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Назад' }))
     expect(inventoryApi.adjust).not.toHaveBeenCalled()
   })
+})
+
+describe('InventoryAuditPage search', () => {
+  const far = { ...item, id: 'far', cell: { code: 'Z-99' }, product: { ...item.product!, sku: 'FAR-1', name: 'Far' } } as InventoryItem
+  const search = (text: string) => fireEvent.change(screen.getByRole('textbox'), { target: { value: text } })
+
+  it('counts a row beyond the loaded list, keeps it when the search changes and retries on its new stock', async () => {
+    const loaded = Array.from({ length: LIST_CAP }, (_, i) => ({ ...item, id: `i${i}` }))
+    jest.mocked(useInventory).mockReturnValue({
+      data: loaded,
+      isLoading: false,
+      refetch: jest.fn().mockResolvedValue({ data: loaded }),
+    } as never)
+    const list = jest.mocked(inventoryApi.listInventory).mockResolvedValue({ items: [far], nextCursor: null })
+    jest.mocked(inventoryApi.adjust).mockRejectedValueOnce(conflict).mockResolvedValue({} as never)
+    render(<InventoryAuditPage />)
+    const apply = () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Применить корректировки (1)' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Применить' }))
+    }
+
+    search('far-1')
+    fireEvent.change(await screen.findByRole('spinbutton', { name: /Far/ }, { timeout: 8000 }), { target: { value: '8' } })
+    list.mockResolvedValue({ items: [], nextCursor: null })
+    search('nothing')
+    await screen.findByText('Ничего не найдено')
+
+    list.mockResolvedValue({ items: [{ ...far, quantity: 9 }], nextCursor: null })
+    apply()
+    await waitFor(() => expect(inventoryApi.adjust).toHaveBeenCalledWith(expect.objectContaining({ inventoryItemId: 'far', expectedQuantity: 10, actualQuantity: 8 })))
+    await waitFor(() => expect(list).toHaveBeenCalledWith('wh-1', { search: 'Z-99', limit: 100 }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Применить корректировки (1)' })).toBeEnabled())
+    apply()
+    await waitFor(() => expect(inventoryApi.adjust).toHaveBeenLastCalledWith(expect.objectContaining({ expectedQuantity: 9, actualQuantity: 8 })))
+  }, 20_000)
 })
 
 describe('InventoryAuditPage conflict', () => {

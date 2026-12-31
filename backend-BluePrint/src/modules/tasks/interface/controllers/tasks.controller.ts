@@ -5,6 +5,8 @@ import {
   HttpCode,
   HttpStatus,
   Param,
+  ParseArrayPipe,
+  ParseEnumPipe,
   ParseUUIDPipe,
   Patch,
   Post,
@@ -27,7 +29,7 @@ import { WarehouseSelfScoped } from '../../../../shared/decorators/warehouse-sel
 import { AppException } from '../../../../shared/exceptions/app.exception';
 import { RolesGuard } from '../../../../shared/guards/roles.guard';
 import { Role } from '../../../../shared/types/role.enum';
-import { TaskStatus, TaskType } from '../../domain/entities/task.entity';
+import { TaskPriority, TaskStatus, TaskType } from '../../domain/entities/task.entity';
 import { TasksService } from '../../application/services/tasks.service';
 import { TaskActor } from '../../application/policies/task-access.policy';
 import { AssignTaskDto } from '../../application/dto/assign-task.dto';
@@ -51,7 +53,9 @@ export class TasksController {
   @ApiOperation({ summary: 'Список всех задач (вид для менеджера)' })
   @ApiQuery({ name: 'warehouseId', type: String, required: false })
   @ApiQuery({ name: 'type', enum: TaskType, required: false })
-  @ApiQuery({ name: 'status', enum: TaskStatus, required: false })
+  @ApiQuery({ name: 'status', required: false, description: 'Один или несколько через запятую' })
+  @ApiQuery({ name: 'priority', enum: TaskPriority, required: false })
+  @ApiQuery({ name: 'assignedTo', required: false })
   @ApiQuery({ name: 'search', required: false })
   @ApiQuery({ name: 'cursor', required: false })
   @ApiQuery({ name: 'limit', required: false })
@@ -60,7 +64,9 @@ export class TasksController {
     @CurrentUser() user: JwtPayload,
     @Query('warehouseId') warehouseId?: string,
     @Query('type') type?: TaskType,
-    @Query('status') status?: TaskStatus,
+    @Query('status', new ParseArrayPipe({ optional: true })) statuses?: TaskStatus[],
+    @Query('priority', new ParseEnumPipe(TaskPriority, { optional: true })) priority?: TaskPriority,
+    @Query('assignedTo', new ParseUUIDPipe({ optional: true })) assignedTo?: string,
     @Query('search') search?: string,
     @Query('cursor') cursor?: string,
     @Query('limit') limit?: string,
@@ -68,7 +74,9 @@ export class TasksController {
     return this.tasksService.listTasks(actorOf(user), {
       warehouseId,
       type,
-      status,
+      statuses: statuses?.filter(Boolean), // «status=» means any
+      priority,
+      assignedTo,
       search,
       cursor,
       limit: wholeLimit(limit),

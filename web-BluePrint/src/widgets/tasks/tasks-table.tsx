@@ -5,6 +5,10 @@ import { Table } from '@/shared/ui/table'
 import { Badge } from '@/shared/ui/badge'
 import { Button } from '@/shared/ui/button'
 import { SearchInput } from '@/shared/ui/search-input'
+import { ListSearchNote } from '@/shared/ui/list-search-note'
+import { useListSearch } from '@/shared/lib/use-list-search'
+import { tasksApi } from '@/features/tasks/api/tasks-api'
+import { taskKeys, type TaskFilters } from '@/features/tasks/api/use-tasks'
 import { TableSkeleton } from '@/shared/ui/skeleton'
 import { EmptyState } from '@/shared/ui/empty-state'
 import { Card } from '@/shared/ui/card'
@@ -37,6 +41,8 @@ const PRIORITY_COLORS: Record<TaskPriority, string> = {
 
 interface TasksTableProps {
   tasks?: Task[]
+  /** What `tasks` were chosen by: the server search keeps to the same. */
+  filters?: TaskFilters
   loading?: boolean
   onStart?: (task: Task) => void
   onComplete?: (task: Task) => void
@@ -46,13 +52,15 @@ interface TasksTableProps {
   onClaim?: (task: Task) => void
 }
 
-export function TasksTable({ tasks = [], loading, readOnly, onStart, onComplete, onCancel, onAssign, onClaim }: TasksTableProps) {
+export function TasksTable({ tasks = [], filters, loading, readOnly, onStart, onComplete, onCancel, onAssign, onClaim }: TasksTableProps) {
   const [search, setSearch] = useState('')
 
-  const filtered = tasks.filter((t) => {
-    const q = search.toLowerCase()
-    return t.title.toLowerCase().includes(q) || t.id.toLowerCase().includes(q)
-  })
+  const { rows: filtered, server } = useListSearch(
+    tasks,
+    search,
+    (t, q) => t.title.toLowerCase().includes(q) || t.id.toLowerCase().includes(q),
+    { key: taskKeys.list(filters), load: (page) => tasksApi.list({ ...filters, ...page }) },
+  )
 
   const columns = [
     {
@@ -139,8 +147,9 @@ export function TasksTable({ tasks = [], loading, readOnly, onStart, onComplete,
           placeholder="Поиск по задачам..."
           className="max-w-sm"
         />
+        <ListSearchNote server={server} />
       </div>
-      {loading ? (
+      {loading || (server.isLoading && !filtered.length) ? (
         <TableSkeleton rows={10} cols={5} />
       ) : !filtered.length ? (
         <EmptyState title="Задачи не найдены" />

@@ -342,10 +342,10 @@ function EmployeeKpiPanel({ employeeId }: { employeeId: string }) {
 // ─── Tasks Panel ──────────────────────────────────────────────────────────────
 
 function EmployeeTasksPanel({ employeeId }: { employeeId: string }) {
-  const tasksQuery = useTasks()
+  const tasksQuery = useTasks({ assignedTo: employeeId })
   const { data: tasks, isLoading } = tasksQuery
 
-  const myTasks = tasks?.filter((t) => t.assignedTo === employeeId) ?? []
+  const myTasks = tasks ?? []
 
   if (isLoading) {
     return (
@@ -415,7 +415,7 @@ function QuickAssignModal({
   employee: EmployeeProfile
   onClose: () => void
 }) {
-  const tasksQuery = useTasks()
+  const tasksQuery = useTasks({ status: TaskStatus.PENDING })
   const { data: tasks, isLoading } = tasksQuery
   const assignTask = useAssignTask()
   const users = (useUsers().data ?? []).filter((u) => u.isActive)
@@ -513,7 +513,7 @@ function QuickAssignModal({
 
 /** Сначала задача, затем сотрудник её склада. */
 function AssignTaskModal({ onClose }: { onClose: () => void }) {
-  const tasksQuery = useTasks()
+  const tasksQuery = useTasks({ status: TaskStatus.PENDING })
   const pending = (tasksQuery.data ?? []).filter(
     (t) => t.status === TaskStatus.PENDING && !t.assignedTo,
   )
@@ -675,7 +675,7 @@ export default function EmployeesPage() {
   const warehouses = useWarehouses().data
   const usersQuery = useUsers()
   const tenantUsers = usersQuery.data
-  const tasksQuery = useTasks()
+  const tasksQuery = useTasks({ status: `${TaskStatus.ASSIGNED},${TaskStatus.IN_PROGRESS}` })
   const tasks = tasksQuery.data
   const employees: EmployeeProfile[] = (tenantUsers ?? []).flatMap((user) => {
     if (!user.email) return []

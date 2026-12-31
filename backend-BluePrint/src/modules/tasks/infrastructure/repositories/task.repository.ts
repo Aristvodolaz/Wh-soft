@@ -8,7 +8,8 @@ export interface TaskFilters {
   warehouseId?: string;
   allowedWarehouseIds?: string[] | null;
   type?: TaskType;
-  status?: TaskStatus;
+  statuses?: TaskStatus[];
+  priority?: TaskPriority;
   assignedTo?: string;
   search?: string;
   cursor?: string;
@@ -39,8 +40,11 @@ export class TaskRepository {
     if (filters.type) {
       qb.andWhere('task.type = :type', { type: filters.type });
     }
-    if (filters.status) {
-      qb.andWhere('task.status = :status', { status: filters.status });
+    if (filters.statuses?.length) {
+      qb.andWhere('task.status IN (:...statuses)', { statuses: filters.statuses });
+    }
+    if (filters.priority) {
+      qb.andWhere('task.priority = :priority', { priority: filters.priority });
     }
     if (filters.assignedTo) {
       qb.andWhere('task.assigned_to = :assignedTo', { assignedTo: filters.assignedTo });

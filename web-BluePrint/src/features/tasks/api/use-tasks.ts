@@ -4,7 +4,6 @@ import type {
   AssignTaskDto,
   CompleteTaskDto,
   TaskType,
-  TaskStatus,
 } from '@/entities/task/types'
 import toast from 'react-hot-toast'
 import { errorMessage } from '@/features/micro/lib/format'
@@ -18,12 +17,11 @@ export const taskKeys = {
   detail: (id: string) => ['tasks', id] as const,
 }
 
-export function useTasks(params?: {
-  warehouseId?: string
-  type?: TaskType
-  status?: TaskStatus
-}) {
+export type TaskFilters = Omit<NonNullable<Parameters<typeof tasksApi.list>[0]>, 'search' | 'cursor' | 'limit'>
+
+export function useTasks(params?: TaskFilters, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: taskKeys.list(params),
     queryFn: () => allPages((page) => tasksApi.list({ ...params, ...page })),
     select: (page) => page.items,

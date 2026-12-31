@@ -5,14 +5,17 @@ import type {
   AssignTaskDto,
   CompleteTaskDto,
   TaskType,
-  TaskStatus,
+  TaskPriority,
 } from '@/entities/task/types'
 
 export const tasksApi = {
   list: async (params?: {
     warehouseId?: string
     type?: TaskType
-    status?: TaskStatus
+    /** One status or several with commas. */
+    status?: string
+    priority?: TaskPriority
+    assignedTo?: string
     search?: string
     cursor?: string
     limit?: number

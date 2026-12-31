@@ -3,7 +3,7 @@ import { join } from 'path';
 import { DataSource } from 'typeorm';
 import { Order } from '../../../orders/domain/entities/order.entity';
 import { OrderRepository } from '../../../orders/infrastructure/repositories/order.repository';
-import { Task } from '../../../tasks/domain/entities/task.entity';
+import { Task, TaskPriority, TaskStatus } from '../../../tasks/domain/entities/task.entity';
 import { TaskRepository } from '../../../tasks/infrastructure/repositories/task.repository';
 import { InventoryService } from '../../application/services/inventory.service';
 import { ListQuery, sliceList } from '../../application/services/movement-page';
@@ -173,6 +173,20 @@ describePg('list pages (PostgreSQL, migrated schema)', () => {
     expect((await allowed([otherWarehouseId])).length).toBe(4);
     expect((await allowed([])).length).toBe(0);
     expect((await allowed(null)).length).toBe(12);
+  });
+
+  it('finds tasks by several statuses, priority and employee', async () => {
+    const tasks = new TaskRepository(ds.getRepository(Task));
+    const pick = (statuses: TaskStatus[], priority?: TaskPriority, assignedTo?: string) =>
+      tasks.findAllByTenant(tenantId, { warehouseId, statuses, priority, assignedTo });
+    const [task] = await tasks.findAllByTenant(tenantId, { warehouseId });
+    const { PENDING, ASSIGNED, IN_PROGRESS } = TaskStatus;
+    const others = Object.values(TaskStatus).filter((status) => status !== task.status);
+    expect(await pick([task.status, ...others])).toHaveLength(8);
+    expect(await pick(others)).toHaveLength(0);
+    expect(await pick([])).toHaveLength(8);
+    expect(await pick([PENDING, ASSIGNED, IN_PROGRESS], TaskPriority.URGENT)).toHaveLength(0);
+    expect(await pick([], undefined, randomUUID())).toHaveLength(0);
   });
 
   it('leaves a malformed cursor to sliceList', async () => {

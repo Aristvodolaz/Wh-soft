@@ -1,8 +1,9 @@
 'use client'
 
 import Link from 'next/link'
-import { useState, useMemo, useEffect } from 'react'
-import { useInventory } from '@/features/inventory/api/use-inventory'
+import { useState, useEffect } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { inventoryKeys, useInventory } from '@/features/inventory/api/use-inventory'
 import { inventoryApi } from '@/features/inventory/api/inventory-api'
 import { useWarehouses } from '@/features/warehouses/api/use-warehouses'
 import { useAuthStore } from '@/features/auth/store/auth-store'
@@ -15,6 +16,10 @@ import { TableSkeleton } from '@/shared/ui/skeleton'
 import { ConfirmDialog } from '@/shared/ui/confirm-dialog'
 import { EmptyState } from '@/shared/ui/empty-state'
 import { QueryError } from '@/shared/ui/query-error'
+import { SearchInput } from '@/shared/ui/search-input'
+import { ListSearchNote } from '@/shared/ui/list-search-note'
+import { listTotal } from '@/shared/lib/all-pages'
+import { useListSearch } from '@/shared/lib/use-list-search'
 import type { InventoryItem } from '@/entities/inventory/types'
 import { ClipboardCheck, AlertTriangle, CheckCircle2, RefreshCw } from 'lucide-react'
 import toast from 'react-hot-toast'
@@ -45,6 +50,18 @@ export default function InventoryAuditPage() {
   const { data: items, isLoading, refetch } = inventoryQuery
   const failed = [warehousesQuery, inventoryQuery].find((q) => q.isLoadingError)
 
+  const queryClient = useQueryClient()
+  const [search, setSearch] = useState('')
+  const { rows: found, server } = useListSearch(
+    items ?? [],
+    search,
+    (item, q) => [item.product?.name, item.product?.sku, item.cell?.code].some((text) => text?.toLowerCase().includes(q)),
+    {
+      key: inventoryKeys.inventory(selectedWarehouseId ?? ''),
+      load: (page) => inventoryApi.listInventory(selectedWarehouseId ?? '', page),
+    },
+  )
+
   const [auditMap, setAuditMap] = useState<Record<string, AuditRow>>({})
   const [submitting, setSubmitting] = useState(false)
   const [confirming, setConfirming] = useState(false)
@@ -56,25 +73,23 @@ export default function InventoryAuditPage() {
   }, [selectedWarehouseId])
 
   // Build current audit rows by merging server data with local counts
-  const rows = useMemo<AuditRow[]>(() => {
-    if (!items) return []
-    return items.map((item) => auditMap[item.id] ?? {
-      item,
-      physicalCount: String(item.quantity),
-      adjusted: false,
-    })
-  }, [items, auditMap])
+  const rows = found.map<AuditRow>((item) => auditMap[item.id] ?? {
+    item,
+    physicalCount: String(item.quantity),
+    adjusted: false,
+  })
 
   // An emptied field is «not counted»: Number('') is 0 and would write the whole stock off.
-  const discrepancies = rows.filter(
+  // Every counted row, also one the search hides now.
+  const discrepancies = Object.values(auditMap).filter(
     (r) => /^\d+$/.test(r.physicalCount) && Number(r.physicalCount) !== r.item.quantity && !r.adjusted,
   )
 
-  const setPhysicalCount = (itemId: string, value: string) => {
+  const setPhysicalCount = (item: InventoryItem, value: string) => {
     setAuditMap((prev) => ({
       ...prev,
-      [itemId]: {
-        item: prev[itemId]?.item ?? items!.find((i) => i.id === itemId)!,
+      [item.id]: {
+        item: prev[item.id]?.item ?? item,
         physicalCount: value,
         adjusted: false,
       },
@@ -131,10 +146,20 @@ export default function InventoryAuditPage() {
       toast.error(`Ошибок: ${Object.keys(errors).length}, успешно: ${successCount}`)
     }
     // A refused row takes the new stock of the server, so that the count can be checked and sent again.
-    const { data: fresh } = await refetch()
+    const { data: listed } = await refetch()
+    const fresh = [...(listed ?? [])]
+    for (const { item } of toAdjust) {
+      if (!errors[item.id] || fresh.some((i) => i.id === item.id)) continue
+      // Beyond the loaded list. A failed look-up leaves the row as it is.
+      const answer = await inventoryApi
+        .listInventory(selectedWarehouseId, { search: item.cell?.code ?? item.product?.sku, limit: 100 })
+        .catch(() => null)
+      fresh.push(...(answer?.items ?? []))
+    }
+    queryClient.invalidateQueries({ queryKey: [...inventoryKeys.inventory(selectedWarehouseId), 'beyond'] })
     setAuditMap((prev) => {
       const next = { ...prev }
-      for (const item of fresh ?? []) {
+      for (const item of fresh) {
         if (errors[item.id] && next[item.id]) next[item.id] = { ...next[item.id], item }
       }
       return next
@@ -208,7 +233,7 @@ export default function InventoryAuditPage() {
             <ClipboardCheck className="h-5 w-5 text-primary-600" />
           </div>
           <div>
-            <p className="text-2xl font-bold text-neutral-900 dark:text-neutral-100">{rows.length}</p>
+            <p className="text-2xl font-bold text-neutral-900 dark:text-neutral-100">{listTotal(items?.length ?? 0)}</p>
             <p className="text-xs text-neutral-500">Позиций всего</p>
           </div>
         </Card>
@@ -227,7 +252,7 @@ export default function InventoryAuditPage() {
           </div>
           <div>
             <p className="text-2xl font-bold text-neutral-900 dark:text-neutral-100">
-              {rows.filter((r) => r.adjusted).length}
+              {Object.values(auditMap).filter((r) => r.adjusted).length}
             </p>
             <p className="text-xs text-neutral-500">Скорректировано</p>
           </div>
@@ -241,16 +266,23 @@ export default function InventoryAuditPage() {
           <p className="text-xs text-neutral-400 mt-0.5">
             Введите фактическое количество. Расхождения подсвечиваются автоматически.
           </p>
+          <SearchInput
+            value={search}
+            onChange={setSearch}
+            placeholder="Поиск по товару, артикулу, ячейке..."
+            className="mt-3 max-w-sm"
+          />
+          <ListSearchNote server={server} />
         </div>
 
         {failed ? (
           <QueryError query={failed} />
         ) : !selectedWarehouseId ? (
           <EmptyState title="Выберите склад" description="Выберите склад для начала инвентаризации" />
-        ) : isLoading ? (
+        ) : isLoading || (server.isLoading && !rows.length) ? (
           <TableSkeleton rows={10} cols={5} />
         ) : !rows.length ? (
-          <EmptyState title="Нет остатков" description="В выбранном складе нет товаров на остатках" />
+          search ? <EmptyState title="Ничего не найдено" description="Измените поиск" /> : <EmptyState title="Нет остатков" description="В выбранном складе нет товаров на остатках" />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -306,7 +338,7 @@ export default function InventoryAuditPage() {
                           min="0"
                           aria-label={`Факт: ${row.item.product?.name ?? row.item.productId}, ячейка ${row.item.cell?.code ?? '—'}`}
                           value={row.physicalCount}
-                          onChange={(e) => setPhysicalCount(row.item.id, e.target.value)}
+                          onChange={(e) => setPhysicalCount(row.item, e.target.value)}
                           disabled={row.adjusted}
                           className={[
                             'w-20 text-right text-sm font-medium border rounded px-2 py-1 focus:outline-none focus:ring-2 dark:bg-neutral-800 dark:text-neutral-100',

@@ -27,7 +27,7 @@ import {
   TaskType, TaskPriority, TaskStatus,
   TASK_TYPE_LABELS, TASK_PRIORITY_LABELS, TASK_STATUS_LABELS,
 } from '@/entities/task/types'
-import { listTotal } from '@/shared/lib/all-pages'
+import { LIST_CAP, listTotal } from '@/shared/lib/all-pages'
 import type { Task } from '@/entities/task/types'
 
 type CreateForm = z.infer<typeof createSchema>
@@ -40,9 +40,6 @@ export default function TasksPage() {
   const warehouses = warehousesQuery.data
   const { selectedWarehouseId, setWarehouse } = useAuthStore()
   const canManage = useHasRole(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER)
-  const tasksQuery = useTasks({ warehouseId: selectedWarehouseId ?? undefined })
-  const { data: tasks, isLoading } = tasksQuery
-  const failed = [warehousesQuery, tasksQuery].find((q) => q.isLoadingError)
   const transitions = useTaskTransition()
   const createTask = useCreateTask()
   const autoAssign = useAutoAssign()
@@ -67,6 +64,21 @@ export default function TasksPage() {
 
   const clearFilters = () => router.replace('/tasks', { scroll: false })
   const hasFilters = statusFilter || priorityFilter || typeFilter
+
+  const warehouseId = selectedWarehouseId ?? undefined
+  const allQuery = useTasks({ warehouseId })
+  // A cut list holds only the newest tasks, so the server applies the filters to all of them.
+  const filters = {
+    warehouseId,
+    status: statusFilter ?? undefined,
+    priority: priorityFilter ?? undefined,
+    type: typeFilter ?? undefined,
+  }
+  const narrow = !!hasFilters && (allQuery.data?.length ?? 0) >= LIST_CAP
+  const narrowQuery = useTasks(filters, narrow)
+  const tasksQuery = narrow ? narrowQuery : allQuery
+  const { data: tasks, isLoading } = tasksQuery
+  const failed = [warehousesQuery, tasksQuery].find((q) => q.isLoadingError)
 
   const filtered = (tasks ?? []).filter((t) => {
     if (statusFilter && t.status !== statusFilter) return false
@@ -94,7 +106,7 @@ export default function TasksPage() {
         <div>
           <h1 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100">Задачи</h1>
           <p className="text-sm text-neutral-500 mt-0.5">
-            {!failed && `Показано: ${filtered.length} из ${listTotal(tasks?.length ?? 0)}`}
+            {!failed && (narrow ? `Показано: ${listTotal(filtered.length)}` : `Показано: ${filtered.length} из ${listTotal(tasks?.length ?? 0)}`)}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
@@ -179,6 +191,7 @@ export default function TasksPage() {
       ) : (
         <TasksTable
           tasks={filtered}
+          filters={filters}
           loading={isLoading}
           readOnly={!canManage}
           onStart={(t: Task) => transitions.start.mutate(t.id)}
