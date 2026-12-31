@@ -90,11 +90,12 @@ export class ReplenishmentScheduler implements OnModuleInit, OnModuleDestroy {
       id: string;
       subscription_status: string;
       trial_ends_at: Date | null;
+      license_ends_at: Date | null;
       is_active: boolean;
       activated_at: Date | null;
       plan_modules: string[] | null;
     }[] = await runner.query(
-      `SELECT w.tenant_id, w.id, t.subscription_status, t.trial_ends_at, t.is_active, t.activated_at, t.plan_modules
+      `SELECT w.tenant_id, w.id, t.subscription_status, t.trial_ends_at, t.license_ends_at, t.is_active, t.activated_at, t.plan_modules
        FROM warehouses w JOIN tenants t ON t.id = w.tenant_id
        WHERE w.is_active = true`,
     );
@@ -103,6 +104,7 @@ export class ReplenishmentScheduler implements OnModuleInit, OnModuleDestroy {
       const status = effectiveSubscriptionStatus({
         subscriptionStatus: row.subscription_status,
         trialEndsAt: row.trial_ends_at,
+        licenseEndsAt: row.license_ends_at,
         isActive: row.is_active,
         activatedAt: row.activated_at,
       });

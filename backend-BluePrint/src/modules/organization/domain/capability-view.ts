@@ -15,6 +15,7 @@ export interface OrganizationProfileSnapshot {
   industryProfile: string;
   subscriptionStatus: string;
   trialEndsAt: Date | null;
+  licenseEndsAt?: Date | null;
   enabledCapabilities: readonly unknown[];
   planModules?: readonly string[] | null;
 }
@@ -47,6 +48,7 @@ export function buildCapabilityView(
     {
       subscriptionStatus: profile.subscriptionStatus,
       trialEndsAt: profile.trialEndsAt,
+      licenseEndsAt: profile.licenseEndsAt ?? null,
       isActive: true,
       activatedAt: null,
     },

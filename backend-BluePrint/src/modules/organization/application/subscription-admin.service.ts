@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  HttpStatus,
   Inject,
   Injectable,
   NotFoundException,
@@ -14,6 +15,7 @@ import {
   isSubscriptionStatus,
   SubscriptionStatus,
 } from '../domain/subscription-state';
+import { AppException } from '../../../shared/exceptions/app.exception';
 import { ORGANIZATION_CLOCK, Clock } from './organization.service';
 import { writePlatformAudit } from './platform-audit';
 
@@ -32,6 +34,11 @@ export const SUBSCRIPTION_OPERATIONS = [
   'TRIAL_EXTENDED',
   'ORGANIZATION_ACTIVATED',
   'PLAN_ASSIGNED',
+  'LICENSE_ACTIVATED',
+  'LICENSE_RENEWED',
+  'LICENSE_EXPIRED',
+  'LICENSE_INVALID',
+  'LICENSE_RESTORED',
   'TIME_ZONE_CHANGED',
 ] as const;
 
@@ -65,6 +72,11 @@ export class SubscriptionAdminService {
       if (from === target) return this.result(t, false);
       if (!isSubscriptionStatus(from) || !canTransition(from, target)) {
         throw new ConflictException(`subscription cannot change from ${from} to ${target}`);
+      }
+      if (target === SubscriptionStatus.ACTIVE) {
+        // A lapsed licence is continued by a new one, a block set by hand is lifted by hand.
+        const lapsed = from === SubscriptionStatus.EXPIRED;
+        if (t.licenseId ? lapsed : licenseRequired()) throw needsLicense();
       }
       // Without a plan the organisation would have no limits after its trial.
       if (target === SubscriptionStatus.ACTIVE && t.trialEndsAt && !t.planAssignedAt) {
@@ -150,6 +162,7 @@ export class SubscriptionAdminService {
       const t = await this.lock(m, tenantId);
       const replay = await this.replay(m, tenantId, 'TRIAL_EXTENDED', input.key, t);
       if (replay) return replay;
+      if (t.licenseId || licenseRequired()) throw needsLicense();
       if (!t.activatedAt)
         throw new ConflictException('activate the organisation before extending its trial');
       // EXPIRED rows are accepted too: extending is how an expired trial is restored.
@@ -219,6 +232,7 @@ export class SubscriptionAdminService {
       const t = await this.lock(m, tenantId);
       const replay = await this.replay(m, tenantId, 'PLAN_ASSIGNED', input.key, t);
       if (replay) return replay;
+      if (t.licenseId || licenseRequired()) throw needsLicense();
       const [used] = await m.query(
         `SELECT (SELECT count(*)::int FROM users WHERE tenant_id = $1 AND is_active) AS users,
                 (SELECT count(*)::int FROM warehouses WHERE tenant_id = $1 AND is_active) AS warehouses`,
@@ -290,7 +304,7 @@ export class SubscriptionAdminService {
       `SELECT t.id, t.name, t.slug, t.operational_profile AS "operationalProfile",
               t.industry_profile AS "industryProfile", t.subscription_status AS "subscriptionStatus",
               t.is_active AS "isActive", t.activated_at AS "activatedAt", t.trial_started_at AS "trialStartedAt",
-              t.trial_ends_at AS "trialEndsAt", t.time_zone AS "timeZone",
+              t.trial_ends_at AS "trialEndsAt", t.license_ends_at AS "licenseEndsAt", t.time_zone AS "timeZone",
               CASE WHEN t.plan_assigned_at IS NOT NULL THEN t.plan END AS "plan", t.plan_modules AS "planModules",
               CASE WHEN t.plan_assigned_at IS NOT NULL THEN t.max_users END AS "maxUsers",
               CASE WHEN t.plan_assigned_at IS NOT NULL THEN t.max_warehouses END AS "maxWarehouses",
@@ -317,7 +331,8 @@ export class SubscriptionAdminService {
 
   private async lock(m: EntityManager, tenantId: string) {
     const [r] = await m.query(
-      `SELECT id, is_active, activated_at, trial_ends_at, subscription_status, time_zone, plan, plan_modules, plan_assigned_at
+      `SELECT id, is_active, activated_at, trial_ends_at, subscription_status, time_zone, plan, plan_modules, plan_assigned_at,
+              license_id, license_ends_at
          FROM tenants WHERE id = $1 FOR UPDATE`,
       [tenantId],
     );
@@ -331,6 +346,8 @@ export class SubscriptionAdminService {
       plan: r.plan as string,
       planModules: r.plan_modules as string[] | null,
       planAssignedAt: r.plan_assigned_at as Date | null,
+      licenseId: (r.license_id as string) ?? null,
+      licenseEndsAt: (r.license_ends_at as Date) ?? null,
     };
   }
 
@@ -372,7 +389,19 @@ type Locked = {
   plan: string;
   planModules: string[] | null;
   planAssignedAt: Date | null;
+  licenseId: string | null;
+  licenseEndsAt: Date | null;
 };
+
+/** On-premise delivery: the terms come from the seller's licence, not from the administrator of the installation. */
+const licenseRequired = () => process.env.LICENSE_REQUIRED === 'true';
+
+const needsLicense = () =>
+  new AppException(
+    'LICENSE_REQUIRED',
+    'Условия этой организации задаёт лицензия. Установите новую лицензию от поставщика.',
+    HttpStatus.CONFLICT,
+  );
 
 /** `subscriptionStatus` stays the stored value; the status every consumer must use is the added field. */
 export function withEffectiveStatus<
@@ -381,6 +410,7 @@ export function withEffectiveStatus<
     isActive: boolean;
     activatedAt: Date | null;
     trialEndsAt: Date | null;
+    licenseEndsAt: Date | null;
   },
 >(row: T, now: Date): T & { effectiveSubscriptionStatus: string } {
   return { ...row, effectiveSubscriptionStatus: effectiveSubscriptionStatus(row, now) };

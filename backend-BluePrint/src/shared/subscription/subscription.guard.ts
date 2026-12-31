@@ -80,7 +80,7 @@ export class SubscriptionGuard implements CanActivate {
       req.tenantAccess ??
       (
         await this.dataSource.query(
-          `SELECT subscription_status, trial_ends_at, is_active, activated_at, plan_modules FROM tenants WHERE id = $1`,
+          `SELECT subscription_status, trial_ends_at, license_ends_at, is_active, activated_at, plan_modules FROM tenants WHERE id = $1`,
           [tenantId],
         )
       )[0];
@@ -89,6 +89,7 @@ export class SubscriptionGuard implements CanActivate {
     const status = effectiveSubscriptionStatus({
       subscriptionStatus: row.subscription_status,
       trialEndsAt: row.trial_ends_at,
+      licenseEndsAt: row.license_ends_at,
       isActive: row.is_active,
       activatedAt: row.activated_at,
     });

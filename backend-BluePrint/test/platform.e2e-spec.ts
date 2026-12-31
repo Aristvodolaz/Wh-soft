@@ -96,6 +96,26 @@ describe('Platform administration (e2e)', () => {
     );
   });
 
+  it('shows the licence state and refuses a text that is not a signed licence', async () => {
+    const token = await login(`platform-${tag}@example.invalid`);
+    const url = `/api/v1/platform/organizations/${platformTenant}/license`;
+    const state = await request(app.getHttpServer())
+      .get(url)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(state.body.data).toMatchObject({ organizationId: platformTenant, licenses: [] });
+    const refused = await request(app.getHttpServer())
+      .post(url)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ license: 'INVLIC1.bm90LWEtbGljZW5zZQ.bm8', reason: 'проверка' });
+    expect(refused.status).toBeGreaterThanOrEqual(400);
+    expect(refused.body.code).toMatch(/^LICENSE_(NO_KEY|INVALID)$/);
+    await request(app.getHttpServer())
+      .get(url)
+      .set('Authorization', `Bearer ${await login(`tenant-${tag}@example.invalid`)}`)
+      .expect(403);
+  });
+
   it('lists an organisation created through the API and finds it by search', async () => {
     const token = await login(`platform-${tag}@example.invalid`);
     const name = `Synthetic Listing ${tag}`;

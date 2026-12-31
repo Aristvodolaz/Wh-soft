@@ -90,6 +90,7 @@ export class WmsWebSocketGateway
     const status = effectiveSubscriptionStatus({
       subscriptionStatus: access.subscription_status,
       trialEndsAt: access.trial_ends_at,
+      licenseEndsAt: access.license_ends_at,
       isActive: access.is_active,
       activatedAt: access.activated_at,
     });

@@ -14,7 +14,12 @@ import {
 export interface AccessRequest {
   tenantAccess?: Pick<
     OpenAccess,
-    'subscription_status' | 'trial_ends_at' | 'is_active' | 'activated_at' | 'plan_modules'
+    | 'subscription_status'
+    | 'trial_ends_at'
+    | 'license_ends_at'
+    | 'is_active'
+    | 'activated_at'
+    | 'plan_modules'
   >;
 }
 

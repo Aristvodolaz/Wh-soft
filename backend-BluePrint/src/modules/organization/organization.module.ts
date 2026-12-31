@@ -15,6 +15,8 @@ import { TypeOrmDefaultStorageStore } from './infrastructure/typeorm-default-sto
 import { OrganizationController } from './interface/organization.controller';
 import { ProvisioningService } from './application/provisioning.service';
 import { SubscriptionAdminService } from './application/subscription-admin.service';
+import { LICENSE_KEYS, LicenseService } from './application/license.service';
+import { LICENSE_PUBLIC_KEYS } from './domain/license-keys';
 import { PlatformAdminsService } from './application/platform-admins.service';
 import { InvitationController, PlatformController } from './interface/platform.controller';
 import { PlatformAdminGuard } from './interface/platform-admin.guard';
@@ -29,6 +31,8 @@ import { PlatformAdminGuard } from './interface/platform-admin.guard';
     MicroAnalysisService,
     ProvisioningService,
     SubscriptionAdminService,
+    LicenseService,
+    { provide: LICENSE_KEYS, useValue: LICENSE_PUBLIC_KEYS },
     PlatformAdminsService,
     PlatformAdminGuard,
     DefaultStorageService,
