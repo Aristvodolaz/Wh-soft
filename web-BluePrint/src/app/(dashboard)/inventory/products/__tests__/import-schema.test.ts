@@ -26,12 +26,12 @@ it('reads a fraction written by a Russian Excel, but not a quantity in parts', (
 
 it('reads «do not lay on its side» in Russian and in English, and refuses anything else', () => {
   const size = { length: '30', width: '20', height: '10' }
-  for (const thisSideUp of ['да', ' Да ', 'TRUE', '1'])
+  for (const thisSideUp of ['да', ' Да ', 'TRUE', 'ИСТИНА', '1'])
     expect(importSchema.parse({ ...row, ...size, thisSideUp })).toMatchObject({
       attributes: { dimensions: { length: 30, width: 20, height: 10 }, thisSideUp: true },
     })
   expect(importSchema.parse({ ...row, thisSideUp: 'да' })).toMatchObject({ attributes: { thisSideUp: true } })
-  for (const thisSideUp of ['', ' ', 'нет', '0', undefined])
+  for (const thisSideUp of ['', ' ', 'нет', 'ЛОЖЬ', '0', undefined])
     expect(importSchema.parse({ ...row, thisSideUp })).not.toHaveProperty('attributes')
   expect(importSchema.safeParse({ ...row, thisSideUp: 'боком' }).error?.issues[0]).toMatchObject({
     path: ['thisSideUp'],

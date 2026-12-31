@@ -80,7 +80,7 @@ export class InventoryService {
   async createProduct(tenantId: string, dto: CreateProductDto): Promise<ProductResponseDto> {
     const sku = dto.sku.toUpperCase();
     const exists = await this.productRepository.existsBySku(sku, tenantId);
-    if (exists) throw AppException.conflict(`Product with SKU "${sku}" already exists`);
+    if (exists) throw AppException.alreadyExists(`Product with SKU "${sku}" already exists`);
 
     const product = Object.assign(new Product(), {
       tenantId,
