@@ -5,16 +5,17 @@ import {
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { bindTenant } from '../../shared/database/tenant-context';
 import { AppException } from '../../shared/exceptions/app.exception';
 import {
   clientAccess,
   effectiveSubscriptionStatus,
 } from '../organization/domain/subscription-state';
-import { IntegrationKeysService } from './integration-keys.service';
+import { IntegrationLogService, LoggedRequest } from './integration-log.service';
+import { IntegrationKeysService, KeyAccess } from './integration-keys.service';
 
-export interface IntegrationRequest {
-  method: string;
+export interface IntegrationRequest extends LoggedRequest {
   headers: Record<string, string | string[] | undefined>;
   integration: { tenantId: string };
 }
@@ -22,7 +23,10 @@ export interface IntegrationRequest {
 /** `X-API-Key` of an external system. Same subscription rule as SubscriptionGuard, which skips @Public routes. */
 @Injectable()
 export class ApiKeyGuard implements CanActivate {
-  constructor(private readonly keys: IntegrationKeysService) {}
+  constructor(
+    private readonly keys: IntegrationKeysService,
+    private readonly log: IntegrationLogService,
+  ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest<IntegrationRequest>();
@@ -32,6 +36,7 @@ export class ApiKeyGuard implements CanActivate {
         code: 'API_KEY_INVALID',
         message: 'Unknown or revoked API key',
       });
+    this.journal(context, req, access);
 
     const subscription = clientAccess(
       effectiveSubscriptionStatus({
@@ -52,6 +57,17 @@ export class ApiKeyGuard implements CanActivate {
     bindTenant(access.tenant_id);
     req.integration = { tenantId: access.tenant_id };
     return true;
+  }
+
+  /** Here and not in an interceptor: refusals of this guard and of validation belong to the journal too. */
+  private journal(context: ExecutionContext, req: IntegrationRequest, access: KeyAccess): void {
+    const res = context.switchToHttp().getResponse<Response>();
+    const started = performance.now();
+    const json = res.json.bind(res);
+    res.json = (answer: unknown) => {
+      void this.log.write(access, req, res.statusCode, answer, performance.now() - started);
+      return json(answer);
+    };
   }
 }
 
