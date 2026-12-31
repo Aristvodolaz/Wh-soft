@@ -652,7 +652,7 @@ function EmployeeDetail({
     >
       <div className="flex flex-col h-full">
         {/* Header info */}
-        <div className="px-6 py-4 border-b border-neutral-100 dark:border-neutral-700 flex items-center justify-between">
+        <div className="px-6 py-4 border-b border-neutral-100 dark:border-neutral-700 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="h-10 w-10 rounded-full bg-primary-100 dark:bg-primary-900/30 flex items-center justify-center text-primary-600 dark:text-primary-300 font-bold text-sm">
               {employee.firstName[0]}{employee.lastName[0]}

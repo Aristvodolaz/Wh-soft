@@ -63,7 +63,7 @@ describe('ForecastPanel', () => {
   it('shows volume, people, shortage and who goes where for the chosen day', () => {
     const day = {
       day: '2026-12-31', tasks: 3, expectedTasks: 6.4, normMinutes: 100, projectedMinutes: 130, capacityMinutes: 60,
-      loadPct: 217, fteNeeded: 1.2, fteAvailable: 1, fteShortage: 1, fteSurplus: 0, status: 'OVERLOAD' as const,
+      loadPct: 217, fteNeeded: 1.02, fteAvailable: 1, fteShortage: 1, fteSurplus: 0, status: 'OVERLOAD' as const,
       byType: { PICK: { tasks: 3, expectedTasks: 6.4, normMinutes: 100, minutes: 130, uncoveredMinutes: 70 } },
       employees: [{
         userId: 'a', name: 'Анна', coefficient: 1.3, assignedTasks: 0, projectedMinutes: 0, capacityMinutes: 60,
@@ -75,6 +75,7 @@ describe('ForecastPanel', () => {
     const rows = within(screen.getByRole('table', { name: 'Прогноз по дням' })).getAllByRole('row')
     expect(rows[1]).toHaveTextContent('3 + ещё около 6')
     expect(rows[1]).toHaveTextContent('+30 мин')
+    expect(rows[1]).toHaveTextContent('1,1') // rounded up
     expect(rows[1]).toHaveTextContent('Не хватает: 1')
     expect(rows[2]).toHaveTextContent('Свободных: 2')
     expect(screen.getByRole('table', { name: 'Рекомендуемое распределение сотрудников' })).toHaveTextContent('Сборка 1 ч')
