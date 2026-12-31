@@ -580,7 +580,7 @@
 | Ссылки на код | [integration.controller.ts](../../backend-BluePrint/src/modules/integration/integration.controller.ts), [integration.service.ts](../../backend-BluePrint/src/modules/integration/integration.service.ts), [integration-log.service.ts](../../backend-BluePrint/src/modules/integration/integration-log.service.ts) |
 | Выполненные тесты | `integration.migrated.pg.spec.ts` |
 | Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`. **Браузер:** прошёл, [QA](QA_ACCEPTANCE.md). **Ревью:** первая часть нашла падение сервера, исправлено `1c423222` |
-| Оставшиеся ограничения | Готовой связи с 1С, Wildberries, Ozon и СДЭК нет. Лента может пропустить изменение, которое записывалось дольше 5 с |
+| Оставшиеся ограничения | Готовой связи с 1С, Wildberries, Ozon и СДЭК нет. |
 | Статус | **Готово** |
 | Коммит | `88c5be78`, `653bef57`, `1c423222` |
 | Следующее действие | И-27 с настоящей 1С: [Б-4](REMAINING_BLOCKERS.md#б-4-тестовая-1с) |

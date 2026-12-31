@@ -10,8 +10,13 @@ import {
   StockQueryDto,
 } from './integration.dto';
 
-/** An order changed by a transaction that has not committed yet must not be skipped by the feed. */
-const FEED_LAG_SECONDS = 5;
+/**
+ * An order changed by a transaction that has not committed yet must not be skipped by the feed. `updated_at` is the
+ * start of the transaction (trigger), so the feed ends before the oldest open one. Asked before the orders are read:
+ * what has committed in between is visible to them. The five seconds cover a transaction that is just starting.
+ */
+const FEED_END = `SELECT LEAST(now() - interval '5 seconds', min(xact_start))::text AS until
+  FROM pg_stat_activity WHERE datname = current_database()`;
 
 const ORDER_FIELDS = `o.order_number AS number, w.code AS warehouse, o.type, o.status, o.shipped_at AS "shippedAt", o.updated_at AS "updatedAt",
   (SELECT COALESCE(jsonb_agg(jsonb_build_object('sku', p.sku, 'requested', i.requested_quantity, 'picked', i.picked_quantity) ORDER BY p.sku, i.id), '[]')
@@ -150,13 +155,14 @@ export class IntegrationService {
   async orderFeed(tenantId: string, q: OrderFeedQueryDto) {
     const limit = q.limit ?? 100;
     const [at, id] = this.cursor(q.cursor);
+    const [{ until }] = await this.db.query(FEED_END);
     const rows: { cursor: string }[] = await this.db.query(
       `SELECT ${ORDER_FIELDS}, o.updated_at::text || '|' || o.id AS cursor
          FROM orders o JOIN warehouses w ON w.id = o.warehouse_id
         WHERE o.tenant_id = $1 AND (o.updated_at, o.id) > ($2::timestamptz, $3::uuid)
-          AND o.updated_at < now() - interval '${FEED_LAG_SECONDS} seconds'
+          AND o.updated_at < $5::timestamptz
         ORDER BY o.updated_at, o.id LIMIT $4`,
-      [tenantId, at, id, limit],
+      [tenantId, at, id, limit, until],
     );
     const last = rows[rows.length - 1]?.cursor;
     return {

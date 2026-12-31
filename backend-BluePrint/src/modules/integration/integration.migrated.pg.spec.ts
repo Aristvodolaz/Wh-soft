@@ -269,6 +269,33 @@ import { IntegrationKeysService } from './integration-keys.service';
       expect((await get('orders?cursor=broken')).status).toBe(422);
     });
 
+    it('the feed waits for a change that takes longer than its delay instead of skipping it', async () => {
+      const body = (number: string) => order({ number, items: [{ sku: 'A-2', quantity: 1 }] });
+      await post(body('ERP-SLOW'));
+      const slow = db.createQueryRunner();
+      try {
+        await runAsSystem(async () => {
+          await slow.startTransaction();
+          await slow.query(
+            `UPDATE orders SET status = 'CONFIRMED' WHERE tenant_id = $1 AND order_number = 'ERP-SLOW'`,
+            [a],
+          );
+        });
+        await post(body('ERP-LATER'));
+        await new Promise((resolve) => setTimeout(resolve, 5_500));
+        const numbers = (page: { items: { number: string }[] }) => page.items.map((o) => o.number);
+        const during = (await get('orders?limit=500')).body.data;
+        expect(numbers(during)).not.toContain('ERP-LATER');
+        await runAsSystem(() => slow.commitTransaction());
+        const after = (await get(`orders?limit=500&cursor=${during.nextCursor}`)).body.data;
+        expect(numbers(after)).toEqual(['ERP-SLOW', 'ERP-LATER']);
+        expect(after.items[0].status).toBe('CONFIRMED');
+      } finally {
+        if (slow.isTransactionActive) await runAsSystem(() => slow.rollbackTransaction());
+        await slow.release();
+      }
+    }, 20_000);
+
     it('organisations do not see or change each other', async () => {
       expect((await get('orders/ERP-100', writeB)).status).toBe(404);
       expect((await get('orders/erp-100')).body.data.number).toBe('ERP-100');
