@@ -70,7 +70,7 @@ describe('ForecastPanel', () => {
         plan: [{ type: 'PICK', minutes: 60 }],
       }],
     }
-    const calm = { ...day, day: '2027-01-01', fteShortage: 0, fteSurplus: 2, byType: {}, employees: [] }
+    const calm = { ...day, day: '2027-01-01', fteNeeded: 0, fteShortage: 0, fteSurplus: 2, byType: {}, employees: [] }
     render(<ForecastPanel forecast={{ generatedAt: '', historyWeeks: 4, days: [day, calm] } as WorkloadForecast} />)
     const rows = within(screen.getByRole('table', { name: 'Прогноз по дням' })).getAllByRole('row')
     expect(rows[1]).toHaveTextContent('3 + ещё около 6')
@@ -78,6 +78,7 @@ describe('ForecastPanel', () => {
     expect(rows[1]).toHaveTextContent('1,1') // rounded up
     expect(rows[1]).toHaveTextContent('Не хватает: 1')
     expect(rows[2]).toHaveTextContent('Свободных: 2')
+    expect(rows[2]).not.toHaveTextContent('-0')
     expect(screen.getByRole('table', { name: 'Рекомендуемое распределение сотрудников' })).toHaveTextContent('Сборка 1 ч')
     expect(screen.getByRole('table', { name: 'Загрузка по типам операций' })).toHaveTextContent('1 ч 10 мин')
     fireEvent.click(within(rows[2]).getByRole('button'))
