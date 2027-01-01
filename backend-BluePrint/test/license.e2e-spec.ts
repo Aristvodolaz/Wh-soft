@@ -56,13 +56,13 @@ describe('Paid licence (e2e)', () => {
     return readFileSync(out, 'utf8');
   }
   /** The tool works in whole days; this licence ends in a moment. */
-  function endingIn(ms: number): string {
+  function endingIn(ms: number, issuedAt = new Date()): string {
     const license: License = {
       id: randomUUID(),
       organizationId: client,
       organizationName: 'ООО «Клиент»',
       ...{ plan: 'BUSINESS', modules: null, maxUsers: 50, maxWarehouses: 1 },
-      issuedAt: new Date().toISOString(),
+      issuedAt: issuedAt.toISOString(),
       expiresAt: new Date(Date.now() + ms).toISOString(),
     };
     return signLicense(license, createPrivateKey(readFileSync(key)));
@@ -147,13 +147,15 @@ describe('Paid licence (e2e)', () => {
     apiKey = created.body.data.key;
   });
 
-  it('a foreign signature, another organisation and a changed text are refused', async () => {
+  it('a foreign signature, another organisation, a past end and a changed text are refused', async () => {
     const terms = ['--plan', 'BUSINESS', '--expires', '2099-01-31'];
     const strange = join(dir, 'stranger.pem');
     run(['keygen', '--key', strange], () => undefined);
     expect(answer(await install(issue(client, terms, strange)))).toEqual([422, 'LICENSE_INVALID']);
     const other = await install(issue(randomUUID(), terms));
     expect(answer(other)).toEqual([422, 'LICENSE_OTHER_ORGANIZATION']);
+    const past = await install(endingIn(-1000, new Date(Date.now() - 86_400_000)));
+    expect(answer(past)).toEqual([422, 'LICENSE_EXPIRED']);
     const text = issue(client, terms);
     const [prefix, , signature] = text.split('.');
     const more = Buffer.from(JSON.stringify({ maxUsers: 999 })).toString('base64url');
@@ -174,6 +176,7 @@ describe('Paid licence (e2e)', () => {
     const installed = await install(text);
     expect(installed.status).toBeLessThan(300);
     expect(installed.body.data).toMatchObject({ maxUsers: 10, maxWarehouses: 1 });
+    expect((await install(text)).body.data).toMatchObject({ changed: false, maxUsers: 10 });
 
     const second = await send('post', 'warehouses', admin, { name: 'Второй', code: 'TWO' });
     expect(answer(second)).toEqual([409, 'PLAN_WAREHOUSE_LIMIT']);
@@ -265,5 +268,21 @@ describe('Paid licence (e2e)', () => {
     expect(renewed.body.data).toMatchObject({ changed: true });
     expect((await product('LIC-2')).status).toBe(201);
     expect((await exchange('put', 'products', items)).status).toBe(200);
+
+    // Ten people work here; a licence for five stops new ones, not the work.
+    const narrow = await install(
+      issue(client, ['--plan', 'ENTERPRISE', '--max-users', '5', '--expires', 'never']),
+    );
+    expect(narrow.body.data).toMatchObject({ maxUsers: 5, users: 10, overLimit: true });
+    expect((await product('LIC-3')).status).toBe(201);
+    const extra = await send('post', 'employees', admin, {
+      email: `extra-${tag}@example.invalid`,
+      password,
+      firstName: 'Synthetic',
+      lastName: 'Worker',
+      role: 'WORKER',
+      warehouseId,
+    });
+    expect(answer(extra)).toEqual([409, 'PLAN_USER_LIMIT']);
   }, 60_000);
 });

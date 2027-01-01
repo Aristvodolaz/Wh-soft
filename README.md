@@ -196,7 +196,7 @@ Set-Location android-BluePrint
 | Точность прогноза на истории реального склада | [Проверка прогноза](docs/business-plan/FORECAST_ACCURACY_REPORT.md) |
 | Время ответа и нагрузка на оборудовании заказчика | [Замеры производительности](docs/business-plan/PERFORMANCE_REPORT.md) |
 | Доступы, резервное копирование и учебное восстановление | [Безопасность](docs/business-plan/SECURITY_REPORT.md) · [Восстановление](docs/business-plan/BACKUP_RESTORE_REPORT.md) |
-| Условия 30-дневного пилота и выдача платной лицензии | [Приёмка пилота](docs/business-plan/PILOT_ACCEPTANCE.md) · [Коммерческая готовность](docs/business-plan/COMMERCIAL_READINESS.md) |
+| Условия пилота (три календарных месяца) и выдача платной лицензии | [Приёмка пилота](docs/business-plan/PILOT_ACCEPTANCE.md) · [Коммерческая готовность](docs/business-plan/COMMERCIAL_READINESS.md) |
 
 [Реестр задач](docs/business-plan/MASTER_CHECKLIST.md) · [Открытые вопросы](docs/business-plan/REMAINING_BLOCKERS.md) · [Все документы](docs/business-plan/README.md)
 

@@ -112,6 +112,12 @@ describe('trialWindow and time zones', () => {
     const instant = zonedCivilToInstant(civil(2027, 3, 28, 12, 0), 'Europe/Berlin');
     expect(instant.toISOString()).toBe('2027-03-28T10:00:00.000Z');
   });
+
+  it('a local time skipped by DST moves forward east and west of Greenwich', () => {
+    // 02:30 does not exist on these days: it becomes 03:30, never 01:30.
+    expect(end('2026-12-28T01:30:00Z', 'Europe/Berlin')).toBe('2027-03-28T01:30:00.000Z');
+    expect(end('2026-12-14T07:30:00Z', 'America/New_York')).toBe('2027-03-14T07:30:00.000Z');
+  });
 });
 
 describe('isValidTimeZone', () => {
