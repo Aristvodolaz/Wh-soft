@@ -176,11 +176,13 @@ export function OrganizationsScreen({ me }: { me: PlatformMe }) {
         confirmLabel="Активировать"
       >
         <p>Пробный период начнётся сразу и больше не перезапустится. Он закончится через три календарных месяца по времени клиента.</p>
-        <Select label="Часовой пояс клиента" value={timeZone} onChange={(e) => setTimeZone(e.target.value)} className="mt-3">
-          {timeZones(timeZone).map((z) => (
-            <option key={z} value={z}>{z}</option>
-          ))}
-        </Select>
+        <div className="mt-3">
+          <Select label="Часовой пояс клиента" value={timeZone} onChange={(e) => setTimeZone(e.target.value)}>
+            {timeZones(timeZone).map((z) => (
+              <option key={z} value={z}>{z}</option>
+            ))}
+          </Select>
+        </div>
       </ConfirmDialog>
       <SubscriptionDialog organization={subscriptionFor && (rows.find((r) => r.id === subscriptionFor.id) ?? subscriptionFor)} permissions={me.permissions} onClose={() => setSubscriptionFor(null)} />
     </section>
