@@ -1,4 +1,4 @@
-# Run before each rollout, and wait for it: kubectl -n wms wait --for=condition=complete job/wms-migrate --timeout=300s
+# Run before each rollout with the API stopped (kubectl -n wms scale deployment/wms-api --replicas=0), and wait for it: kubectl -n wms wait --for=condition=complete job/wms-migrate --timeout=300s
 # wms-db-owner holds DB_OWNER_USER and DB_OWNER_PASSWORD. The API pods must not receive it.
 apiVersion: batch/v1
 kind: Job
