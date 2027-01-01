@@ -127,6 +127,19 @@ describePg('demand history (PostgreSQL, migrated schema)', () => {
     );
   });
 
+  it('refuses a file with the sales of several warehouses instead of adding them up', async () => {
+    const w = await world();
+    const day = await daysAgo(3);
+    const lines = (second: string) => [
+      'sku;date;quantity;склад',
+      `S-1;${day};5;Север`,
+      `S-1;${day};7;${second}`,
+    ];
+    await expect(send(w, lines('Юг'))).rejects.toMatchObject({ status: 422 });
+    expect(await history.summary(w.tenantId, w.warehouseId)).toMatchObject({ rows: 0 });
+    expect(await send(w, lines('Север'))).toMatchObject({ saved: true, rows: 1 });
+  });
+
   it('never counts a day twice when the system has its own shipment', async () => {
     const w = await world();
     await send(w, await file(() => 10));

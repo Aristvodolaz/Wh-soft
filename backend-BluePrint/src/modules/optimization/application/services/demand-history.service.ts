@@ -66,6 +66,13 @@ export class DemandHistoryService {
       throw AppException.unprocessable((error as Error).message);
     }
 
+    // The sales of every warehouse in the file would be added up and stored for the chosen one.
+    const warehouses = new Set(parsed.rows.map((r) => r.warehouse ?? ''));
+    if (warehouses.size > 1)
+      throw AppException.unprocessable(
+        'В файле продажи нескольких складов. Загрузите отдельный файл для каждого склада',
+      );
+
     const known: Array<{ id: string; sku: string }> = await this.dataSource.query(
       `SELECT id, sku FROM products WHERE tenant_id = $1 AND sku = ANY($2::text[])`,
       [tenantId, [...new Set(parsed.rows.map((r) => r.sku))]],
