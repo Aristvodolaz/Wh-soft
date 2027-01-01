@@ -10,7 +10,7 @@ import { OptimizationController } from '../../optimization/interface/controllers
 import { License, licenseTerms, readLicense, signLicense } from './license';
 import { LICENSE_PUBLIC_KEYS } from './license-keys';
 import { PLAN_TERMS, PlanModule } from './plan';
-import { TRIAL_DAYS } from './trial-calendar';
+import { TRIAL_MONTHS } from './trial-calendar';
 
 const pair = () => {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
@@ -27,8 +27,8 @@ const license = (over: Partial<License> = {}): License => ({
 });
 
 describe('commercial terms', () => {
-  it('match the business plan', () => {
-    expect(TRIAL_DAYS).toBe(30);
+  it("match the business plan, except the trial: three months by the owner's decision", () => {
+    expect(TRIAL_MONTHS).toBe(3);
     expect(PLAN_TERMS).toEqual({
       STARTER: { maxUsers: 10, maxWarehouses: 1, maxModules: 2 },
       BUSINESS: { maxUsers: 50, maxWarehouses: 1, maxModules: 4 },

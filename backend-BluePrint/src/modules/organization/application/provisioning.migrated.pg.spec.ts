@@ -224,7 +224,9 @@ describePg('Platform provisioning (PostgreSQL, migrated schema)', () => {
       const row = await activated(tenantId);
       expect(row.subscription_status).toBe('TRIAL');
       expect(row.trial_started_at).not.toBeNull();
-      expect(row.trial_ends_at.getTime() - row.trial_started_at.getTime()).toBe(30 * 86400000);
+      const end = new Date(row.trial_started_at);
+      end.setUTCMonth(end.getUTCMonth() + 3, 1);
+      expect(row.trial_ends_at.toISOString().slice(0, 7)).toBe(end.toISOString().slice(0, 7));
       expect(await audits(tenantId, 'ORGANIZATION_ACTIVATED')).toBe(1);
     });
 

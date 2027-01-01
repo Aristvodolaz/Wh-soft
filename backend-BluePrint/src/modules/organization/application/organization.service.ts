@@ -44,7 +44,7 @@ export class OrganizationService {
 
   /**
    * Internal onboarding for a new MICRO organisation (no HTTP route; the creation flow calls it).
-   * Sets the profile, starts the 30-day trial once, and provisions default storage.
+   * Sets the profile, starts the three-month trial once, and provisions default storage.
    * Safe to repeat: an existing trial is never restarted.
    */
   async onboardMicro(tenantId: string): Promise<DefaultStorage> {

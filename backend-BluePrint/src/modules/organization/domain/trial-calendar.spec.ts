@@ -81,11 +81,21 @@ describe('addCalendarMonths (three months)', () => {
 });
 
 describe('trialWindow and time zones', () => {
-  it('lasts exactly 30 days, across a short month, a year boundary and a leap day', () => {
-    const end = (iso: string) => trialWindow(new Date(iso)).trialEndsAt.toISOString();
-    expect(end('2027-01-31T10:00:00Z')).toBe('2027-03-02T10:00:00.000Z');
-    expect(end('2026-12-16T08:00:00Z')).toBe('2027-01-15T08:00:00.000Z');
-    expect(end('2028-02-01T00:00:00Z')).toBe('2028-03-02T00:00:00.000Z');
+  const end = (iso: string, zone?: string) =>
+    trialWindow(new Date(iso), zone).trialEndsAt.toISOString();
+
+  it('lasts three calendar months, across a short month, a year boundary and a leap day', () => {
+    expect(end('2027-01-31T10:00:00Z')).toBe('2027-04-30T10:00:00.000Z');
+    expect(end('2026-12-16T08:00:00Z')).toBe('2027-03-16T08:00:00.000Z');
+    expect(end('2027-11-30T00:00:00Z')).toBe('2028-02-29T00:00:00.000Z');
+  });
+
+  it('counts the months in the organisation zone, DST included', () => {
+    // 2027-01-31 23:30 in New York (EST) ends 2027-04-30 23:30 EDT.
+    expect(end('2027-02-01T04:30:00Z', 'America/New_York')).toBe('2027-05-01T03:30:00.000Z');
+    expect(end('2027-02-01T04:30:00Z')).toBe('2027-05-01T04:30:00.000Z');
+    // 2027-01-01 01:30 in Kolkata ends 2027-04-01 01:30.
+    expect(end('2026-12-31T20:00:00Z', 'Asia/Kolkata')).toBe('2027-03-31T20:00:00.000Z');
   });
 
   it('civilInZone reads the local calendar date', () => {

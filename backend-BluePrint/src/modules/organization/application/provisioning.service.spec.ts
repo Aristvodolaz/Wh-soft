@@ -118,11 +118,11 @@ describe('ProvisioningService.createOrganization', () => {
 });
 
 describe('ProvisioningService.activateOrganization', () => {
-  it('starts the 30-day trial once and provisions MICRO storage', async () => {
+  it('starts the three-month trial once and provisions MICRO storage', async () => {
     const { service, calls } = build((sql) => (sql.includes('FOR UPDATE') ? tenantRow() : []));
     const result = await service.activateOrganization(ACTOR, TENANT, 'UTC');
     expect(result.activated).toBe(true);
-    expect(result.trialEndsAt?.toISOString()).toBe('2027-03-02T12:00:00.000Z');
+    expect(result.trialEndsAt?.toISOString()).toBe('2027-04-30T12:00:00.000Z');
     // Storage joins the activation transaction through the same EntityManager.
     expect(storage.ensureForTenant).toHaveBeenCalledWith(TENANT, expect.anything());
     expect(

@@ -55,7 +55,7 @@
 |---|---|---|
 | [COMMERCIAL_READINESS.md](COMMERCIAL_READINESS.md) | Что можно продавать и обещать | Владелец, продавец |
 | [LICENSING.md](LICENSING.md) | Тарифы, выпуск и установка лицензии | Продавец, администратор |
-| [PILOT_ACCEPTANCE.md](PILOT_ACCEPTANCE.md) | Условия, программа 30 дней, акт | Владелец, клиент |
+| [PILOT_ACCEPTANCE.md](PILOT_ACCEPTANCE.md) | Условия, программа на первые 30 дней, акт | Владелец, клиент |
 
 ## Отчётность фонду
 

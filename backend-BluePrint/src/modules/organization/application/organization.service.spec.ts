@@ -151,7 +151,7 @@ describe('buildCapabilityView (pure)', () => {
   });
 
   describe('onboardMicro', () => {
-    it('sets MICRO, starts a 30-day trial and provisions storage', async () => {
+    it('sets MICRO, starts a three-month trial and provisions storage', async () => {
       const profile = row({ operationalProfile: 'WMS' }) as Row & Record<string, unknown>;
       const repo = {
         findOne: jest.fn().mockResolvedValue(profile),
@@ -167,7 +167,7 @@ describe('buildCapabilityView (pure)', () => {
       );
       await service.onboardMicro('t1');
       expect(profile).toMatchObject({ operationalProfile: 'MICRO', subscriptionStatus: 'TRIAL' });
-      expect((profile.trialEndsAt as Date).toISOString()).toBe('2027-01-15T10:00:00.000Z');
+      expect((profile.trialEndsAt as Date).toISOString()).toBe('2027-03-16T10:00:00.000Z');
       expect(ensure).toHaveBeenCalledWith('t1');
     });
 

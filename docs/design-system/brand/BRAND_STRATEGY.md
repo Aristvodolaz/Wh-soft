@@ -70,7 +70,7 @@ Most inventory tools are either a spreadsheet or an enterprise warehouse system.
 ## Claims policy
 
 - Use only capabilities present in code and tests. Check `docs/implementation/adaptive-platform/TASK_GRAPH.json` status before writing a claim.
-- The free pilot lasts 30 days (business plan, owner's decision of 2026-12-25). It replaced the three months of the first brief.
+- The free pilot lasts three calendar months (owner's decision of 2027-01-01). It replaced the 30 days of the business plan.
 - No fabricated customer names, logos, testimonials, percentages or time savings. Templates use labelled placeholders.
 
 ## Tone of voice (summary)

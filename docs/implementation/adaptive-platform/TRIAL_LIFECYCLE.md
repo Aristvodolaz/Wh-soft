@@ -6,7 +6,7 @@ Status: IMPLEMENTED as pure functions with a controllable clock. Not yet schedul
 ## Trial window
 
 - Starts at workspace activation (`activatedAt`, an instant).
-- Length: 30 whole days (owner's decision of 2026-12-25, business plan p. 24). Before that it was three calendar months; a trial already started keeps its stored end date.
+- Length: three calendar months (owner's decision of 2027-01-01; the business plan, p. 24, says 30 days). Trials activated from 2026-12-25 to 2026-12-31 got 30 days; a trial already started keeps its stored end date.
 - The end is exclusive: the trial is over at exactly `trialEndsAt`.
 - Extensions by calendar months use the wall-clock time in the organisation's IANA time zone (UTC when none is given) and clamp to the last day of a shorter month: Jan 31 + 3 = Apr 30.
 - Known limit: a wall-clock time inside a DST gap resolves to the shifted instant.
@@ -59,7 +59,7 @@ All use explicit instants or an injected clock, never the real time.
 | All allowed and refused transitions; CANCELLED terminal; TRIAL cannot jump to EXPIRED | `domain/subscription-state.spec.ts` |
 | `resolveTrialExpiry`: end is exclusive (TRIAL 1 ms before, READ_ONLY at the instant) | `domain/subscription-state.spec.ts`, `domain/trial-lifecycle.spec.ts` |
 | Expired trial gives read-only view and 403 on write capability, no persisted change | `application/organization.service.spec.ts`, `domain/trial-lifecycle.spec.ts` |
-| `onboardMicro` starts a 30-day trial and never restarts an existing one | `application/organization.service.spec.ts` |
+| `onboardMicro` starts a three-month trial and never restarts an existing one | `application/organization.service.spec.ts` |
 
 ## NOT implemented
 

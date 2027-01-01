@@ -24,7 +24,7 @@ No token source, generated file, logo SVG or existing brand document was changed
 
 1. **Dark logo origin colour `#EA580C`** is used in `inventum-symbol-dark.svg` but is not a token value. The nearest token is `accent.600` `#C2410C`, which is used for light. Decide whether to add a dark accent token or change the logo file. The book shows the file value and labels it as not a token.
 2. **`border.default` is decorative.** It is `neutral.200` on white, below 3:1, and it is not in `contrast-pairs.json`. Input and control boundaries use `border.strong` or `action.secondary.border`. A future token-test change could cover this, but it was not changed here.
-3. **The three-month offer is withdrawn.** The free pilot lasts 30 days (owner's decision of 2026-12-25). The brand book still carries the old note as "not an approved claim yet".
+3. **The three-month offer is confirmed.** The free pilot lasts three calendar months (owner's decision of 2027-01-01). The brand book still carries the old note as "not an approved claim yet".
 4. **Fonts are not bundled.** DM Sans and IBM Plex Mono are referenced by name. Machines without them fall back to `system-ui` or `monospace`, so the PDF shows the fallback glyphs where the fonts are not installed. Confirm the OFL licences before bundling.
 5. **Wordmark is live text** (BLOCKERS item 3). Outlines and PNG exports are still needed before print.
 6. **Trademark clearance is not done** (BLOCKERS item 4). The book states this on the cover and in the logo section.

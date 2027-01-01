@@ -1,8 +1,8 @@
 /**
  * Trial length and calendar arithmetic for its extensions.
  *
- * Rule: the trial lasts 30 whole days (business plan: "бесплатный 30-дневный пилот").
- * Month presets of an extension use the civil wall-clock time in the organisation's IANA time zone.
+ * Rule: the trial ends three calendar months after activation (owner's decision of 2027-01-01; the business plan says 30 days).
+ * Months use the civil wall-clock time in the organisation's IANA time zone, for the trial and for its extensions.
  * If the target month is shorter, the day clamps to its last day (Jan 31 -> Apr 30).
  * Known limit: a wall-clock time that falls in a DST gap resolves to the shifted instant.
  */
@@ -18,7 +18,7 @@ export interface CivilDateTime {
   millisecond: number;
 }
 
-export const TRIAL_DAYS = 30;
+export const TRIAL_MONTHS = 3;
 
 /** month is 1-12. Date.UTC(y, m, 0) is the last day of 1-based month m, leap years included. */
 export function daysInMonth(year: number, month: number): number {
@@ -79,10 +79,11 @@ export interface TrialWindow {
   trialEndsAt: Date;
 }
 
-export function trialWindow(activatedAt: Date): TrialWindow {
+export function trialWindow(activatedAt: Date, timeZone = 'UTC'): TrialWindow {
+  const end = addCalendarMonths(civilInZone(activatedAt, timeZone), TRIAL_MONTHS);
   return {
     trialStartedAt: activatedAt,
-    trialEndsAt: new Date(activatedAt.getTime() + TRIAL_DAYS * 86_400_000),
+    trialEndsAt: zonedCivilToInstant(end, timeZone),
   };
 }
 

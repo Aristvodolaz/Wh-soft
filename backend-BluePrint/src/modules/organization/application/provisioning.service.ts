@@ -141,7 +141,7 @@ export class ProvisioningService {
         if (!row.is_active) throw new ConflictException('organisation is suspended');
 
         const at = this.now();
-        const window = trialWindow(at);
+        const window = trialWindow(at, timeZone);
         await m.query(
           `UPDATE tenants
               SET activated_at = $2,
