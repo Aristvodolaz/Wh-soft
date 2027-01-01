@@ -188,6 +188,37 @@ import { IntegrationKeysService } from './integration-keys.service';
       expect((await put([{ sku: 'A-5', name: 'x', price: 5 }])).status).toBe(400);
     });
 
+    it('PUT products keeps the unit of a product that is in stock, and writes nothing', async () => {
+      const unitOf = async () =>
+        (
+          await sql(`SELECT name, unit FROM products WHERE tenant_id = $1 AND sku = 'UNIT-1'`, [a])
+        )[0];
+      const send = (unit?: string, name = 'Болт') => put([{ sku: 'UNIT-1', name, unit }]);
+      expect((await send('PIECE')).status).toBe(200);
+      const [item] = await sql(
+        `INSERT INTO inventory_items (tenant_id, product_id, warehouse_id, quantity)
+         SELECT p.tenant_id, p.id, w.id, 10 FROM products p JOIN warehouses w ON w.tenant_id = p.tenant_id
+          WHERE p.tenant_id = $1 AND p.sku = 'UNIT-1' AND w.code = 'MAIN' RETURNING id`,
+        [a],
+      );
+      const refused = await put([
+        { sku: 'UNIT-2', name: 'Новый' },
+        { sku: 'UNIT-1', name: 'Другой', unit: 'BOX' },
+      ]);
+      expect(refused.status).toBe(409);
+      expect(refused.body.message).toMatch(/UNIT-1/);
+      expect(await unitOf()).toEqual({ name: 'Болт', unit: 'PIECE' });
+      expect(
+        await sql(`SELECT 1 FROM products WHERE tenant_id = $1 AND sku = 'UNIT-2'`, [a]),
+      ).toEqual([]);
+      // The same unit, or none, is not a change.
+      expect((await send('PIECE', 'Болт М8')).status).toBe(200);
+      expect((await send(undefined, 'Болт М9')).status).toBe(200);
+      await sql(`DELETE FROM inventory_items WHERE id = $1`, [item.id]);
+      expect((await send('BOX')).status).toBe(200);
+      expect(await unitOf()).toEqual({ name: 'Болт', unit: 'BOX' });
+    });
+
     const order = (over: object = {}) => ({
       number: 'ERP-100',
       warehouse: 'MAIN',

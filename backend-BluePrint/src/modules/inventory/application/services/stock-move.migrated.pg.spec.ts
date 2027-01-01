@@ -219,39 +219,24 @@ describePg('stock moves (PostgreSQL, migrated schema)', () => {
     await expectStock(w, { 'a/L1': 11, 'b/L1': 9 });
   });
 
-  /**
-   * CURRENT BEHAVIOUR, WAITS FOR THE OWNER'S DECISION (W12.3). Not a rule to protect: when the owner
-   * answers, this test changes together with the code.
-   */
-  describe.each([MovementType.INBOUND, MovementType.RETURN])(
-    'current behaviour, waits for a decision: %s of goods that are already in stock',
-    (type) => {
-      const facts = async (w: World) => {
-        const [row] = await ds.query(
-          `SELECT (SELECT SUM(quantity)::int FROM inventory_items WHERE tenant_id = $1) AS stock,
-                  (SELECT SUM(quantity)::int FROM inventory_movements
-                   WHERE tenant_id = $1 AND type IN ('INBOUND', 'RETURN')) AS received`,
-          [w.tenantId],
-        );
-        return row as { stock: number; received: number };
-      };
-
-      it('moves the goods between cells, while the journal says that new ones came', async () => {
-        const w = await world();
-        const item = await receive(w, w.a, 10, 'L1');
-        await move(w, item, w.b, 4, { type });
-        expect(await facts(w)).toEqual({ stock: 10, received: 14 });
-        // By cells the journal still agrees: the source cell is written in the movement.
-        await expectStock(w, { 'a/L1': 6, 'b/L1': 4 });
-      });
-
-      it('into the same cell changes no stock and still writes a receipt', async () => {
-        const w = await world();
-        const item = await receive(w, w.a, 10, 'L1');
-        await move(w, item, w.a, 4, { type });
-        expect(await facts(w)).toEqual({ stock: 10, received: 14 });
-        await expectStock(w, { 'a/L1': 10 });
-      });
+  // Owner's decision of 2027-01-01: the journal must not show a receipt of goods that were already here.
+  it.each([MovementType.INBOUND, MovementType.RETURN])(
+    '%s of goods that already lie in a cell is refused and writes nothing',
+    async (type) => {
+      const w = await world();
+      const item = await receive(w, w.a, 10, 'L1');
+      for (const to of [w.b, w.a])
+        await expect(move(w, item, to, 4, { type })).rejects.toMatchObject({
+          status: 422,
+          message: 'The goods are already placed. Use a transfer',
+        });
+      const [{ received }] = await ds.query(
+        `SELECT SUM(quantity)::int AS received FROM inventory_movements
+          WHERE tenant_id = $1 AND type IN ('INBOUND', 'RETURN')`,
+        [w.tenantId],
+      );
+      expect(received).toBe(10);
+      await expectStock(w, { 'a/L1': 10 });
     },
   );
 

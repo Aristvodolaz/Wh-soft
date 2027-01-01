@@ -113,6 +113,9 @@ export async function applyStockMove(sql: Sql, input: StockMoveInput): Promise<S
     }
     if (done) return toMovement(done);
   }
+  // The stock would stay the same while the journal shows a receipt that never was. New goods come through receiving.
+  if (source.cell_id && (input.type === 'INBOUND' || input.type === 'RETURN'))
+    throw AppException.unprocessable('The goods are already placed. Use a transfer');
   const fromCell = input.fromCellId ?? source.cell_id;
   const toCell = input.toCellId ?? null;
   const unplaced = input.fromUnplaced && !source.cell_id;

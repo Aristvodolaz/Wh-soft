@@ -231,11 +231,12 @@ describe('Trial of a MICRO organisation (e2e)', () => {
     expect(await history()).toEqual(moves);
 
     const ending = await manage(id, 'trial/extend', {
-      until: new Date(Date.now() + 1000).toISOString(),
-      reason: 'конец пилота',
+      until: new Date(Date.now() + 86_400_000).toISOString(),
+      reason: 'срок короче',
     });
-    expect(ending.status).toBe(200);
-    await new Promise((resolve) => setTimeout(resolve, 1100));
+    expect(ending.status).toBe(400);
+    expect(ending.body.message).toMatch(/позже текущего окончания/);
+    await query(`UPDATE tenants SET trial_ends_at = now() WHERE id = $1`, [id]);
     const readOnly = [403, 'SUBSCRIPTION_READ_ONLY'];
     expect(answer(await move('receive', 5))).toEqual(readOnly);
     expect(answer(await move('issue', 1))).toEqual(readOnly);

@@ -25,6 +25,7 @@ import {
   browserTimeZone,
   can,
   newProvisioningKey,
+  timeZones,
 } from '../lib/labels'
 
 const PAGE_SIZE = 25
@@ -55,7 +56,7 @@ export function OrganizationsScreen({ me }: { me: PlatformMe }) {
 
   const rows = list.data?.items ?? []
 
-  const timeZone = browserTimeZone()
+  const [timeZone, setTimeZone] = useState(browserTimeZone)
   const onActivate = async (row: OrganizationRow) => {
     setActionError(null)
     try {
@@ -140,7 +141,7 @@ export function OrganizationsScreen({ me }: { me: PlatformMe }) {
             render: (r) => (
               <div className="flex gap-2">
                 {!r.activatedAt && canActivate && r.isActive && (
-                  <Button size="sm" variant="secondary" onClick={() => setActivating(r)} disabled={activate.isPending}>
+                  <Button size="sm" variant="secondary" onClick={() => { setTimeZone(browserTimeZone()); setActivating(r) }} disabled={activate.isPending}>
                     Активировать
                   </Button>
                 )}
@@ -174,7 +175,12 @@ export function OrganizationsScreen({ me }: { me: PlatformMe }) {
         title={`Активировать «${activating?.name ?? ''}»?`}
         confirmLabel="Активировать"
       >
-        Пробный период начнётся сразу и больше не перезапустится. Часовой пояс: {timeZone}, его можно изменить в окне «Подписка».
+        <p>Пробный период начнётся сразу и больше не перезапустится. Он закончится через три календарных месяца по времени клиента.</p>
+        <Select label="Часовой пояс клиента" value={timeZone} onChange={(e) => setTimeZone(e.target.value)} className="mt-3">
+          {timeZones(timeZone).map((z) => (
+            <option key={z} value={z}>{z}</option>
+          ))}
+        </Select>
       </ConfirmDialog>
       <SubscriptionDialog organization={subscriptionFor && (rows.find((r) => r.id === subscriptionFor.id) ?? subscriptionFor)} permissions={me.permissions} onClose={() => setSubscriptionFor(null)} />
     </section>

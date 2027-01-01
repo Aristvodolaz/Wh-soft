@@ -182,6 +182,8 @@ export class SubscriptionAdminService {
         end = new Date(input.until as string);
         if (!(end.getTime() > now.getTime()))
           throw new BadRequestException('until must be in the future');
+        if (t.trialEndsAt && end.getTime() <= t.trialEndsAt.getTime())
+          throw new BadRequestException('until must be later than the current end of the trial');
         if (end.getTime() - now.getTime() > MAX_TRIAL_HORIZON_MS)
           throw new BadRequestException('until is more than 5 years ahead');
       }

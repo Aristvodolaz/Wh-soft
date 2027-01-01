@@ -37,9 +37,27 @@ export class IntegrationService {
     if (bySku.size !== items.length)
       throw AppException.unprocessable('A SKU appears twice in the request');
     const data = [...bySku].map(([sku, p]) => ({ ...p, sku }));
+    const units = data.filter((d) => d.unit);
     try {
-      const rows: { inserted: boolean }[] = await this.db.query(
-        `INSERT INTO products AS p (tenant_id, sku, name, barcode, unit, weight, volume)
+      const rows: { inserted: boolean }[] = await this.db.transaction(async (m) => {
+        // Locked, so that the first receipt of a product cannot come between the check and the change.
+        await m.query(
+          `SELECT id FROM products WHERE tenant_id = $1 AND sku = ANY($2::text[]) ORDER BY sku FOR UPDATE`,
+          [tenantId, units.map((d) => d.sku)],
+        );
+        const [held] = await m.query(
+          `SELECT p.sku FROM products p JOIN jsonb_to_recordset($2::jsonb) AS d(sku text, unit text) ON d.sku = p.sku
+            WHERE p.tenant_id = $1 AND p.unit::text <> d.unit
+              AND EXISTS (SELECT 1 FROM inventory_items i WHERE i.tenant_id = $1 AND i.product_id = p.id AND i.quantity > 0)
+            ORDER BY p.sku LIMIT 1`,
+          [tenantId, JSON.stringify(units)],
+        );
+        if (held)
+          throw AppException.conflict(
+            `The unit of "${held.sku}" cannot change while the product is in stock`,
+          );
+        return m.query(
+          `INSERT INTO products AS p (tenant_id, sku, name, barcode, unit, weight, volume)
          SELECT $1, d.sku, d.name, d.barcode, COALESCE(d.unit, 'PIECE')::product_unit_enum, d.weight, d.volume
            FROM jsonb_to_recordset($2::jsonb) AS d(sku text, name text, barcode text, unit text, weight numeric, volume numeric)
           ORDER BY d.sku
@@ -51,8 +69,9 @@ export class IntegrationService {
            volume = COALESCE(EXCLUDED.volume, p.volume),
            updated_at = now()
          RETURNING (xmax = 0) AS inserted`,
-        [tenantId, JSON.stringify(data), data.filter((d) => d.unit).map((d) => d.sku)],
-      );
+          [tenantId, JSON.stringify(data), units.map((d) => d.sku)],
+        );
+      });
       const created = rows.filter((r) => r.inserted).length;
       return { created, updated: rows.length - created };
     } catch (err) {

@@ -85,6 +85,7 @@ const TEXTS: Record<string, string> = {
   'Reserved units cannot be merged into an occupied cell':
     'Часть товара в резерве, его нельзя объединить с товаром в этой ячейке. Выберите другую ячейку',
   'Stock changed since it was read': STALE,
+  'The goods are already placed. Use a transfer': 'Товар уже размещён. Используйте перемещение',
   'Command id was already used for another movement': REPEATED,
   'Inventory item does not belong to the specified warehouse': 'Этот товар лежит на другом складе',
   'fromCellId does not match the current location of the inventory item':
@@ -227,6 +228,8 @@ const TEXTS: Record<string, string> = {
     'Сначала назначьте тариф, затем включайте платную подписку',
   'give exactly one of preset or until': 'Выберите либо срок продления, либо дату',
   'until must be in the future': 'Дата окончания должна быть в будущем',
+  'until must be later than the current end of the trial':
+    'Дата должна быть позже текущего окончания пробного периода. Чтобы закончить его раньше, выберите «Только чтение»',
   'until is more than 5 years ahead': 'Дата окончания не может быть дальше пяти лет',
   'unknown plan': 'Неизвестный тариф',
   'name must be 2-255 characters': 'Название должно содержать от 2 до 255 знаков',
@@ -295,6 +298,10 @@ const PATTERNS: Array<[RegExp, string]> = [
   [
     /^(?:Product with SKU|SKU) "(.+)" (?:already exists|is already taken)$/,
     'Товар с артикулом $1 уже есть',
+  ],
+  [
+    /^The unit of "(.+)" cannot change while the product is in stock$/,
+    'Единицу товара $1 нельзя менять, пока он есть на остатке',
   ],
   [
     /^Warehouse (?:with )?code "(.+)" (?:already exists|is already taken)$/,

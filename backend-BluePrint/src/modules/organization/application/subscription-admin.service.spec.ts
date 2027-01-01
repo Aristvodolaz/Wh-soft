@@ -203,6 +203,8 @@ describe('SubscriptionAdminService.extendTrial', () => {
     [{ preset: 'DAYS_7', until: '2027-06-15T00:00:00Z', reason: 'both' }],
     [{ until: '2027-01-01T00:00:00Z', reason: 'past' }],
     [{ until: '2040-01-01T00:00:00Z', reason: 'too far' }],
+    [{ until: '2027-03-31T00:00:00Z', reason: 'before the current end' }],
+    [{ until: '2027-04-01T00:00:00Z', reason: 'the same end' }],
   ] as const)('rejects bad input %j with 400', async (input) => {
     const b = build(tenant());
     await expect(b.service.extendTrial(ACTOR, TENANT, input as never)).rejects.toBeInstanceOf(
