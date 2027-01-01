@@ -21,7 +21,8 @@ export interface ExchangeOptions {
 }
 
 /**
- * 429, 5xx and a lost connection are repeated with a growing pause: the API is idempotent. Any other refusal
+ * 429, 5xx and a lost connection are repeated with a growing pause, or the one the server asks for in `Retry-After`
+ * (a 429 names the end of its minute): the API is idempotent. Any other refusal
  * needs a correction, so the request goes to `failed` and the rest continues. Send `failed` again after it.
  */
 export async function exchange(requests: ExchangeRequest[], options: ExchangeOptions) {
@@ -40,8 +41,11 @@ async function send(
   { url, key, attempts = 4, pauseMs = 1000, fetch: call = fetch }: ExchangeOptions,
 ): Promise<Omit<ExchangeFailure, 'request'> | null> {
   let failure = { status: 0, code: 'NO_ANSWER', message: 'Сервер не ответил' };
+  let asked = 0;
   for (let attempt = 0; attempt < attempts; attempt++) {
-    if (attempt) await new Promise((done) => setTimeout(done, pauseMs * 2 ** (attempt - 1)));
+    if (attempt)
+      await new Promise((done) => setTimeout(done, Math.max(asked, pauseMs * 2 ** (attempt - 1))));
+    asked = 0;
     try {
       const res = await call(`${url}/${path}`, {
         method,
@@ -57,6 +61,7 @@ async function send(
         message: String(answer.message ?? res.statusText),
       };
       if (res.status !== 429 && res.status < 500) return failure;
+      asked = Math.min(Number(res.headers.get('Retry-After')) || 0, 120) * 1000;
     } catch {
       failure = { status: 0, code: 'NO_ANSWER', message: 'Сервер не ответил' };
     }

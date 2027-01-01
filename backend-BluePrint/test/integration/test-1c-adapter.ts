@@ -23,6 +23,8 @@ export interface Test1cFile {
     Контрагент?: string;
     Товары: { Артикул: string; Количество: number }[];
   }[];
+  /** Только для сверки: обмен остатки из 1С не принимает. */
+  Остатки?: { Артикул: string; Склад: string; Количество: number }[];
 }
 
 const UNITS: Record<string, string> = {
