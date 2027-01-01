@@ -6,6 +6,7 @@ import com.wmsplatform.data.AuthSession
 import com.wmsplatform.data.CompletionEvidence
 import com.wmsplatform.data.OfflineTaskController
 import com.wmsplatform.data.ScanController
+import com.wmsplatform.data.SessionExpiredException
 import com.wmsplatform.data.SessionManager
 import com.wmsplatform.data.SessionStorage
 import com.wmsplatform.data.TaskScanStatus
@@ -28,7 +29,8 @@ class ShiftServer(val baseUrl: String, val tenantSlug: String, val adminEmail: S
 /**
  * One worker's shift against a REAL server: 40 supply lines are taken online, received during nine hours
  * without a network with restarts in between, sent when the network returns, then the rest is received and
- * everything is put away, again offline. In the end the server's stock must equal what the terminal did.
+ * everything is put away, again offline. One put-away is cancelled and the PIN is changed in the office while the
+ * terminal is offline. In the end the server's stock must equal what the terminal did.
  *
  * [openStore] opens the terminal's storage anew, as after a restart of the application.
  */
@@ -87,7 +89,9 @@ class ShiftScenario(private val server: ShiftServer, private val openStore: () -
         rests.forEach { workFor(3); process(it, "DOCK-$run", 3) }
         val secondDrain = goOnline(expectQueued = rests.size * 2)
 
-        val putAways = takeAll("PUT_AWAY")
+        val allPutAways = takeAll("PUT_AWAY")
+        val cancelled = allPutAways.last()
+        val putAways = allPutAways.dropLast(1)
         goOffline(8)
         putAways.forEachIndexed { i, task ->
             workFor(8)
@@ -96,6 +100,8 @@ class ShiftScenario(private val server: ShiftServer, private val openStore: () -
         }
         val thirdDrain = goOnline(expectQueued = putAways.size * 2)
 
+        cancelledAndPinChangedOffline(cancelled, session, worker, pin)
+
         val actual = stockOnServer(warehouseId, receipts.map { it.metadata.getValue("barcode") })
         assertEquals("stock on the server equals what the terminal did", expected.filterValues { it != 0 }, actual)
         assertTrue("drained within 30 s", maxOf(firstDrain, secondDrain, thirdDrain) < 30_000)
@@ -103,7 +109,40 @@ class ShiftScenario(private val server: ShiftServer, private val openStore: () -
         return "Смена: ${receipts.size + rests.size + putAways.size} заданий, без связи ${offlineMs / 3_600_000.0} ч (часы ускорены), " +
             "перезапусков $restarts, единиц на складе ${actual.values.sum()}. " +
             "Очередь ушла: ${LINES * 2} действий за $firstDrain мс, ${rests.size * 2} за $secondDrain мс, " +
-            "${putAways.size * 2} за $thirdDrain мс. Потерь и дублей нет."
+            "${putAways.size * 2} за $thirdDrain мс. Потерь и дублей нет. " +
+            "Отменённое в панели задание отклонено, остаток прежний. Смена PIN закрыла прежний сеанс, очередь сохранена."
+    }
+
+    /** The worker finishes a task the office has cancelled meanwhile, and the session is closed by a new PIN. */
+    private suspend fun cancelledAndPinChangedOffline(task: WorkerTask, session: AuthSession, worker: String, oldPin: String) {
+        val newPin = "593071"
+        val before = expected.toMap()
+        goOffline(1)
+        office("POST", "tasks/${task.id}/cancel", "{}")
+        office("POST", "employees/$workerId/pin", """{"pin":"$newPin"}""")
+        process(task, "S1-$run", task.quantity!!.toInt())
+        expected.clear()
+        expected += before
+
+        restart()
+        clock = System.currentTimeMillis()
+        networkUp = true
+        assertTrue("the old session is closed", runCatching { tasks.syncNow() }.exceptionOrNull() is SessionExpiredException)
+        assertEquals("the queue waits for the new sign-in", OutboxCounts(2, 0), tasks.counts())
+
+        val manager = SessionManager(api, sessions)
+        val login = { pin: String -> runCatching { manager.loginWithPin(server.baseUrl, server.tenantSlug, worker, pin) } }
+        assertTrue("the old PIN is refused", login(oldPin).isFailure)
+        val renewed = login(newPin).getOrThrow()
+        assertTrue(renewed.accessToken != session.accessToken)
+        OfflineOwnership.claim(store, ownerKey(renewed))
+        tasks.syncNow()
+        assertEquals("the cancelled task is refused, not lost in silence", OutboxCounts(0, 2), tasks.counts())
+        tasks.problems().forEach { op ->
+            assertTrue("a refusal the worker can read: ${op.errorMessage}", op.errorMessage.orEmpty().any { it in 'а'..'я' })
+            tasks.dismissRejected(op.opId)
+        }
+        assertEquals(OutboxCounts(0, 0), tasks.counts())
     }
 
     /** The application is killed and started again: only the storage and the session survive. */
@@ -186,6 +225,7 @@ class ShiftScenario(private val server: ShiftServer, private val openStore: () -
 
     private val http = OkHttpClient()
     private var adminToken = ""
+    private var workerId = ""
 
     private fun office(method: String, path: String, body: String?): JsonObject {
         val request = Request.Builder().url("${server.baseUrl}/$path")
@@ -217,7 +257,7 @@ class ShiftScenario(private val server: ShiftServer, private val openStore: () -
         }
         cells("DOCK", "RECEIVING", listOf("DOCK-$run"))
         cells("STORE", "STORAGE", (1..6).map { "S$it-$run" })
-        val workerId = create(
+        workerId = create(
             "employees",
             """{"email":"$workerEmail","password":"Shift-$run-Aa1!","pin":"$pin","firstName":"Смена","lastName":"Тест","role":"WORKER","warehouseId":"$warehouse"}""",
         )

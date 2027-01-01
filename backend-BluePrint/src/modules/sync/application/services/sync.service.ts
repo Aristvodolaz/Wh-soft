@@ -296,6 +296,7 @@ export class SyncService {
         });
 
     return {
+      release: releaseOf(this.dataSource),
       cursor: snapshotAt,
       nextCursor,
       full: snapshot && !afterUpdatedAt,
@@ -304,6 +305,17 @@ export class SyncService {
       taskData: taskData && taskData.hash === q.taskDataHash ? null : taskData,
     };
   }
+}
+
+/** The newest migration of this build: android-BluePrint/field-test compares it with its own sources. */
+function releaseOf({ migrations }: DataSource): string | null {
+  const byTime = (a: string, b: string): number => Number(a.slice(-13)) - Number(b.slice(-13));
+  return (
+    migrations
+      .map((m) => m.constructor.name)
+      .sort(byTime)
+      .pop() ?? null
+  );
 }
 
 /** Sync payloads carry their own warehouse, which the HTTP guard cannot see: check it here. */

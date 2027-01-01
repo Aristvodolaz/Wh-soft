@@ -2,11 +2,14 @@ import { SyncService } from '../sync.service';
 import { JwtPayload } from '../../../../../shared/decorators/current-user.decorator';
 
 const user = { sub: 'u1', email: 'w@x', tenantId: 't1', role: 'WORKER' } as JwtPayload;
+class Second1710000000020 {}
+class First1710000000010 {}
 const WAREHOUSE = '00000000-0000-4000-8000-0000000000aa';
 
 function service(taskRows: Array<{ id: string; updatedAt: string }>) {
   const seen: { sql: string; params: unknown[] } = { sql: '', params: [] };
   const dataSource = {
+    migrations: [new Second1710000000020(), new First1710000000010()],
     query: jest.fn(async (sql: string, params: unknown[] = []) => {
       if (sql.includes('NOW()')) return [{ now: '2026-06-01T00:00:00.000Z' }];
       if (sql.includes('FROM tasks')) {
@@ -40,6 +43,10 @@ describe('SyncService.pull pages', () => {
     expect(seen.params[3]).toBe(true);
     expect(seen.params[7]).toBe(3);
     expect((page.catalog as { cells: unknown[] }).cells).toHaveLength(1);
+  });
+
+  it('names the release by its newest migration', async () => {
+    expect((await service(rows).svc.pull(user, {})).release).toBe('Second1710000000020');
   });
 
   it('marks a delta as not full and a later snapshot page as a continuation', async () => {
