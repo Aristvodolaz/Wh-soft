@@ -256,9 +256,21 @@ describePg('task distribution and employee card (PostgreSQL, migrated schema)', 
     expect(card.weeks[11]).toMatchObject(five);
     expect(card.currentShift).toMatchObject(five);
     expect(card.rejectedOperations).toBe(1);
-    // The reader of another warehouse sees neither this one nor counters of the whole organization.
-    expect(await cards.card(tenantId, warehouseId, id, 30, [randomUUID()])).toMatchObject({
-      attached: [],
+    // Owner's decision of 2027-01-01: who works only on other warehouses is hidden from a limited reader.
+    const second = randomUUID();
+    const readSecond = () => cards.card(tenantId, warehouseId, id, 30, [second]);
+    await expect(readSecond()).rejects.toMatchObject({ status: 404 });
+    // Attached to the reader's warehouse too: neither the other one nor counters of the whole organization are shown.
+    await ds.query(
+      `INSERT INTO warehouses (id, tenant_id, name, code) VALUES ($1, $2, 'Second', $3)`,
+      [second, tenantId, second.slice(0, 8)],
+    );
+    await ds.query(
+      `INSERT INTO employee_warehouses (tenant_id, user_id, warehouse_id) VALUES ($1, $2, $3)`,
+      [tenantId, id, second],
+    );
+    expect(await readSecond()).toMatchObject({
+      attached: [{ id: second, name: 'Second' }],
       rejectedOperations: null,
     });
     await expect(cards.card(tenantId, warehouseId, randomUUID())).rejects.toMatchObject({
