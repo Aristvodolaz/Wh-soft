@@ -1,11 +1,19 @@
-import { backtest, BacktestReport } from '../domain/forecasting/backtest';
-import { fitHoltWinters, forecast } from '../domain/forecasting/holt-winters';
-import { rng, syntheticDemand } from '../domain/forecasting/synthetic-demand';
+import { backtest, BacktestCase, BacktestReport, METHODS } from '../domain/forecasting/backtest';
+import { leastRelativeError } from '../domain/forecasting/demand-paths';
+import { fitHoltWinters, forecast, timeToDepletion } from '../domain/forecasting/holt-winters';
+import {
+  DemandLaw,
+  rng,
+  SYNTHETIC_START,
+  syntheticDemand,
+} from '../domain/forecasting/synthetic-demand';
 
 /**
  * The experiment with rare sales, off in the live forecast (docs/business-plan/FORECAST_ACCURACY_REPORT.md). Run by a developer:
  *   npm run forecast:tuning                       settings on the tuning seeds, and behaviour when the demand changes
  *   npm run forecast:tuning -- --control 9101 9110   the live forecast and the hybrid on seeds not looked at before
+ *   npm run forecast:tuning -- --limits 301 305      all methods by group, the cases that make the error, and the error
+ *                                                    that is left to somebody who knows the law of the invented demand
  */
 const TUNING = [101, 102, 103, 104, 105];
 const SHIFTS = [1.5, 2, 2.5, 3, 4, Infinity];
@@ -77,6 +85,90 @@ async function control(seeds: number[]): Promise<void> {
   }
 }
 
+type Checked = BacktestCase & { group: string; best: number | null };
+const error = (answer: number, real: number) => Math.abs(answer - real) / real;
+
+/**
+ * The best answer there is: the law of the invented demand is known, and of 300 futures drawn from it only those that
+ * empty the cell within 7 days count, as in the error itself. What is left is chance; no forecast gets below it.
+ */
+function bestAnswer(law: DemandLaw, c: BacktestCase, random: () => number): number | null {
+  const first = (Date.parse(c.origin) - Date.parse(SYNTHETIC_START)) / 86_400_000;
+  const times = Array.from({ length: 300 }, () =>
+    timeToDepletion(
+      c.stock,
+      Array.from({ length: 7 }, (_, i) => law(first + i, random)),
+    ),
+  ).filter((t): t is number => t !== null);
+  return times.length ? leastRelativeError(times.sort((a, b) => a - b)) : null;
+}
+
+async function limits(seeds: number[]): Promise<void> {
+  const checked: Checked[] = [];
+  const reports: BacktestReport[] = [];
+  const random = rng(2);
+  for (const seed of seeds) {
+    const laws = new Map<string, DemandLaw>();
+    const rows = syntheticDemand(seed, 400, 180, laws);
+    const products = new Map(rows.map((r) => [r.sku, { sku: r.sku, group: r.group }]));
+    const onCase = (c: BacktestCase) => {
+      const best = c.real === null ? null : bestAnswer(laws.get(c.productId)!, c, random);
+      checked.push({ ...c, group: products.get(c.productId)!.group, best });
+    };
+    const loaded = rows.map((r) => ({ productId: r.sku, day: r.day, qty: r.qty }));
+    reports.push(await backtest({ own: [], loaded, products, onCase }));
+  }
+  const emptied = checked.filter((c): c is Checked & { real: number } => c.real !== null);
+  const groups = [...new Set(checked.map((c) => c.group))];
+  for (const group of ['', ...groups]) {
+    const own = emptied.filter((c) => !group || c.group === group);
+    const scores = reports.map((r) => (group ? r.groups.find((g) => g.group === group)! : r.total));
+    const count = (get: (r: (typeof scores)[number]) => number) =>
+      scores.reduce((s, r) => s + get(r), 0);
+    const censored = count((r) => r.censored);
+    out(
+      `\n${group || 'Все'}: опустела ${own.length}, не опустела ${censored}, за 36 ч ${count((r) => r.urgent)}`,
+    );
+    for (const m of METHODS) {
+      const errors = own.map((c) => error(c.expected[m], c.real)).sort((a, b) => a - b);
+      const agreed = count((r) => (r.methods[m].censoredAgreed ?? 0) * r.censored) / censored;
+      out(
+        `  ${m}: средняя ${pct(mean(errors))}, медиана ${pct(errors[errors.length >> 1])}, верно «дольше 7» ${pct(agreed)}, заданий ${count((r) => r.methods[m].tasks)}, пропущено ${count((r) => r.methods[m].missed)}, лишних ${count((r) => r.methods[m].extra)}`,
+      );
+    }
+    const known = own.filter((c) => c.best !== null);
+    out(
+      `  знает закон спроса: средняя ${pct(mean(known.map((c) => error(c.best!, c.real))))} (без ответа ${own.length - known.length})`,
+    );
+  }
+  const errors = emptied
+    .map((c) => ({ ...c, error: error(c.expected.model, c.real) }))
+    .sort((a, b) => b.error - a.error);
+  const points = (list: typeof errors) =>
+    pct(list.reduce((s, c) => s + c.error, 0) / errors.length);
+  out('\nРабочий прогноз по настоящему сроку: доля проверок, средняя ошибка, вклад в п. п.');
+  for (const [from, to] of [
+    [0, 0.5],
+    [0.5, 1],
+    [1, 2],
+    [2, 4],
+    [4, 7],
+  ]) {
+    const part = errors.filter((c) => c.real > from && c.real <= to);
+    out(
+      `  ${from}–${to} дн.: ${pct(part.length / errors.length)}, ${pct(mean(part.map((c) => c.error)))}, ${points(part)}`,
+    );
+  }
+  for (const top of [0.01, 0.05]) {
+    const n = Math.round(errors.length * top);
+    const [worst, rest] = [errors.slice(0, n), errors.slice(n)];
+    const late = worst.filter((c) => c.expected.model > c.real).length / n;
+    out(
+      `  худшие ${top * 100} %: вклад ${points(worst)}, ошибка от ${pct(worst[n - 1].error)}, опоздали ${pct(late)}, по группам ${groups.map((g) => `${g} ${pct(worst.filter((c) => c.group === g).length / n)}`).join(', ')}; средняя остальных ${pct(mean(rest.map((c) => c.error)))}`,
+    );
+  }
+}
+
 /** Demand that changes `age` days before the forecast: how far the forecast is from the new daily rate. */
 function changes(): void {
   const random = rng(777);
@@ -111,10 +203,12 @@ function changes(): void {
 }
 
 async function main(argv: string[]): Promise<void> {
-  if (argv[0] === '--control') {
-    const [from, to] = [Number(argv[1]), Number(argv[2])];
-    if (!(from <= to)) throw new Error('--control <первый seed> <последний seed>');
-    await control(Array.from({ length: to - from + 1 }, (_, i) => from + i));
+  const [mode, from, to] = [argv[0], Number(argv[1]), Number(argv[2])];
+  if (mode) {
+    const check = { '--control': control, '--limits': limits }[mode];
+    if (!check || !(from <= to))
+      throw new Error('--control | --limits <первый seed> <последний seed>');
+    await check(Array.from({ length: to - from + 1 }, (_, i) => from + i));
     return;
   }
   for (const rareShift of [0, ...SHIFTS]) {

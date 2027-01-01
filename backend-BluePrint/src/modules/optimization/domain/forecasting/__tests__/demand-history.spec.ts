@@ -23,8 +23,8 @@ describe('parseDemandCsv', () => {
     );
     expect(errors).toEqual([]);
     expect(rows).toEqual([
-      { line: 2, sku: 'A;"1"', day: '2026-12-01', qty: 1234.5 },
-      { line: 4, sku: 'B', day: '2026-12-02', qty: 0 },
+      { line: 2, sku: 'A;"1"', day: '2026-12-01', qty: 1234.5, warehouse: 'x' },
+      { line: 4, sku: 'B', day: '2026-12-02', qty: 0, warehouse: 'x' },
     ]);
   });
 
@@ -122,7 +122,8 @@ describe('trainingDemand', () => {
   });
 
   it('reads nothing of today or later: neither the values nor the cleaning', () => {
-    const past = series(90, (i) => 10 + (i % 7) + (i === 40 ? 60 : 0));
+    // No two days are alike, so a single later sale would move the limit of the spike on day 40.
+    const past = series(90, (i) => 10 + ((i * 37) % 89) / 10 + (i === 40 ? 600 : 0));
     const future = series(150, (i) => (i < 90 ? null : 5000));
     const known = trainingDemand([], past, today, 90).series('p');
     expect(trainingDemand([], [...past, ...future], today, 90).series('p')).toEqual(known);

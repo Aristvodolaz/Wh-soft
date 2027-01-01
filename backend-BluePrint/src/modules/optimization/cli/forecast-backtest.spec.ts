@@ -25,7 +25,7 @@ describe('forecast-backtest command', () => {
     await run(['--csv', file, '--out', dir], (text) => out.push(text));
 
     const json = JSON.parse(read('json'));
-    expect(json.source).toEqual({ kind: 'csv', name: 'файл client.csv', skippedLines: 1 });
+    expect(json.source).toMatchObject({ kind: 'csv', name: 'файл client.csv', skippedLines: 1 });
     expect(json.skus).toHaveLength(1);
     expect(json.total.methods.model.depletionError).toBe(0); // 10 a day, repeated lines added up
     expect(read('csv').split('\r\n')[1]).toMatch(/^'=A1;Чай;1;0;0;3;0;0;/);
@@ -112,6 +112,70 @@ describe('forecast-backtest command', () => {
     expect([errors, rows.length]).toEqual([[], 12]);
     const { stats } = new CellStock(rows.map((r) => ({ ...r, productId: r.sku })));
     expect(stats).toMatchObject({ corrections: 0, broken: 0 });
+  });
+
+  it('keeps warehouses, returns, gaps and zero demand apart in the invented examples', async () => {
+    const example = (kind: string) =>
+      resolve(
+        __dirname,
+        `../../../../../docs/business-plan/templates/forecast-${kind}-synthetic-example.csv`,
+      );
+    for (const kind of ['sales', 'moves']) {
+      const text = decodeCsv(readFileSync(example(kind)));
+      const rows = text.trim().split('\r\n').slice(1);
+      expect(rows.every((r) => r.startsWith('ПРИМЕР-') && r.includes('Придуманные данные'))).toBe(
+        true,
+      );
+      const out: string[] = [];
+      await run([`--${kind === 'sales' ? 'csv' : 'moves'}`, example(kind), '--out', dir], (t) =>
+        out.push(t),
+      );
+      const text1 = out.join('\n');
+      expect(text1).toContain('Возвратов: 4. Продажи они не уменьшают');
+      expect(text1).toMatch(/Склад «ПРИМЕР-СКЛАД-1». Пропуски: 1 дн.*первый 2026-03-06/);
+      expect(text1).toContain('Склад «ПРИМЕР-СКЛАД-2». Строк с нулевым спросом: 3');
+      expect(text1).not.toContain('Склад «ПРИМЕР-СКЛАД-2». Пропуски');
+      const reports = [1, 2].map((n) =>
+        JSON.parse(readFileSync(join(dir, `forecast-accuracy-${n}.json`), 'utf8')),
+      );
+      reports.forEach((report, i) => {
+        expect(report.source.name).toContain(`склад «ПРИМЕР-СКЛАД-${i + 1}»`);
+        expect(report.products).toBe(3);
+        expect(report.total.depleted).toBeGreaterThan(0);
+      });
+      const [md, csv] = ['md', 'csv'].map((ext) =>
+        readFileSync(join(dir, `forecast-accuracy-1.${ext}`), 'utf8'),
+      );
+      expect(md.includes('условная оценка')).toBe(kind === 'sales');
+      expect(csv.includes('(условный остаток)')).toBe(kind === 'sales');
+      expect(reports[0].actualStock === null).toBe(kind === 'sales');
+    }
+  }, 30000);
+
+  it('checks the good warehouses, names the bad one, and refuses movements as sales', async () => {
+    const file = join(dir, 'two.csv');
+    const line = (n: number, warehouse: string) => `A1;${addDays('2026-01-01', n)};5;${warehouse}`;
+    const all = Array.from({ length: 97 }, (_, n) => line(n, 'Север'));
+    writeFileSync(file, ['артикул;дата;количество;склад', ...all, line(0, 'Юг')].join('\n'));
+    const out: string[] = [];
+    await run(['--csv', file, '--check'], (t) => out.push(t));
+    const text = out.join('\n');
+    expect(text).toMatch(/Склад «Юг». Истории мало.*Этот склад не проверен/);
+    expect(text).toContain('складов без проверки: 1');
+    expect(text).not.toContain('Файл подходит.');
+    expect(text).toContain('условной оценкой');
+
+    writeFileSync(file, 'артикул;ячейка;дата;операция;количество\nA1;C1;01.01.2026;приход;5');
+    await expect(run(['--csv', file], () => undefined)).rejects.toThrow('--moves');
+    await expect(run(['--synthetic', '--part', 'control'], () => undefined)).rejects.toThrow(
+      '--part',
+    );
+    const negative = parseMovesCsv(
+      'артикул;ячейка;дата;операция;количество\nA1;C1;01.06.2026;отгрузка;-5',
+      '2026-12-31',
+      3650,
+    );
+    expect(negative.errors[0].message).toContain('Возврат');
   });
 
   it('marks invented data and never takes two sources', async () => {
