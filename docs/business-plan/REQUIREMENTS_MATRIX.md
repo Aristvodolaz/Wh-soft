@@ -562,7 +562,7 @@
 | Реализованная функциональность | Подписанная лицензия без интернета, продление, пауза, история |
 | Изменённые файлы | `license.ts`, `license.service.ts`, `scripts/license.ts`, миграция 180 |
 | Ссылки на код | [license.ts](../../backend-BluePrint/src/modules/organization/domain/license.ts), [trial-calendar.ts:21](../../backend-BluePrint/src/modules/organization/domain/trial-calendar.ts#L21), [license-keys.ts:7](../../backend-BluePrint/src/modules/organization/domain/license-keys.ts#L7), [subscription.guard.ts](../../backend-BluePrint/src/shared/subscription/subscription.guard.ts) |
-| Выполненные тесты | `license.spec.ts`, `license.migrated.pg.spec.ts`, `plan-limits.migrated.pg.spec.ts`, `platform.e2e-spec.ts` |
+| Выполненные тесты | `license.spec.ts`, `license.migrated.pg.spec.ts`, `plan-limits.migrated.pg.spec.ts`, `platform.e2e-spec.ts`, `micro-trial.e2e-spec.ts` |
 | Результаты проверки | Прошли 31.12.2026 на `8a0d35b0`, с временным ключом. **Браузер:** прошёл, кроме установки настоящей лицензии, [QA](QA_ACCEPTANCE.md). **Ревью:** не входило во вторую часть |
 | Оставшиеся ограничения | Срок лицензии и поддержка не определены |
 | Статус | **Частично** |
