@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
 import {
   IsEnum,
   IsInt,
@@ -13,7 +14,9 @@ import {
 import { ProductUnit } from '../../domain/entities/product.entity';
 
 export class CreateProductDto {
+  // «A-1 » from a file is the same article as «A-1», not a second product.
   @ApiProperty({ example: 'SKU-001', description: 'Unique SKU within the tenant.' })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @IsNotEmpty()
   @MaxLength(100)

@@ -47,6 +47,43 @@ it('moves goods of a row to a cell named by its code, and an unknown code moves 
   })
 })
 
+it('moves a part of a row, never more than is free, and shows the new free quantity after a refusal', async () => {
+  signIn(Role.MANAGER)
+  const row = (quantity: number) => ({ ...item, quantity, reservedQuantity: 2, availableQuantity: quantity - 2, lotNumber: 'L1' })
+  const list = jest.mocked(inventoryApi.listInventory)
+  list.mockResolvedValue({ items: [row(10)], nextCursor: null } as never)
+  jest.spyOn(inventoryApi, 'scan').mockResolvedValue({ matchType: 'CELL', cellId: 'cell-b' })
+  const move = jest
+    .spyOn(inventoryApi, 'move')
+    .mockRejectedValueOnce({ isAxiosError: true, response: { status: 422, data: { message: 'Не хватает свободного товара' } } })
+    .mockResolvedValue({} as never)
+  render(<InventoryPage />)
+
+  fireEvent.click(await screen.findByRole('button', { name: /Переместить: Молоко/ }))
+  expect(screen.getByText('Из ячейки A-01, доступно 8, в резерве 2, партия L1')).toBeInTheDocument()
+  const quantity = screen.getByLabelText(/Количество/)
+  const submit = () => fireEvent.click(screen.getByRole('button', { name: 'Переместить' }))
+  fireEvent.change(screen.getByLabelText(/Ячейка-назначение/), { target: { value: 'B-02' } })
+  fireEvent.change(quantity, { target: { value: '9' } })
+  submit()
+  expect(await screen.findByText('Доступно только 8')).toBeInTheDocument()
+  expect(move).not.toHaveBeenCalled()
+
+  // Somebody took four units meanwhile: the server refuses and the form learns what is left.
+  list.mockResolvedValue({ items: [row(6)], nextCursor: null } as never)
+  fireEvent.change(quantity, { target: { value: '6' } })
+  submit()
+  expect(await screen.findByText(/доступно 4, в резерве 2/)).toBeInTheDocument()
+  submit()
+  expect(await screen.findByText('Доступно только 4')).toBeInTheDocument()
+  expect(move).toHaveBeenCalledTimes(1)
+
+  fireEvent.change(quantity, { target: { value: '3' } })
+  submit()
+  await waitFor(() => expect(move).toHaveBeenCalledTimes(2))
+  expect(move.mock.calls[1][0]).toMatchObject({ inventoryItemId: 'i-1', fromCellId: 'cell-a', toCellId: 'cell-b', quantity: 3 })
+})
+
 it('hides a row without stock and reserve, keeps a fully reserved or an empty reserved one', async () => {
   signIn(Role.MANAGER)
   const row = (code: string, quantity: number, reservedQuantity: number) => ({

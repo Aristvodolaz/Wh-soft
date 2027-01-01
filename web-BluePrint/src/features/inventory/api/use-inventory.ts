@@ -107,7 +107,12 @@ export function useMoveInventory() {
       qc.invalidateQueries({ queryKey: inventoryKeys.movements(vars.warehouseId) })
       toast.success('Товар перемещён')
     },
-    onError: (error) => toast.error(errorMessage(error)),
+    onError: (error, vars) => {
+      toast.error(errorMessage(error))
+      // A refusal means that the stock on the screen is old. After a lost answer it stays, so that the same command can be repeated.
+      const status = (error as { response?: { status?: number } }).response?.status
+      if (status && status < 500) qc.invalidateQueries({ queryKey: inventoryKeys.inventory(vars.warehouseId) })
+    },
   })
 }
 
