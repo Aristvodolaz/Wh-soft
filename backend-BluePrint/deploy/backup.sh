@@ -44,8 +44,18 @@ room() { # <folder> <MB to write> <what for>
   return 1
 }
 
+# Less than half of the largest copy beside it: a new server with an empty database, or lost data.
+shrunk() { # <folder> <copy>
+  largest=$(find "$1" -maxdepth 1 -name "$PGDATABASE-*.dump" -exec stat -c %s {} + | sort -n | tail -n 1)
+  [ "$(($(stat -c %s "$2") * 2))" -lt "$largest" ]
+}
+
 # Never removes the copy given as the newest, whatever the clock or the file dates say.
 prune() { # <folder> <newest copy>
+  if shrunk "$1" "$2"; then
+    log "старые копии не удаляются: ${2##*/} больше чем вдвое меньше прежних" >&2
+    return 0
+  fi
   find "$1" -maxdepth 1 -name "$PGDATABASE-*.dump" ! -name "${2##*/}" -mtime "+$BACKUP_KEEP_DAYS" |
     while read -r old; do
       rm -f "$old" "$old.sha256"
@@ -172,6 +182,12 @@ health() {
     [ "$d" = /backups ] || [ -n "${BACKUP_COPY_DIR:-}" ] || continue
     [ -n "$(find "$d" -maxdepth 1 -name "$PGDATABASE-*.dump" -size +0c -mmin -480)" ] && continue # one missed copy and two hours to make the next
     [ "$d" = /backups ] && echo 'нет копии новее 8 часов' || echo "на другой машине ($BACKUP_COPY_DIR) нет копии новее 8 часов"
+    code=1
+  done
+  for d in /backups /copy; do
+    file=$(newest "$d")
+    [ -n "$file" ] && shrunk "$d" "$file" || continue
+    echo "новая копия больше чем вдвое меньше прежних ($d), старые не удаляются. Проверьте, та ли это база; если данных и должно быть меньше, удалите прежние копии вручную"
     code=1
   done
   case $BACKUP_CHECK_DAYS:$(last_check) in 0:*) ;; *' CHECK FAILED'*) echo 'последняя проверка восстановлением не прошла'; code=1 ;; esac

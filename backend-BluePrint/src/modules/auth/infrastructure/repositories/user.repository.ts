@@ -28,6 +28,15 @@ export class UserRepository {
     return this.repo.find({ where: includeInactive ? { tenantId } : { tenantId, isActive: true } });
   }
 
+  /** Warehouses each employee is attached to. */
+  async attachedWarehouses(tenantId: string): Promise<Map<string, string[]>> {
+    const rows: Array<{ id: string; ids: string[] }> = await this.repo.query(
+      `SELECT user_id AS id, array_agg(warehouse_id) AS ids FROM employee_warehouses WHERE tenant_id = $1 GROUP BY user_id`,
+      [tenantId],
+    );
+    return new Map(rows.map((r) => [r.id, r.ids]));
+  }
+
   /** Active users filtered by role for a tenant. */
   async findByRole(tenantId: string, role: Role): Promise<User[]> {
     return this.repo.find({ where: { tenantId, role, isActive: true } });

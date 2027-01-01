@@ -139,9 +139,21 @@ describePg('loading (PostgreSQL, migrated schema)', () => {
     ]);
     // 12 boxes stand at the front wall, so the balance warning needs a decision.
     expect(dry.scheme.warnings.join()).toContain('к передней стенке');
+    const unchecked = 'Нагрузка на оси не проверена';
+    expect(dry.scheme.warnings.join()).toContain(unchecked);
     await expect(
       loading.createTask(w.tenantId, w.warehouseId, { vehicleId: van.id, orders }),
-    ).rejects.toMatchObject({ status: 422 });
+    ).rejects.toMatchObject({ status: 422, message: expect.stringContaining(unchecked) });
+    const axles = { frontAxleX: -80, rearAxleX: 290, maxFrontAxleKg: 1750, maxRearAxleKg: 2600 };
+    for (const [set, warned] of [
+      [{ ...axles, tareKg: 2100, tareCogX: 40 }, false],
+      [{ ...axles, maxRearAxleKg: undefined, tareKg: 2100, tareCogX: 40 }, true],
+    ] as const) {
+      const other = await vehicles.save(w.tenantId, { ...VAN, plate: `AX${warned}`, axles: set });
+      const plan = { vehicleId: other.id, orders, dryRun: true };
+      const { scheme } = await loading.createTask(w.tenantId, w.warehouseId, plan);
+      expect(scheme.warnings.join().includes(unchecked)).toBe(warned);
+    }
 
     const both = await Promise.allSettled(
       [1, 2].map(() =>

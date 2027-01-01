@@ -129,6 +129,10 @@ export class LoadingService {
       cog: { x: Math.round(res.metrics.cog.x), y: Math.round(res.metrics.cog.y) },
       warnings: res.violations.filter((v) => v.severity === 'warning').map((v) => v.message),
     };
+    if (body.frontAxleX == null || body.maxFrontAxleKg == null || body.maxRearAxleKg == null)
+      scheme.warnings.push(
+        'Нагрузка на оси не проверена: в карточке машины не заполнены оси или их допустимая нагрузка',
+      );
     if (loadedBefore.length)
       scheme.warnings.push(`Уже есть завершённая погрузка: ${loadedBefore.join(', ')}`);
     const unplaced = res.unplaced.map((u) => ({ ...info(u.id), reason: u.reason }));

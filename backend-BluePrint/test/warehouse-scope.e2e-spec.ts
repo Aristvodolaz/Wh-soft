@@ -79,6 +79,7 @@ describe('Warehouse scope over HTTP and WebSocket (e2e)', () => {
     worker: randomUUID(),
     hidden: randomUUID(),
     stranger: randomUUID(),
+    apart: randomUUID(),
   };
   type Name = keyof typeof ids;
   const tokens = {} as Record<Name, string>;
@@ -163,6 +164,7 @@ describe('Warehouse scope over HTTP and WebSocket (e2e)', () => {
       ['limited', 'MANAGER', [wh.open]],
       ['worker', 'WORKER', null],
       ['hidden', 'WORKER', [wh.open, wh.closed]],
+      ['apart', 'WORKER', null], // may open every warehouse, works only on the closed one
       ['stranger', 'SUPER_ADMIN', null],
     ] as Array<[Name, string, string[] | null]>) {
       await query(
@@ -252,6 +254,24 @@ describe('Warehouse scope over HTTP and WebSocket (e2e)', () => {
     await call('post', 'limited', `employees/${ids.worker}/shifts`)
       .send(shift(wh.open))
       .expect(201);
+  });
+
+  it('a limited manager sees no people who work only on closed warehouses', async () => {
+    await query(
+      `INSERT INTO employee_warehouses (tenant_id, user_id, warehouse_id) VALUES ($1, $2, $3)`,
+      [own, ids.apart, wh.closed],
+    );
+    const seen = async (who: Name) =>
+      (await call('get', who, 'users?limit=100').expect(200)).body.data.items.map(
+        (u: { id: string }) => u.id,
+      );
+    const limited = await seen('limited');
+    expect(limited).toEqual(expect.arrayContaining([ids.limited, ids.hidden, ids.admin]));
+    expect(limited).not.toContain(ids.apart);
+    expect(await seen('admin')).toContain(ids.apart);
+    const card = `optimization/warehouses/${wh.open}/workforce/employees/${ids.apart}`;
+    await call('get', 'limited', card).expect(404);
+    await call('get', 'admin', card).expect(200);
   });
 
   it('lists and errors name no closed warehouse', async () => {

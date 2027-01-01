@@ -7,6 +7,7 @@ import { AppException } from '../../../../shared/exceptions/app.exception';
 import { Roles } from '../../../../shared/decorators/roles.decorator';
 import { WarehouseSelfScoped } from '../../../../shared/decorators/warehouse-self-scoped.decorator';
 import { RolesGuard } from '../../../../shared/guards/roles.guard';
+import { isEmployeeVisible } from '../../../../shared/tenant/employee-visibility';
 import { Role } from '../../../../shared/types/role.enum';
 import { UserResponseDto } from '../../application/dto/user-response.dto';
 import { UserRepository } from '../../infrastructure/repositories/user.repository';
@@ -43,7 +44,17 @@ export class UsersController {
       user.tenantId,
       includeInactive === 'true',
     );
-    const mapped = users.map((u) => ({
+    const allowed = user.read_warehouses;
+    const attached = allowed ? await this.userRepository.attachedWarehouses(user.tenantId) : null;
+    const visible = users.filter(
+      (u) =>
+        u.id === user.sub ||
+        isEmployeeVisible(allowed, {
+          readIds: u.readWarehouseIds,
+          attachedIds: attached?.get(u.id) ?? [],
+        }),
+    );
+    const mapped = visible.map((u) => ({
       id: u.id,
       email: u.email,
       firstName: u.firstName,
@@ -51,8 +62,7 @@ export class UsersController {
       role: u.role,
       isActive: u.isActive,
       // A reader limited to some warehouses learns nothing about the others, as on the employee card.
-      readWarehouseIds:
-        u.readWarehouseIds?.filter((id) => user.read_warehouses?.includes(id) ?? true) ?? null,
+      readWarehouseIds: u.readWarehouseIds?.filter((id) => allowed?.includes(id) ?? true) ?? null,
       lastLoginAt: u.lastLoginAt,
       createdAt: u.createdAt,
     }));

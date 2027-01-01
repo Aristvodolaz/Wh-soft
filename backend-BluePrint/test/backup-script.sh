@@ -66,6 +66,19 @@ sleep 1
 expect 'sent to the other disk' "$(BACKUP_COPY_DIR=/x run once)/$(copies "$C")/$(cd "$C" && sha256sum -c ./*.sha256 > /dev/null && echo good)" 0/1/good
 expect 'health with both' "$(run check > /dev/null; BACKUP_COPY_DIR=/x run health)" 0
 
+# A new server sends the copy of its empty database to the real ones: they stay, however old and however often.
+head -c 3000000 /dev/urandom > "$C/$PGDATABASE-20200101T000000Z.dump"
+touch -t 202001010000 "$C/$PGDATABASE-20200101T000000Z.dump"
+for n in 1 2; do
+  sleep 1
+  expect "a much smaller copy removes nothing, time $n" "$(BACKUP_COPY_DIR=/x run once)/$(said 'старые копии не удаляются')/$(ls "$C/$PGDATABASE-20200101T000000Z.dump" | wc -l | tr -d ' ')" 0/1/1
+done
+expect 'and it is noticed' "$(BACKUP_COPY_DIR=/x run health)/$(said 'больше чем вдвое меньше')/$(BACKUP_COPY_DIR=/x run status)" 1/1/1
+head -c 1000 /dev/urandom > "$C/$PGDATABASE-20200101T000000Z.dump"
+touch -t 202001010000 "$C/$PGDATABASE-20200101T000000Z.dump"
+sleep 1
+expect 'a usual old copy is removed' "$(BACKUP_COPY_DIR=/x run once)/$(ls "$C" | grep -c 20200101 || true)" 0/0
+
 size=$(stat -c %s "$(last)")
 cp "$(last)" "$T/good"
 dd if=/dev/zero of="$(last)" bs=1 seek=$((size / 2)) count=64 conv=notrunc 2> /dev/null
