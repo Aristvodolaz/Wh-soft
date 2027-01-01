@@ -116,6 +116,18 @@ async function revokeSessions(sql: Sql, tenantId: string, userId: string): Promi
   );
 }
 
+/** employee_warehouses has no foreign key to warehouses, so another organisation's id would be stored. */
+async function assertOwnWarehouse(
+  sql: Sql,
+  input: { tenantId: string; warehouseId: string },
+): Promise<void> {
+  const found = await sql.query(`SELECT id FROM warehouses WHERE id = $1 AND tenant_id = $2`, [
+    input.warehouseId,
+    input.tenantId,
+  ]);
+  if (!found.length) throw AppException.notFound('Warehouse', input.warehouseId);
+}
+
 /**
  * Creates a login the issued password and PIN can pass. Role is stored on the user row.
  * The new login gets the creator's warehouse allowlist, so nobody can issue access wider than their own.
@@ -145,6 +157,7 @@ export async function createEmployee(
   });
   if (input.password.length < 8)
     throw AppException.unprocessable('Password must be at least 8 characters');
+  await assertOwnWarehouse(sql, input);
   const email = input.email.trim().toLowerCase();
   const emailTaken = () => AppException.alreadyExists('Email is already used in this tenant');
   // Asked first: the plan limit trigger runs before the unique index and would answer instead of it.
@@ -515,11 +528,7 @@ export async function attachEmployee(
     action: 'EDIT',
   });
   if (!target?.isActive) throw AppException.unprocessable('Cannot assign an inactive employee');
-  const warehouse = await sql.query(`SELECT id FROM warehouses WHERE id = $1 AND tenant_id = $2`, [
-    input.warehouseId,
-    input.tenantId,
-  ]);
-  if (!warehouse.length) throw AppException.notFound('Warehouse', input.warehouseId);
+  await assertOwnWarehouse(sql, input);
   const open = await sql.query(
     `SELECT 1 FROM users WHERE id = $1 AND tenant_id = $2
        AND (read_warehouse_ids IS NULL OR $3::uuid = ANY(read_warehouse_ids))`,

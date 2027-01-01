@@ -16,6 +16,7 @@ const ACCESS = {
 describe('WebSocket isolation', () => {
   const access: Record<string, object | null> = {};
   let rowChange: (change: RowChange) => void;
+  let accessChange: (userId: string) => void;
   const dataSource = { query: jest.fn() };
   const gateway = new WmsWebSocketGateway(
     { verifyAsync: async (token: string) => JSON.parse(token) } as never,
@@ -23,7 +24,10 @@ describe('WebSocket isolation', () => {
     { findOpenAccess: async (sid: string) => access[sid] ?? null } as never,
     dataSource as never,
     undefined,
-    { onChange: (deliver: typeof rowChange) => (rowChange = deliver) } as never,
+    {
+      onChange: (deliver: typeof rowChange) => (rowChange = deliver),
+      onAccessChange: (changed: typeof accessChange) => (accessChange = changed),
+    } as never,
   );
 
   type Client = Parameters<WmsWebSocketGateway['handleConnection']>[0] & { got: string[] };
@@ -128,6 +132,18 @@ describe('WebSocket isolation', () => {
     await gateway.recheckAccess();
     expect(clients.allA.disconnect).toHaveBeenCalled();
     expect(clients.wh1A.disconnect).not.toHaveBeenCalled();
+  });
+
+  it('a changed access is read again at once, for the sockets of that user only', async () => {
+    access['wh1-a'] = { ...ACCESS, read_warehouse_ids: ['wh-2'] };
+    access['all-a'] = null;
+    accessChange('wh1-a');
+    await new Promise((resolve) => setImmediate(resolve));
+    rowChange({ table: 'orders', tenantId: A, warehouseId: 'wh-1' });
+    expect(clients.wh1A.got).toEqual([]);
+    rowChange({ table: 'orders', tenantId: A, warehouseId: 'wh-2' });
+    expect(clients.wh1A.got).toHaveLength(1);
+    expect(clients.allA.disconnect).not.toHaveBeenCalled();
   });
 
   it('a PIN session of an employee who became a manager closes, as it does over HTTP', async () => {

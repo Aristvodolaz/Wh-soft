@@ -57,6 +57,7 @@ describePg('row change listener (PostgreSQL, migrated schema)', () => {
     for (const table of ['inventory_items', 'tasks', 'orders']) {
       await db?.query(`DELETE FROM ${table} WHERE tenant_id = $1`, [tenantId]);
     }
+    await db?.query(`DELETE FROM users WHERE tenant_id = $1`, [tenantId]);
     await db?.query(`DELETE FROM products WHERE tenant_id = $1`, [tenantId]);
     await db?.query(`DELETE FROM warehouses WHERE tenant_id = $1`, [tenantId]);
     await db?.query(`DELETE FROM tenants WHERE id = $1`, [tenantId]);
@@ -88,6 +89,35 @@ describePg('row change listener (PostgreSQL, migrated schema)', () => {
     await db.query(`DELETE FROM inventory_items WHERE warehouse_id = $1`, [second]);
     await settle();
     expect(seen).toEqual([{ table: 'inventory_items', tenantId, warehouseId: second }]);
+  });
+
+  it('reports whose access has changed at commit, and stays silent on other writes', async () => {
+    const [userId, sid] = [randomUUID(), randomUUID()];
+    const changed: string[] = [];
+    listener.onAccessChange((id) => id === userId && changed.push(id));
+    await db.query(
+      `INSERT INTO users (id, tenant_id, email, first_name, last_name, role) VALUES ($1, $2, 'l@example.invalid', 'L', 'L', 'WORKER')`,
+      [userId, tenantId],
+    );
+    await db.query(
+      `INSERT INTO user_sessions (id, tenant_id, user_id, refresh_hash, expires_at) VALUES ($1, $2, $3, 'h', now() + interval '1 hour')`,
+      [sid, tenantId, userId],
+    );
+    const count = async (sql: string, params: unknown[]) => {
+      changed.length = 0;
+      await db.query(sql, params);
+      await new Promise((r) => setTimeout(r, 200));
+      return changed.length;
+    };
+    const user = (set: string) => count(`UPDATE users SET ${set} WHERE id = $1`, [userId]);
+    const session = (set: string) => count(`UPDATE user_sessions SET ${set} WHERE id = $1`, [sid]);
+    expect(await user(`last_login_at = now(), role = role`)).toBe(0);
+    expect(await user(`read_warehouse_ids = ARRAY['${first}']::uuid[]`)).toBe(1);
+    expect(await user(`role = 'MANAGER'`)).toBe(1);
+    expect(await user(`is_active = false`)).toBe(1);
+    expect(await session(`refresh_hash = 'h2', rotated_at = now()`)).toBe(0);
+    expect(await session(`revoked_at = now()`)).toBe(1);
+    expect(await session(`revoked_at = now()`)).toBe(0);
   });
 
   it('reports tasks and orders, also when no service event is published', async () => {
