@@ -10,10 +10,13 @@
 // MEASURE_URL        default http://127.0.0.1:3030/api/v1
 // MEASURE_SECONDS    length of one run, default 12: a run must fit the limit of one window;  MEASURE_RUNS  number of runs, default 5
 // MEASURE_ONLY=rest  only the 100-parallel runs
+// MEASURE_WRITES=1   mixed load: every fourth or so request creates an order or a product or corrects stock;
+//                    an external system sends 500 products at a time next to it; the rights of all 50 users change
+//                    ten times while their event channels are open (needs DB_*)
 // MEASURE_OUT        output path without extension, default logs/measure-<time>
 // MEASURE_SERVER_PID main process of the API: CPU and RAM of the API;  DB_*, REDIS_*  stand description, connections
 const { execFileSync } = require('child_process');
-const { randomUUID } = require('crypto');
+const { createHash, randomBytes, randomUUID } = require('crypto');
 const fs = require('fs');
 const http = require('http');
 const os = require('os');
@@ -174,6 +177,7 @@ function markdown(r) {
     `### По каждому запросу, все прогоны вместе\n\n${table(['Запрос', ...COLUMNS.map((c) => c[1]), 'без нагрузки, p50'],
       Object.entries(r.routes).map(([name, s]) => [name, ...COLUMNS.map(([k]) => s[k]), s.alone]))}`];
   if (r.bursts) out.push(`## Залпы по ${PARALLEL} одновременных запросов\n\n${table(COLUMNS.map((c) => c[1]), [COLUMNS.map(([k]) => r.bursts[k])])}`);
+  if (r.exchange) out.push(`## Обмен товаров под нагрузкой, по 500 за запрос\n\n${table(COLUMNS.map((c) => c[1]), [COLUMNS.map(([k]) => r.exchange[k])])}`);
   if (r.sessions) out.push(`## ${SESSIONS} сессий с каналом событий, запрос в секунду от каждой\n\n${table([...COLUMNS.map((c) => c[1]), 'Обрывов'], [[...COLUMNS.map(([k]) => r.sessions[k]), r.sessions.lost]])}`);
   if (r.sync) out.push(`## Синхронизация терминала\n\nОпераций ${r.sync.operations}, отправка ${r.sync.pushMs} мс, загрузка заданий (${r.sync.tasks}) ${r.sync.pullMs} мс, итоги: ${JSON.stringify(r.sync.outcomes)}`);
   return `${out.join('\n\n')}\n`;
@@ -210,13 +214,58 @@ async function main() {
     'показатели': [managers, `/analytics/performance?${q}`],
     'склады': [managers, '/warehouses'],
   };
+  /** Exchange with an external system during a mixed run, one request after another. Not part of the 100 requests. */
+  let exchange = async () => undefined;
+  const exchanged = [];
+  /** Body of a write; `done` gets the answer. A route without an entry is a GET. */
+  const writes = {};
+  if (env.MEASURE_WRITES === '1') {
+    const stock = [];
+    for (let n = 0, cursor = ''; n < 10 && cursor !== null; n += 1) {
+      const answer = await call('GET', `/inventory?${q}&limit=100${cursor && `&cursor=${encodeURIComponent(cursor)}`}`, managers[n]);
+      if (answer.status !== 200) throw new Error(`stock: ${answer.status} ${answer.text.slice(0, 300)}`);
+      const page = data(answer);
+      stock.push(...page.items.map(({ id, productId, quantity }) => ({ id, productId, quantity })));
+      cursor = page.nextCursor;
+    }
+    const key = `inv_${randomBytes(32).toString('base64url')}`;
+    await db.query(`INSERT INTO integration_keys (tenant_id, name, key_hash, key_prefix, can_write, created_by)
+      SELECT tenant_id, 'measure', $1, $2, true, id FROM users WHERE email = $3`,
+    [createHash('sha256').update(key).digest('hex'), key.slice(0, 10), `perf-1@${EMAIL_DOMAIN}`]);
+    exchange = async (running) => {
+      for (let from = 1; running(); from = (from + 500) % 5000) {
+        const items = Array.from({ length: 500 }, (_, n) => ({ sku: `SKU-${from + n}`, name: `Товар ${from + n}`, weight: 2 }));
+        exchanged.push(await call('PUT', '/integration/products', null, { items }, { 'X-API-Key': key, 'X-Forwarded-For': '10.0.1.1' }));
+        await wait(700); // stays within the limit of one address
+      }
+    };
+    Object.assign(routes, {
+      'создать заказ': [managers, '/orders'],
+      'создать товар': [managers, '/inventory/products'],
+      'корректировка': [managers, '/inventory/adjust'],
+    });
+    writes['создать заказ'] = () => ({ body: { warehouseId: warehouse,
+      items: stock.slice(0, 3).map(({ productId }) => ({ productId, requestedQuantity: 1 })) } });
+    writes['создать товар'] = () => ({ body: { sku: `M-${randomUUID()}`, name: 'Замер' } });
+    writes['корректировка'] = () => {
+      const row = stock.shift(); // one request at a time per row: two would be an honest conflict
+      return { body: { inventoryItemId: row.id, warehouseId: warehouse, expectedQuantity: row.quantity, delta: 1, reason: 'Замер' },
+        done: (answer) => stock.push({ ...row, quantity: answer.status === 200 ? data(answer).after : row.quantity }) };
+    };
+  }
+  const send = async (name, token) => {
+    const { body, done } = writes[name]?.() ?? {};
+    const answer = await call(body ? 'POST' : 'GET', routes[name][1], token, body);
+    done?.(answer);
+    return answer;
+  };
   const names = Object.keys(routes);
   /** One request within the limit; when every user has spent the window for this route, waits as a client must. */
   const request = async (name) => {
-    const [who, url, counter = name] = routes[name];
+    const [who, , counter = name] = routes[name];
     let token = budget.take(who, counter);
     for (; !token; token = budget.take(who, counter)) await wait(100);
-    return { name, ...(await call('GET', url, token)) };
+    return { name, ...(await send(name, token)) };
   };
   /**
    * `PARALLEL` requests are always in flight: the next one starts when one ends. A fast server spends the limit before
@@ -227,17 +276,21 @@ async function main() {
     const started = performance.now();
     let n = 0;
     let spent = false;
+    const running = () => !spent && performance.now() - started < seconds * 1000;
+    const side = exchange(running);
     await Promise.all(Array.from({ length: PARALLEL }, async () => {
-      while (!spent && performance.now() - started < seconds * 1000) {
+      while (running()) {
         const name = names[n++ % names.length];
-        const [who, url, counter = name] = routes[name];
+        const [who, , counter = name] = routes[name];
         const token = budget.take(who, counter);
         if (!token) { spent = true; break; }
-        const { status, ms } = await call('GET', url, token);
+        const { status, ms } = await send(name, token);
         results.push({ name, status, ms });
       }
     }));
-    return { results, seconds: (performance.now() - started) / 1000, spent };
+    const took = (performance.now() - started) / 1000;
+    await side;
+    return { results, seconds: took, spent };
   };
 
   const report = { stand: await describeStand(db, budget.limit + 1), backgroundCpuPct: idle.machineCpuPct, rest: [] };
@@ -247,7 +300,7 @@ async function main() {
   for (const name of names) {
     const runs = [];
     for (let i = 0; i < 10; i += 1) runs.push(await request(name));
-    const bad = runs.find((r) => r.status !== 200);
+    const bad = runs.find((r) => r.status < 200 || r.status > 299);
     if (bad) throw new Error(`${name}: ${bad.status} ${bad.text.slice(0, 300)}`); // errors are fast: they would only flatter the numbers
     alone[name] = summary(runs).p50;
   }
@@ -272,6 +325,7 @@ async function main() {
     return [name, { ...s, alone: alone[name] }];
   }));
   console.table(report.routes);
+  if (exchanged.length) console.log('Обмен товаров под нагрузкой, по 500 за запрос', (report.exchange = summary(exchanged)));
 
   if (env.MEASURE_ONLY !== 'rest') {
     await wait(WINDOW_MS);
@@ -283,7 +337,7 @@ async function main() {
     report.bursts = summary(bursts);
     console.log(`Залпы: 10 по ${PARALLEL} одновременных запросов`, report.bursts);
     await wait(WINDOW_MS);
-    report.sessions = await liveSessions(tokens, (n) => names.filter((name) => (n < 20) === (routes[name][0] === managers)).map((name) => routes[name][1]));
+    report.sessions = await liveSessions(env.MEASURE_WRITES === '1' ? db : null, tokens, (n) => names.filter((name) => !writes[name] && (n < 20) === (routes[name][0] === managers)).map((name) => routes[name][1]));
     console.log(`${SESSIONS} сессий с открытым каналом событий, запрос в секунду от каждой`, report.sessions);
     report.sync = await terminalSync(tokens[49]);
     console.log('Синхронизация терминала', report.sync);
@@ -296,7 +350,7 @@ async function main() {
   await db?.end();
 }
 
-async function liveSessions(tokens, urlsOf) {
+async function liveSessions(db, tokens, urlsOf) {
   // The browser client library is a dependency of the web app, so nothing new is installed here.
   const { io } = require(path.resolve(__dirname, '../../../web-BluePrint/node_modules/socket.io-client'));
   const lost = [];
@@ -308,14 +362,22 @@ async function liveSessions(tokens, urlsOf) {
   })));
   const live = [];
   const until = Date.now() + SECONDS * 1000;
-  await Promise.all(tokens.map(async (token, n) => {
+  /** All rights narrowed and widened again in one statement each: the API must read each open session once per change. */
+  const changeRights = async () => {
+    for (let i = 0; i < 10; i += 1) {
+      await wait((SECONDS * 1000) / 12);
+      await db.query(`UPDATE users SET read_warehouse_ids = ${i % 2 ? 'NULL' : `(SELECT array_agg(id) FROM warehouses w WHERE w.tenant_id = users.tenant_id)`}
+        WHERE email LIKE 'perf-%'`);
+    }
+  };
+  await Promise.all([db && changeRights(), ...tokens.map(async (token, n) => {
     await wait(n * 20);
     const urls = urlsOf(n);
     for (let i = 0; Date.now() < until; i += 1) {
       live.push(await call('GET', urls[i % urls.length], token));
       await wait(1000);
     }
-  }));
+  })]);
   const result = { ...summary(live), lost: lost.length };
   sockets.forEach((socket) => socket.disconnect());
   return result;

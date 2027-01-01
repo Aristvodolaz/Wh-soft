@@ -5,6 +5,8 @@ import { Order } from '../../../orders/domain/entities/order.entity';
 import { OrderRepository } from '../../../orders/infrastructure/repositories/order.repository';
 import { Task, TaskPriority, TaskStatus } from '../../../tasks/domain/entities/task.entity';
 import { TaskRepository } from '../../../tasks/infrastructure/repositories/task.repository';
+import { Cell } from '../../../warehouse/domain/entities/cell.entity';
+import { CellRepository } from '../../../warehouse/infrastructure/repositories/cell.repository';
 import { InventoryService } from '../../application/services/inventory.service';
 import { ListQuery, sliceList } from '../../application/services/movement-page';
 import { InventoryItem } from '../../domain/entities/inventory-item.entity';
@@ -187,6 +189,87 @@ describePg('list pages (PostgreSQL, migrated schema)', () => {
     expect(await pick([])).toHaveLength(8);
     expect(await pick([PENDING, ASSIGNED, IN_PROGRESS], TaskPriority.URGENT)).toHaveLength(0);
     expect(await pick([], undefined, randomUUID())).toHaveLength(0);
+  });
+
+  it('finds an article saved with spaces as taken, but not for the product itself', async () => {
+    const products = new ProductRepository(ds.getRepository(Product));
+    const [{ id }] = await ds.query(
+      `INSERT INTO products (tenant_id, sku, name) VALUES ($1, '  OLD 1 ', 'Старый') RETURNING id`,
+      [tenantId],
+    );
+    try {
+      expect(await products.existsBySku('old 1', tenantId)).toBe(true);
+      expect(await products.existsBySku('old 1', tenantId, id)).toBe(false);
+      expect(await products.existsBySku('OLD1', tenantId)).toBe(false);
+      expect(await products.existsBySku('old 1', randomUUID())).toBe(false);
+    } finally {
+      await ds.query(`DELETE FROM products WHERE id = $1`, [id]);
+    }
+  });
+
+  it('looks inside the indexes under row-level security, without reading every row', async () => {
+    const role = `plan_${randomUUID().slice(0, 8)}`;
+    const runner = ds.createQueryRunner();
+    await runner.startTransaction(); // rolled back together with the role
+    try {
+      const [{ id: zoneId }] = await runner.query(
+        `INSERT INTO zones (tenant_id, warehouse_id, name, code, type) VALUES ($1, $2, 'P', 'P', 'STORAGE') RETURNING id`,
+        [tenantId, warehouseId],
+      );
+      await runner.query(
+        `INSERT INTO cells (tenant_id, warehouse_id, zone_id, code) SELECT $1, $2, $3, 'P-' || n FROM generate_series(1, 2000) n`,
+        [tenantId, warehouseId, zoneId],
+      );
+      // Enough rows for the choice of an index not to be a matter of chance.
+      await runner.query(
+        `INSERT INTO products (tenant_id, sku, name) SELECT $1, 'P-' || n, 'P' FROM generate_series(1, 2000) n`,
+        [tenantId],
+      );
+      await runner.query(
+        `INSERT INTO inventory_movements (tenant_id, warehouse_id, product_id, inventory_item_id, type, status, quantity, created_at)
+         SELECT tenant_id, $2, product_id, id, 'INBOUND', 'COMPLETED', 1, now() - n * interval '1 hour'
+         FROM inventory_items, generate_series(1, 300) n WHERE tenant_id = $1`,
+        [tenantId, warehouseId],
+      );
+      await runner.query(`ANALYZE cells, products, inventory_movements`);
+      await runner.query(`CREATE ROLE ${role}`);
+      await runner.query(`GRANT SELECT ON ALL TABLES IN SCHEMA public TO ${role}`);
+      await runner.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId]);
+      await runner.query(`SET LOCAL enable_seqscan = off`);
+      await runner.query(`SET LOCAL enable_bitmapscan = off`);
+      await runner.query(`SET LOCAL enable_sort = off`);
+      await runner.query(`SET LOCAL ROLE ${role}`);
+      /** The plan of the first statement that `run` sends. */
+      const planOf = async (run: () => Promise<unknown>) => {
+        const query = jest.spyOn(runner, 'query');
+        await run();
+        const [sql, params] = query.mock.calls[0];
+        query.mockRestore();
+        const rows: Array<Record<string, string>> = await runner.query(`EXPLAIN ${sql}`, params);
+        return rows.map((row) => row['QUERY PLAN']).join('\n');
+      };
+      const { manager } = runner;
+      const products = new ProductRepository(manager.getRepository(Product));
+      const movements = new InventoryMovementRepository(manager.getRepository(InventoryMovement));
+      const page = { tenantId, warehouseId, limit: 4 };
+      const at = '2026-03-10T09:00:00.000Z';
+      expect(await planOf(() => products.existsBySku('S-1', tenantId))).toMatch(
+        /Index Cond: .*sku_trimmed = /,
+      );
+      for (const old of [{ endUtc: at }, { cursor: { createdAt: at, id: randomUUID() } }])
+        expect(await planOf(() => movements.findPage({ ...page, ...old }))).toMatch(
+          /idx_movements_list_page[^\n]*\n\s*Index Cond: .*created_at < /,
+        );
+      // One read of the stock for the whole zone, not one per cell.
+      const cells = new CellRepository(manager.getRepository(Cell), ds);
+      await runner.query(`SET LOCAL enable_seqscan = on`);
+      expect(await planOf(() => cells.findAllByZone(zoneId, tenantId))).not.toMatch(
+        /Index Cond: \(cell_id = /,
+      );
+    } finally {
+      await runner.rollbackTransaction();
+      await runner.release();
+    }
   });
 
   it('leaves a malformed cursor to sliceList', async () => {

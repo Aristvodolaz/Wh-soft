@@ -60,6 +60,12 @@ export class InventoryMovementRepository {
     }
     if (query.startUtc) qb.andWhere('m.created_at >= :startUtc', { startUtc: query.startUtc });
     if (query.endUtc) qb.andWhere('m.created_at < :endUtc', { endUtc: query.endUtc });
+    // The same moment as in the cursor of limitToListPage, on the bare column: with row-level security only this form
+    // is checked inside the index (migration 250), the other one reads every newer row of the journal.
+    if (query.cursor)
+      qb.andWhere(`m.created_at < CAST(:before AS timestamptz) + interval '1 millisecond'`, {
+        before: query.cursor.createdAt,
+      });
     // The caller already asks for one extra row; limitToListPage adds that row itself.
     const rows: MovementRow[] = await limitToListPage(qb, {
       limit: query.limit - 1,

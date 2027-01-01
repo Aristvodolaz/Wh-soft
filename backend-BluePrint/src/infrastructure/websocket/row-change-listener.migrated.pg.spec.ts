@@ -118,6 +118,15 @@ describePg('row change listener (PostgreSQL, migrated schema)', () => {
     expect(await session(`refresh_hash = 'h2', rotated_at = now()`)).toBe(0);
     expect(await session(`revoked_at = now()`)).toBe(1);
     expect(await session(`revoked_at = now()`)).toBe(0);
+    // Signed out everywhere: one message for the user, not one per session.
+    await db.query(
+      `INSERT INTO user_sessions (id, tenant_id, user_id, refresh_hash, expires_at)
+       SELECT gen_random_uuid(), $1, $2, gen_random_uuid(), now() + interval '1 hour' FROM generate_series(1, 20)`,
+      [tenantId, userId],
+    );
+    expect(
+      await count(`UPDATE user_sessions SET revoked_at = now() WHERE user_id = $1`, [userId]),
+    ).toBe(1);
   });
 
   it('reports tasks and orders, also when no service event is published', async () => {
