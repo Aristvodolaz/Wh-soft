@@ -468,6 +468,77 @@ import { IntegrationKeysService } from './integration-keys.service';
       });
     }, 60_000);
 
+    it('any other contents of a known number are refused and change nothing', async () => {
+      await sql(`INSERT INTO warehouses (tenant_id, name, code) VALUES ($1, 'Second', 'SECOND')`, [
+        a,
+      ]);
+      const sent = order({ number: 'ЦБ-409' });
+      expect((await post(sent)).status).toBe(201);
+      const [one, two] = sent.items;
+      for (const change of [
+        { items: [one] },
+        { items: [one, two, { sku: 'A-3', quantity: 1 }] },
+        { items: [one, { ...two, quantity: 2 }] },
+        { warehouse: 'SECOND' },
+        { type: 'INBOUND' },
+      ]) {
+        await put([{ sku: 'A-3', name: 'Шайба' }]);
+        const refused = await post({ ...sent, ...change });
+        expect([change, refused.status, refused.body.code]).toEqual([change, 409, 'CONFLICT']);
+      }
+      // 1C may send the lines in another order and the number in another case: it is the same document.
+      const same = await post({ ...sent, number: 'цб-409', items: [two, one] });
+      expect([same.status, same.body.data.created]).toEqual([200, false]);
+      const now = (await get(`orders/${encodeURIComponent('цб-409')}`)).body.data;
+      expect(now).toMatchObject({ warehouse: 'MAIN', type: 'OUTBOUND', status: 'DRAFT' });
+      expect(now.items.map((i: { requested: number }) => i.requested)).toEqual([3, 1]);
+    });
+
+    it('lines changed by an employee come to the feed, and the first contents are then refused', async () => {
+      const orders = app.get(OrdersService, { strict: false });
+      const sent = order({ number: 'EDITED' });
+      await post(sent);
+      const [{ id, goods }] = await sql(
+        `SELECT o.id, jsonb_object_agg(p.sku, jsonb_build_object('line', i.id, 'product', p.id)) AS goods
+           FROM orders o JOIN order_items i ON i.order_id = o.id JOIN products p ON p.id = i.product_id
+          WHERE o.tenant_id = $1 AND o.order_number = 'EDITED' GROUP BY o.id`,
+        [a],
+      );
+      const settle = () => new Promise((resolve) => setTimeout(resolve, 5_500));
+      await settle();
+      let cursor = (await get('orders?limit=500')).body.data.nextCursor;
+      const news = async () => {
+        await settle();
+        const { data } = (await get(`orders?cursor=${cursor}`)).body;
+        cursor = data.nextCursor;
+        return data.items.map(
+          (o: { number: string; items: { sku: string; requested: number }[] }) => [
+            o.number,
+            ...o.items.map((i) => `${i.sku}=${i.requested}`),
+          ],
+        );
+      };
+      await runAsSystem(() => orders.removeItem(a, id, goods['A-2'].line));
+      expect(await news()).toEqual([['EDITED', 'A-1=3']]);
+      const add = { productId: goods['A-1'].product, requestedQuantity: 3 };
+      await runAsSystem(() => orders.addItem(a, id, add));
+      expect(await news()).toEqual([['EDITED', 'A-1=3', 'A-1=3']]);
+      // Two lines of one product are as many as the two products that were sent, but not the same goods.
+      expect((await post(sent)).status).toBe(409);
+      expect(
+        (await post({ ...sent, items: [{ sku: 'A-1', quantity: 6 }] })).body.data,
+      ).toMatchObject({ created: false });
+    }, 30_000);
+
+    it('an article or a name of spaces is refused', async () => {
+      expect((await put([{ sku: '  ', name: 'x' }])).status).toBe(400);
+      expect((await put([{ sku: 'BLANK', name: ' ' }])).status).toBe(400);
+      expect(
+        (await post(order({ number: 'BLANK', items: [{ sku: ' ', quantity: 1 }] }))).status,
+      ).toBe(400);
+      expect((await put([{ sku: 'NUL\u0000', name: 'x' }])).status).toBe(400);
+    });
+
     it('organisations do not see or change each other', async () => {
       expect((await get('orders/ERP-100', writeB)).status).toBe(404);
       expect((await get('orders/erp-100')).body.data.number).toBe('ERP-100');

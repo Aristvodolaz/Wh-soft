@@ -714,12 +714,13 @@ function sqlOf(manager: { query: (text: string, params?: unknown[]) => Promise<u
 
 /**
  * The status was read before this transaction. Without the lock a confirmation in between would get a line with
- * no reserve, or its status would be written back to DRAFT and the goods reserved twice.
+ * no reserve, or its status would be written back to DRAFT and the goods reserved twice. The lock is an update:
+ * changed lines are a change of the order, and the exchange feed finds it by `updated_at`.
  */
 async function lockDraft(manager: EntityManager, order: Order, refusal: string): Promise<void> {
   const [row] = rowsOf(
     await manager.query(
-      `SELECT status FROM orders WHERE id = $1 AND tenant_id = $2 FOR NO KEY UPDATE`,
+      `UPDATE orders SET updated_at = now() WHERE id = $1 AND tenant_id = $2 RETURNING status`,
       [order.id, order.tenantId],
     ),
   ) as Array<{ status: string }>;

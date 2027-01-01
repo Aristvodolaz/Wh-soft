@@ -28,6 +28,13 @@ describe('exchange client of the test adapters', () => {
     });
   });
 
+  it('waits as long as a 429 asks: a shorter pause would use up the attempts within the same minute', async () => {
+    const busy = new Response('{}', { status: 429, headers: { 'Retry-After': '1' } });
+    const started = Date.now();
+    expect(await run(busy, answer(201))).toMatchObject({ sent: 1, calls: 2 });
+    expect(Date.now() - started).toBeGreaterThanOrEqual(950);
+  });
+
   it('does not repeat a refusal and gives up after four attempts', async () => {
     expect(await run(answer(409, { code: 'CONFLICT', message: 'занят' }))).toEqual({
       sent: 0,
