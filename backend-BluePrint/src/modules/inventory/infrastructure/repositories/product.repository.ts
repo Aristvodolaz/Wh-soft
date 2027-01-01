@@ -61,10 +61,13 @@ export class ProductRepository {
   }
 
   async existsBySku(sku: string, tenantId: string, excludeId?: string): Promise<boolean> {
-    const qb = this.repo.createQueryBuilder('p').where('p.sku = :sku AND p.tenant_id = :tenantId', {
-      sku: sku.toUpperCase(),
-      tenantId,
-    });
+    // TRIM: products saved before the spaces were cut from the article.
+    const qb = this.repo
+      .createQueryBuilder('p')
+      .where('TRIM(p.sku) = :sku AND p.tenant_id = :tenantId', {
+        sku: sku.toUpperCase(),
+        tenantId,
+      });
     if (excludeId) qb.andWhere('p.id != :excludeId', { excludeId });
     return (await qb.getCount()) > 0;
   }

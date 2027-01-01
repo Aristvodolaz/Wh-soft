@@ -9,6 +9,11 @@ it('puts the size of a CSV row where the product card and the cell check read it
   })
 })
 
+it('cuts the spaces around an article, so that a repeated file meets the same product', () => {
+  expect(importSchema.parse({ ...row, sku: ' A-1 ' }).sku).toBe('A-1')
+  expect(importSchema.safeParse({ ...row, sku: '  ' }).success).toBe(false)
+})
+
 it('takes a row without a size and refuses a part of it', () => {
   expect(importSchema.parse({ ...row, length: '', width: '', height: '' })).not.toHaveProperty('attributes')
   expect(importSchema.safeParse({ ...row, length: '30', width: '20' }).error?.issues[0].message).toMatch(/все три/)

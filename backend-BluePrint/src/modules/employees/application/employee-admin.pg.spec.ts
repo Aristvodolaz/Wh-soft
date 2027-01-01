@@ -150,6 +150,24 @@ describePg('postgres employees', () => {
     expect(await bcrypt.compare('secret-pass', login!.passwordHash)).toBe(true);
     expect(await bcrypt.compare('1234', login!.pinHash!)).toBe(true);
 
+    // A repeated CSV import: the address is known, so the person, the role and the password stay.
+    await expect(
+      createEmployee(sql, {
+        id: '00000000-0000-4000-8000-00000000eeee',
+        tenantId: TENANT,
+        actorId: ACTOR,
+        email: ' WORKER@example.com ',
+        password: 'other-pass',
+        firstName: 'Other',
+        lastName: 'Person',
+        role: 'MANAGER',
+        warehouseId: WAREHOUSE,
+      }),
+    ).rejects.toMatchObject({ response: { code: 'ALREADY_EXISTS' } });
+    expect(await findActiveLogin(sql, { tenantId: TENANT, email: 'worker@example.com' })).toEqual(
+      login,
+    );
+
     await updateEmployeeProfile(sql, {
       tenantId: TENANT,
       actorId: ACTOR,

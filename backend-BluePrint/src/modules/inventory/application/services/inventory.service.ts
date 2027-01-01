@@ -139,13 +139,16 @@ export class InventoryService {
     return this.toProductResponse(await this.saveProduct(product));
   }
 
-  /** The index on the barcode is the check: a look-up first would still let two requests through. */
+  /** The indexes are the check: a look-up first would still let two requests through. */
   private async saveProduct(product: Product): Promise<Product> {
     try {
       return await this.productRepository.save(product);
     } catch (error) {
-      if ((error as { constraint?: string }).constraint === 'uq_products_barcode_per_tenant')
+      const { constraint } = error as { constraint?: string };
+      if (constraint === 'uq_products_barcode_per_tenant')
         throw AppException.conflict('A barcode already belongs to another product');
+      if (constraint === 'uq_products_sku_per_tenant')
+        throw AppException.alreadyExists(`Product with SKU "${product.sku}" already exists`);
       throw error;
     }
   }
