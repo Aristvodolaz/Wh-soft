@@ -99,13 +99,14 @@ export class IntegrationService {
         [tenantId, number],
       );
       if (!found) return null;
+      // An employee may have split or repeated a line, so goods are compared by their totals.
+      const left = new Map(lines);
+      for (const i of found.items as { sku: string; requested: number }[])
+        left.set(i.sku, (left.get(i.sku) ?? 0) - Number(i.requested));
       const same =
         found.warehouse === dto.warehouse.toUpperCase() &&
         found.type === dto.type &&
-        found.items.length === lines.size &&
-        found.items.every(
-          (i: { sku: string; requested: number }) => lines.get(i.sku) === Number(i.requested),
-        );
+        [...left.values()].every((quantity) => quantity === 0);
       if (!same)
         throw AppException.conflict(`Order "${number}" already exists with other contents`);
       return { created: false, order: found };

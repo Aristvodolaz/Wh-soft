@@ -123,7 +123,8 @@ describe('OrdersService', () => {
                     if (params?.[0] === 'missing-product') return [];
                     return [{ id: params?.[0], is_active: true }];
                   }
-                  if (text.includes('SELECT status FROM orders')) return [{ status: lockedStatus }];
+                  if (text.includes('UPDATE orders SET updated_at'))
+                    return [{ status: lockedStatus }];
                   if (text.includes('INSERT INTO orders')) return [{ id: ORDER_ID }];
                   if (text.includes('INSERT INTO order_items')) return [{ id: ITEM_ID }];
                   return [];

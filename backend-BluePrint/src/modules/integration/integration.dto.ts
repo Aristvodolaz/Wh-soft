@@ -8,7 +8,6 @@ import {
   IsEnum,
   IsIn,
   IsInt,
-  IsNotEmpty,
   IsNumber,
   IsOptional,
   IsString,
@@ -21,14 +20,17 @@ import {
 } from 'class-validator';
 import { ProductUnit } from '../inventory/domain/entities/product.entity';
 
+/** Not only spaces, and no NUL: PostgreSQL cannot store it and would answer 500, which a client repeats. */
+const TEXT = /^(?=.*\S)[^\0]+$/s;
+
 export class CreateKeyDto {
   @IsString() @Length(2, 100) name!: string;
   @IsOptional() @IsBoolean() canWrite?: boolean;
 }
 
 export class IntegrationProductDto {
-  @IsString() @IsNotEmpty() @MaxLength(100) sku!: string;
-  @IsString() @IsNotEmpty() @MaxLength(255) name!: string;
+  @IsString() @Matches(TEXT) @MaxLength(100) sku!: string;
+  @IsString() @Matches(TEXT) @MaxLength(255) name!: string;
   @IsOptional() @IsString() @Length(1, 100) barcode?: string;
   @IsOptional() @IsEnum(ProductUnit) unit?: ProductUnit;
   /** Kilograms. */
@@ -47,7 +49,7 @@ export class UpsertProductsDto {
 }
 
 export class IntegrationOrderLineDto {
-  @IsString() @IsNotEmpty() @MaxLength(100) sku!: string;
+  @IsString() @Matches(TEXT) @MaxLength(100) sku!: string;
   @IsInt() @Min(1) @Max(1_000_000) quantity!: number;
 }
 
