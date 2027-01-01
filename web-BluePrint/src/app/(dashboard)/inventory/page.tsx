@@ -73,13 +73,19 @@ export default function InventoryPage() {
     (item, q) => [item.product?.name, item.product?.sku, item.cell?.code].some((text) => text?.toLowerCase().includes(q)),
     { key: inventoryKeys.inventory(warehouseId), load: (page) => inventoryApi.listInventory(warehouseId, page) },
   )
+  // The opened form follows the list: after a refusal it shows what is free now.
+  const source = selectedItem && (rows.find((item) => item.id === selectedItem.id) ?? selectedItem)
   // A move leaves an empty row in the old cell.
   const filtered = rows.filter((item) => item.quantity || item.reservedQuantity)
 
   const closeMove = () => { setSelectedItem(null); moveForm.reset() }
 
   const onMove = async ({ toCell, ...data }: MoveForm) => {
-    if (!selectedItem) return
+    if (!source) return
+    if (data.quantity > source.availableQuantity) {
+      moveForm.setError('quantity', { message: `Доступно только ${source.availableQuantity}` }, { shouldFocus: true })
+      return
+    }
     // People know the code on the cell label; the server takes its id.
     let toCellId: string | undefined
     try {
@@ -95,8 +101,8 @@ export default function InventoryPage() {
     moveInventory.mutate(
       {
         ...data,
-        inventoryItemId: selectedItem.id,
-        fromCellId: selectedItem.cellId,
+        inventoryItemId: source.id,
+        fromCellId: source.cellId,
         toCellId,
         type: MovementType.TRANSFER,
         warehouseId,
@@ -266,13 +272,14 @@ export default function InventoryPage() {
 
       {/* Move inventory modal */}
       <Modal open={!!selectedItem} onClose={closeMove} title="Перемещение товара">
-        {selectedItem && (
-          <form onSubmit={moveForm.handleSubmit(onMove)} className="p-6 space-y-4">
+        {source && (
+          <form onSubmit={moveForm.handleSubmit(onMove)} noValidate className="p-6 space-y-4">
             <div className="text-sm text-neutral-700 dark:text-neutral-200">
-              <p className="font-medium">{selectedItem.product?.name ?? selectedItem.productId}</p>
+              <p className="font-medium">{source.product?.name ?? source.productId}</p>
               <p className="text-neutral-500 dark:text-neutral-400">
-                Из ячейки {selectedItem.cell?.code ?? '—'}, доступно {selectedItem.availableQuantity}
-                {selectedItem.lotNumber && `, партия ${selectedItem.lotNumber}`}
+                Из ячейки {source.cell?.code ?? '—'}, доступно {source.availableQuantity}
+                {source.reservedQuantity > 0 && `, в резерве ${source.reservedQuantity}`}
+                {source.lotNumber && `, партия ${source.lotNumber}`}
               </p>
             </div>
             <Input
@@ -286,7 +293,8 @@ export default function InventoryPage() {
               label="Количество"
               type="number"
               min="1"
-              max={selectedItem.availableQuantity}
+              max={source.availableQuantity}
+              helperText={source.availableQuantity > 0 ? `Можно перенести часть: от 1 до ${source.availableQuantity}` : 'Свободного товара нет, всё в резерве'}
               error={moveForm.formState.errors.quantity?.message}
               required
               {...moveForm.register('quantity')}
