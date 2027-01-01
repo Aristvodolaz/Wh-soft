@@ -177,6 +177,7 @@ export default function InventoryPage() {
       // Goods without a cell are placed in receiving: a move needs a source cell.
       render: (row: InventoryItem) => canMove && row.cellId && (
         <Button
+          write
           variant="ghost"
           size="icon-sm"
           title="Переместить"
@@ -304,7 +305,7 @@ export default function InventoryPage() {
               <Button variant="secondary" type="button" onClick={closeMove}>
                 Отмена
               </Button>
-              <Button type="submit" loading={moveForm.formState.isSubmitting || moveInventory.isPending}>
+              <Button write type="submit" loading={moveForm.formState.isSubmitting || moveInventory.isPending}>
                 Переместить
               </Button>
             </div>
