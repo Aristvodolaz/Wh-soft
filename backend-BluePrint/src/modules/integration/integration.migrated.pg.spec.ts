@@ -228,11 +228,19 @@ import { IntegrationKeysService } from './integration-keys.service';
       await sql(`UPDATE inventory_items SET quantity = 0 WHERE id = $1`, [item.id]);
       await other.startTransaction();
       await other.query(`UPDATE inventory_items SET quantity = 5 WHERE id = $1`, [item.id]);
-      const late = send('BOX').then((r) => r.status);
+      const late = send('BOX').then((r) => r);
       await new Promise((resolve) => setTimeout(resolve, 300));
+      // The movement of the receipt refers to the product: no deadlock with the waiting exchange.
+      await other.query(
+        `INSERT INTO inventory_movements (tenant_id, product_id, warehouse_id, inventory_item_id, type, quantity)
+         SELECT tenant_id, product_id, warehouse_id, id, 'INBOUND', 5 FROM inventory_items WHERE id = $1`,
+        [item.id],
+      );
       await other.commitTransaction();
       await other.release();
-      expect(await late).toBe(409);
+      const answer = await late;
+      expect([answer.status, answer.body.code]).toEqual([409, 'CONFLICT']);
+      await sql(`DELETE FROM inventory_movements WHERE inventory_item_id = $1`, [item.id]);
       await sql(`DELETE FROM inventory_items WHERE id = $1`, [item.id]);
       expect((await send('BOX')).status).toBe(200);
       expect(await unitOf()).toEqual({ name: 'Болт', unit: 'BOX' });
