@@ -9,6 +9,7 @@
  */
 import '../../../load-env';
 import * as Joi from 'joi';
+import type { DataSource } from 'typeorm';
 import { validationSchema } from '../../../config';
 
 /** Besides the pools: the daily copy with its trial restore, this script, and a person with psql. */
@@ -29,6 +30,30 @@ export function assertConnectionsFit(env: NodeJS.ProcessEnv, allowed: number): v
   );
 }
 
+/**
+ * Migrations lock whole tables until the last of them ends (160 stops every stock movement), and a shift that writes
+ * meanwhile hangs or ends in a deadlock. An API of the version before row-level security works as the owner, like this
+ * script; unlike psql and pg_dump it does not name itself.
+ */
+async function assertApiStopped(db: DataSource, user: string): Promise<void> {
+  if (!(await db.showMigrations())) return;
+  for (let second = 0; ; second += 1) {
+    const [{ sessions }] = await db.query(
+      `SELECT count(*)::int AS sessions FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()
+          AND (usename = $1 OR (usename = current_user AND application_name = ''))`,
+      [user],
+    );
+    if (sessions === 0) return;
+    // A container that was just stopped leaves its sessions for a moment. Not 10 s: a pool closes its idle sessions then.
+    if (second === 5)
+      throw new Error(
+        `С базой ещё работает API (соединений: ${sessions}), обновление не начато. ` +
+          'Остановите его: docker compose stop proxy api, затем повторите',
+      );
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+}
+
 export async function deploy(): Promise<void> {
   const { DB_USER: user, DB_PASSWORD: password, DB_OWNER_USER: owner } = process.env;
   if (!owner || !user || !password)
@@ -44,6 +69,7 @@ export async function deploy(): Promise<void> {
               - coalesce(current_setting('reserved_connections', true)::int, 0) AS allowed`,
     );
     assertConnectionsFit(process.env, allowed);
+    await assertApiStopped(AppDataSource, user);
 
     const applied = await AppDataSource.runMigrations();
     console.log(`[deploy] migrations applied: ${applied.length}`);
