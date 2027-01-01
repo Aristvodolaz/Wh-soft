@@ -96,6 +96,13 @@ describePg('postgres employees', () => {
       user_id uuid NOT NULL,
       revoked_at timestamptz
     )`);
+    await admin.query(`CREATE TABLE warehouses (id uuid PRIMARY KEY, tenant_id uuid NOT NULL)`);
+    await admin.query(`INSERT INTO warehouses VALUES ($1, $2), ($3, $4)`, [
+      WAREHOUSE,
+      TENANT,
+      OTHER_WH,
+      OTHER,
+    ]);
     await admin.query(`CREATE TABLE employee_warehouses (
       tenant_id uuid NOT NULL,
       user_id uuid NOT NULL,

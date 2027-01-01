@@ -50,7 +50,9 @@ export class UsersController {
       lastName: u.lastName,
       role: u.role,
       isActive: u.isActive,
-      readWarehouseIds: u.readWarehouseIds ?? null,
+      // A reader limited to some warehouses learns nothing about the others, as on the employee card.
+      readWarehouseIds:
+        u.readWarehouseIds?.filter((id) => user.read_warehouses?.includes(id) ?? true) ?? null,
       lastLoginAt: u.lastLoginAt,
       createdAt: u.createdAt,
     }));

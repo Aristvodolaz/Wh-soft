@@ -11,7 +11,7 @@ interface PgListener {
   connect(): Promise<void>;
   end(): Promise<void>;
   query(sql: string): Promise<unknown>;
-  on(event: 'notification', cb: (message: { payload?: string }) => void): void;
+  on(event: 'notification', cb: (message: { channel: string; payload?: string }) => void): void;
   on(event: 'error' | 'end', cb: (error?: Error) => void): void;
 }
 
@@ -20,8 +20,9 @@ const COALESCE_MS = 500;
 const RETRY_MS = 5_000;
 
 /**
- * Keeps one connection per process on LISTEN rows_changed (see migration RowChangeNotify).
- * A message lost while the connection is down is covered by the slow poll in the browser.
+ * Keeps one connection per process on LISTEN rows_changed and access_changed (see migrations RowChangeNotify and
+ * AccessChangeNotify). A message lost while the connection is down is covered by the slow poll in the browser and by
+ * the access recheck of the gateway.
  */
 @Injectable()
 export class RowChangeListener implements OnModuleInit, OnModuleDestroy {
@@ -32,11 +33,16 @@ export class RowChangeListener implements OnModuleInit, OnModuleDestroy {
   private flush: NodeJS.Timeout | null = null;
   private readonly pending = new Map<string, RowChange>();
   private deliver: (change: RowChange) => void = () => undefined;
+  private accessChanged: (userId: string) => void = () => undefined;
 
   constructor(private readonly dataSource: DataSource) {}
 
   onChange(deliver: (change: RowChange) => void): void {
     this.deliver = deliver;
+  }
+
+  onAccessChange(changed: (userId: string) => void): void {
+    this.accessChanged = changed;
   }
 
   async onModuleInit(): Promise<void> {
@@ -82,10 +88,12 @@ export class RowChangeListener implements OnModuleInit, OnModuleDestroy {
     };
     client.on('error', again);
     client.on('end', again);
-    client.on('notification', (message) => this.take(message.payload));
+    client.on('notification', ({ channel, payload }) =>
+      channel === 'access_changed' ? this.accessChanged(payload ?? '') : this.take(payload),
+    );
     try {
       await client.connect();
-      await client.query('LISTEN rows_changed');
+      await client.query('LISTEN rows_changed; LISTEN access_changed');
     } catch (error) {
       again(error as Error);
     }

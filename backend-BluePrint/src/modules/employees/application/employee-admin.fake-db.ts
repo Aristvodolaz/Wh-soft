@@ -74,6 +74,7 @@ export function fakeDb(rows: Row[]) {
       }
       if (/^(UPDATE users SET (first_name|pin_hash))/.test(text)) return [{ id: p[0] }];
       if (text.includes('INSERT INTO employee_warehouses')) return [];
+      if (text.includes('FROM warehouses')) return [{ id: p[0] }];
       if (text.includes('FROM users u')) return [{ isActive: true, warehouseId: p[2] }];
       if (text.includes('AND email = $2')) return [];
       if (text.includes('employee_shifts')) return [];

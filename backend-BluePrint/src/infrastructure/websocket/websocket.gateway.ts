@@ -24,7 +24,10 @@ import {
   effectiveSubscriptionStatus,
 } from '../../modules/organization/domain/subscription-state';
 
-/** Dismissal, sign-out, a changed warehouse list and a blocked organisation reach open sockets in this time. */
+/**
+ * Dismissal, sign-out and a changed warehouse list reach open sockets at once (see AccessChangeNotify).
+ * A blocked organisation, and anything missed while the listener was down, reaches them in this time.
+ */
 const RECHECK_MS = 60_000;
 
 interface AuthenticatedSocket extends Socket {
@@ -74,6 +77,7 @@ export class WmsWebSocketGateway
     this.logger.log('WebSocket Gateway initialized');
     this.outbox?.attachClients(() => this.connectedClients.values());
     this.rows?.onChange((change) => this.sendRowChange(change));
+    this.rows?.onAccessChange((userId) => void this.recheckAccess(userId));
     this.recheck = setInterval(() => void this.recheckAccess(), RECHECK_MS);
     this.recheck.unref();
   }
@@ -99,9 +103,10 @@ export class WmsWebSocketGateway
     return clientAccess(status) === 'NONE' ? null : access;
   }
 
-  /** Public for tests. */
-  async recheckAccess(): Promise<void> {
+  /** Everybody, or the sockets of one user. Public for tests. */
+  async recheckAccess(userId?: string): Promise<void> {
     for (const client of [...this.connectedClients.values()]) {
+      if (userId && client.userId !== userId) continue;
       try {
         const access = await this.openAccess(
           client.sessionId!,
