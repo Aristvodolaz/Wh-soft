@@ -40,18 +40,19 @@ export class IntegrationService {
     const units = data.filter((d) => d.unit);
     try {
       const rows: { inserted: boolean }[] = await this.db.transaction(async (m) => {
-        // Locked, so that the first receipt of a product cannot come between the check and the change.
-        await m.query(
-          `SELECT id FROM products WHERE tenant_id = $1 AND sku = ANY($2::text[]) ORDER BY sku FOR UPDATE`,
-          [tenantId, units.map((d) => d.sku)],
-        );
-        const [held] = await m.query(
-          `SELECT p.sku FROM products p JOIN jsonb_to_recordset($2::jsonb) AS d(sku text, unit text) ON d.sku = p.sku
-            WHERE p.tenant_id = $1 AND p.unit::text <> d.unit
-              AND EXISTS (SELECT 1 FROM inventory_items i WHERE i.tenant_id = $1 AND i.product_id = p.id AND i.quantity > 0)
-            ORDER BY p.sku LIMIT 1`,
+        // Only the products whose unit changes are locked: a lock on all would stop new order lines for them.
+        // With both locks a receipt in progress is waited for, and a new one waits.
+        const changed: { id: string }[] = await m.query(
+          `SELECT p.id FROM products p JOIN jsonb_to_recordset($2::jsonb) AS d(sku text, unit text) ON d.sku = p.sku
+            WHERE p.tenant_id = $1 AND p.unit::text <> d.unit ORDER BY p.sku FOR UPDATE OF p`,
           [tenantId, JSON.stringify(units)],
         );
+        const stock: { sku: string; quantity: string }[] = await m.query(
+          `SELECT p.sku, i.quantity FROM inventory_items i JOIN products p ON p.id = i.product_id
+            WHERE i.tenant_id = $1 AND i.product_id = ANY($2::uuid[]) ORDER BY i.id FOR SHARE OF i`,
+          [tenantId, changed.map((c) => c.id)],
+        );
+        const held = stock.find((i) => Number(i.quantity) > 0);
         if (held)
           throw AppException.conflict(
             `The unit of "${held.sku}" cannot change while the product is in stock`,

@@ -214,6 +214,25 @@ import { IntegrationKeysService } from './integration-keys.service';
       // The same unit, or none, is not a change.
       expect((await send('PIECE', 'Болт М8')).status).toBe(200);
       expect((await send(undefined, 'Болт М9')).status).toBe(200);
+
+      const other = db.createQueryRunner();
+      await other.startTransaction();
+      // An order line being written holds the product by its foreign key; the exchange does not wait for it.
+      await other.query(
+        `SELECT 1 FROM products WHERE tenant_id = $1 AND sku = 'UNIT-1' FOR KEY SHARE`,
+        [a],
+      );
+      expect((await send('PIECE')).status).toBe(200);
+      await other.rollbackTransaction();
+      // A receipt into the emptied cell is waited for, and its goods are seen.
+      await sql(`UPDATE inventory_items SET quantity = 0 WHERE id = $1`, [item.id]);
+      await other.startTransaction();
+      await other.query(`UPDATE inventory_items SET quantity = 5 WHERE id = $1`, [item.id]);
+      const late = send('BOX').then((r) => r.status);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await other.commitTransaction();
+      await other.release();
+      expect(await late).toBe(409);
       await sql(`DELETE FROM inventory_items WHERE id = $1`, [item.id]);
       expect((await send('BOX')).status).toBe(200);
       expect(await unitOf()).toEqual({ name: 'Болт', unit: 'BOX' });
