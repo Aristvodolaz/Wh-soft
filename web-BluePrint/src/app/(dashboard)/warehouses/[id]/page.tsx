@@ -71,7 +71,7 @@ function QrModal({ zone, onClose }: { zone: Zone; onClose: () => void }) {
     if (!win) return
     win.document.write(`
       <html><head><title>QR — ${escapeHtml(zone.code)}</title>
-      <style>body{display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;font-family:monospace}
+      <style>body{margin:0;display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;font-family:monospace}
       img{width:200px;height:200px}h2{margin:8px 0 4px}p{color:#666;font-size:12px;margin:0}</style></head>
       <body><img src="${dataUrl}"/><h2>${escapeHtml(zone.name)}</h2><p>${escapeHtml(zone.code)}</p></body></html>
     `)

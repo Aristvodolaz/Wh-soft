@@ -28,7 +28,7 @@ function Label({ title, code }: { title: string; code: string }) {
     JsBarcode(svgRef.current, code, { format: 'CODE128', width: 2, height: 48, displayValue: false, margin: 0 })
   }, [code])
   return (
-    <div className="flex h-[40mm] w-[60mm] flex-col items-center justify-center gap-1 border border-black p-2 text-black">
+    <div className="flex h-[40mm] w-[60mm] break-inside-avoid flex-col items-center justify-center gap-1 border border-black p-2 text-black">
       <p className="text-center text-sm font-semibold leading-tight">{title}</p>
       <svg ref={svgRef} aria-label={`Штрихкод ${code}`} className="max-h-[18mm] w-full" />
       <p className="font-mono text-base font-bold tracking-wider">{code}</p>
