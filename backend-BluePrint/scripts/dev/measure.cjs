@@ -10,6 +10,8 @@
 // MEASURE_URL        default http://127.0.0.1:3030/api/v1
 // MEASURE_SECONDS    length of one run, default 12: a run must fit the limit of one window;  MEASURE_RUNS  number of runs, default 5
 // MEASURE_ONLY=rest  only the 100-parallel runs
+// MEASURE_WRITES=1   mixed load: every fourth or so request creates an order or a product or corrects stock, and the rights of all
+//                    50 users change ten times while their event channels are open (needs DB_*)
 // MEASURE_OUT        output path without extension, default logs/measure-<time>
 // MEASURE_SERVER_PID main process of the API: CPU and RAM of the API;  DB_*, REDIS_*  stand description, connections
 const { execFileSync } = require('child_process');
@@ -210,13 +212,44 @@ async function main() {
     'показатели': [managers, `/analytics/performance?${q}`],
     'склады': [managers, '/warehouses'],
   };
+  /** Body of a write; `done` gets the answer. A route without an entry is a GET. */
+  const writes = {};
+  if (env.MEASURE_WRITES === '1') {
+    const stock = [];
+    for (let n = 0, cursor = ''; n < 10 && cursor !== null; n += 1) {
+      const answer = await call('GET', `/inventory?${q}&limit=100${cursor && `&cursor=${encodeURIComponent(cursor)}`}`, managers[n]);
+      if (answer.status !== 200) throw new Error(`stock: ${answer.status} ${answer.text.slice(0, 300)}`);
+      const page = data(answer);
+      stock.push(...page.items.map(({ id, productId, quantity }) => ({ id, productId, quantity })));
+      cursor = page.nextCursor;
+    }
+    Object.assign(routes, {
+      'создать заказ': [managers, '/orders'],
+      'создать товар': [managers, '/inventory/products'],
+      'корректировка': [managers, '/inventory/adjust'],
+    });
+    writes['создать заказ'] = () => ({ body: { warehouseId: warehouse,
+      items: stock.slice(0, 3).map(({ productId }) => ({ productId, requestedQuantity: 1 })) } });
+    writes['создать товар'] = () => ({ body: { sku: `M-${randomUUID()}`, name: 'Замер' } });
+    writes['корректировка'] = () => {
+      const row = stock.shift(); // one request at a time per row: two would be an honest conflict
+      return { body: { inventoryItemId: row.id, warehouseId: warehouse, expectedQuantity: row.quantity, delta: 1, reason: 'Замер' },
+        done: (answer) => stock.push({ ...row, quantity: answer.status === 200 ? data(answer).after : row.quantity }) };
+    };
+  }
+  const send = async (name, token) => {
+    const { body, done } = writes[name]?.() ?? {};
+    const answer = await call(body ? 'POST' : 'GET', routes[name][1], token, body);
+    done?.(answer);
+    return answer;
+  };
   const names = Object.keys(routes);
   /** One request within the limit; when every user has spent the window for this route, waits as a client must. */
   const request = async (name) => {
-    const [who, url, counter = name] = routes[name];
+    const [who, , counter = name] = routes[name];
     let token = budget.take(who, counter);
     for (; !token; token = budget.take(who, counter)) await wait(100);
-    return { name, ...(await call('GET', url, token)) };
+    return { name, ...(await send(name, token)) };
   };
   /**
    * `PARALLEL` requests are always in flight: the next one starts when one ends. A fast server spends the limit before
@@ -230,10 +263,10 @@ async function main() {
     await Promise.all(Array.from({ length: PARALLEL }, async () => {
       while (!spent && performance.now() - started < seconds * 1000) {
         const name = names[n++ % names.length];
-        const [who, url, counter = name] = routes[name];
+        const [who, , counter = name] = routes[name];
         const token = budget.take(who, counter);
         if (!token) { spent = true; break; }
-        const { status, ms } = await call('GET', url, token);
+        const { status, ms } = await send(name, token);
         results.push({ name, status, ms });
       }
     }));
@@ -247,7 +280,7 @@ async function main() {
   for (const name of names) {
     const runs = [];
     for (let i = 0; i < 10; i += 1) runs.push(await request(name));
-    const bad = runs.find((r) => r.status !== 200);
+    const bad = runs.find((r) => r.status < 200 || r.status > 299);
     if (bad) throw new Error(`${name}: ${bad.status} ${bad.text.slice(0, 300)}`); // errors are fast: they would only flatter the numbers
     alone[name] = summary(runs).p50;
   }
@@ -283,7 +316,7 @@ async function main() {
     report.bursts = summary(bursts);
     console.log(`Залпы: 10 по ${PARALLEL} одновременных запросов`, report.bursts);
     await wait(WINDOW_MS);
-    report.sessions = await liveSessions(tokens, (n) => names.filter((name) => (n < 20) === (routes[name][0] === managers)).map((name) => routes[name][1]));
+    report.sessions = await liveSessions(env.MEASURE_WRITES === '1' ? db : null, tokens, (n) => names.filter((name) => !writes[name] && (n < 20) === (routes[name][0] === managers)).map((name) => routes[name][1]));
     console.log(`${SESSIONS} сессий с открытым каналом событий, запрос в секунду от каждой`, report.sessions);
     report.sync = await terminalSync(tokens[49]);
     console.log('Синхронизация терминала', report.sync);
@@ -296,7 +329,7 @@ async function main() {
   await db?.end();
 }
 
-async function liveSessions(tokens, urlsOf) {
+async function liveSessions(db, tokens, urlsOf) {
   // The browser client library is a dependency of the web app, so nothing new is installed here.
   const { io } = require(path.resolve(__dirname, '../../../web-BluePrint/node_modules/socket.io-client'));
   const lost = [];
@@ -308,14 +341,22 @@ async function liveSessions(tokens, urlsOf) {
   })));
   const live = [];
   const until = Date.now() + SECONDS * 1000;
-  await Promise.all(tokens.map(async (token, n) => {
+  /** All rights narrowed and widened again in one statement each: the API must read each open session once per change. */
+  const changeRights = async () => {
+    for (let i = 0; i < 10; i += 1) {
+      await wait((SECONDS * 1000) / 12);
+      await db.query(`UPDATE users SET read_warehouse_ids = ${i % 2 ? 'NULL' : `(SELECT array_agg(id) FROM warehouses w WHERE w.tenant_id = users.tenant_id)`}
+        WHERE email LIKE 'perf-%'`);
+    }
+  };
+  await Promise.all([db && changeRights(), ...tokens.map(async (token, n) => {
     await wait(n * 20);
     const urls = urlsOf(n);
     for (let i = 0; Date.now() < until; i += 1) {
       live.push(await call('GET', urls[i % urls.length], token));
       await wait(1000);
     }
-  }));
+  })]);
   const result = { ...summary(live), lost: lost.length };
   sockets.forEach((socket) => socket.disconnect());
   return result;
