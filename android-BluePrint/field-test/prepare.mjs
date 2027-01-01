@@ -1,11 +1,14 @@
 // Готовит задания и этикетки для docs/business-plan/ANDROID_FIELD_TESTS.md на ПРОБНОЙ организации.
 // Всё создаётся через обычный API. Каждый запуск делает новый склад, прежние данные не трогает.
-//   Переменные FIELD_API_URL, FIELD_TENANT, FIELD_CONFIRM (код организации ещё раз), FIELD_ADMIN_EMAIL, FIELD_ADMIN_PASSWORD, затем node prepare.mjs
+//   Переменные FIELD_API_URL, FIELD_TENANT, FIELD_CONFIRM (код организации ещё раз), FIELD_ADMIN_EMAIL, FIELD_ADMIN_PASSWORD,
+//   FIELD_APK (файл приложения) и ANDROID_HOME или FIELD_AAPT2 (чем прочитать его версию), затем node prepare.mjs
+//   node prepare.mjs check — только проверить организацию, APK и сервер, ничего не создавать
 //   те же переменные, node prepare.mjs report <код склада> — что получилось на сервере, для сверки после проверки
 // Результат: out/<код склада>/labels.html (печать этикеток) и card.txt (вход работников, список заданий).
 import { randomInt, randomUUID } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { doubts, readApk, readSources } from './preflight.mjs';
 
 const { FIELD_API_URL: url, FIELD_TENANT: tenant, FIELD_ADMIN_EMAIL: email, FIELD_ADMIN_PASSWORD: password } = process.env;
 if (!url || !tenant || !email || !password) throw new Error('Задайте FIELD_API_URL, FIELD_TENANT, FIELD_ADMIN_EMAIL и FIELD_ADMIN_PASSWORD');
@@ -50,6 +53,26 @@ if (process.argv[2] === 'report') {
   for (const i of await all(`inventory?warehouseId=${warehouse.id}`)) console.log(`  ${i.product?.sku}\t${i.cell?.code ?? 'без ячейки'}\t${i.quantity}`);
   process.exit(0);
 }
+
+// ── Ничего не создаём, пока есть сомнения ─────────────────────────────────────
+const apk = readApk(process.env.FIELD_APK);
+const sources = readSources();
+const found = doubts({
+  email,
+  sources,
+  apk,
+  release: (await call('GET', 'sync/pull?limit=1')).release,
+  capabilities: await call('GET', 'organization/capabilities'),
+  warehouses: await all('warehouses?'),
+  users: await all('users?includeInactive=true'),
+});
+if (found.length) {
+  console.error(`Подготовка остановлена, ничего не создано:\n${found.map((d) => `  - ${d}`).join('\n')}`);
+  process.exit(1);
+}
+console.log(`Проверено: организация «${tenant}» пробная, сервер ${sources.release}, APK ${apk.versionName} (${apk.versionCode})${apk.debug ? ', отладочная сборка' : ''}`);
+if (process.argv[2] === 'check') process.exit(0);
+if (process.argv[2]) throw new Error(`Неизвестная команда: ${process.argv[2]}`);
 
 const run = Date.now().toString(36).toUpperCase().slice(-6);
 const code = `FT-${run}`;
@@ -109,7 +132,7 @@ async function order(type, name, lines) {
   return { id, items: items ?? (await call('GET', `orders/${id}`)).items };
 }
 /** Goods already on the shelf before the test. */
-const stock = await order('INBOUND', 'ZAPAS', [[first, 40], [box, 60], [heavy, 5]]);
+const stock = await order('INBOUND', 'ZAPAS', [[first, 60], [box, 60], [heavy, 5]]);
 for (const [line, cell] of [[first, 'S4'], [box, 'S5'], [heavy, 'S6']].map(([p, c]) => [stock.items.find((i) => i.productId === p.id), c])) {
   const receipt = await post(`orders/${stock.id}/items/${line.id}/receive`, {
     commandId: randomUUID(), warehouseId: warehouse.id, actualQuantity: line.requestedQuantity,
@@ -124,6 +147,11 @@ const shelf = { productId: first.id, fromCellId: cells.S4.id };
 await manual('TRANSFER', 'Перемещение S4 → S1', { ...shelf, toCellId: cells.S1.id, quantity: 5 });
 await manual('REPLENISH', 'Пополнение S4 → S2', { ...shelf, toCellId: cells.S2.id, quantity: 5 });
 await manual('COUNT', 'Пересчёт ячейки S4', shelf);
+// The second worker's own list: an offline shift, two tasks an hour, and a task to cancel from the panel.
+const SHIFT = 16;
+for (let n = 1; n <= SHIFT; n++)
+  await manual('TRANSFER', `Смена ${String(n).padStart(2, '0')}: S4 → S3`, { ...shelf, toCellId: cells.S3.id, quantity: 1, assignedTo: workers[1].id });
+await manual('TRANSFER', 'Отменить в панели: S4 → S3', { ...shelf, toCellId: cells.S3.id, quantity: 1, assignedTo: workers[1].id });
 const outbound = await order('OUTBOUND', 'OTBOR', [[first, 10]]);
 await manual('PACK', `Упаковка OTBOR-${run}`, { orderId: outbound.id, quantity: 10 });
 
@@ -136,12 +164,16 @@ async function picked(name, product, quantity) {
 }
 const near = await picked('BLIZKO', box, 6);
 const far = await picked('DALEKO', box, 6);
+const spoiled = await picked('SHEMA', box, 2);
 const overload = await picked('TYAZHELO', heavy, 3);
 const body = { width: 210, height: 205, maxPayloadKg: 1500 };
 const vehicle = await post('optimization/vehicles', { name: `Проверка ${run}`, length: 300, ...body });
 const loading = `optimization/warehouses/${warehouse.id}/loading/tasks`;
 const load = await post(loading, {
   vehicleId: vehicle.id, orders: [{ orderId: near, stop: 1 }, { orderId: far, stop: 2 }], acceptWarnings: true, assignedTo: workers[0].id,
+});
+const broken = await post(loading, {
+  vehicleId: vehicle.id, orders: [{ orderId: spoiled, stop: 1 }], acceptWarnings: true, assignedTo: workers[0].id,
 });
 const steps = load.scheme.steps;
 if (steps.slice(0, 6).some((s) => !s.order.startsWith('DALEKO'))) throw new Error('Дальняя точка должна грузиться первой');
@@ -180,6 +212,9 @@ writeFileSync(new URL('labels.html', dir), `<!doctype html><meta charset="utf-8"
 writeFileSync(new URL('card.txt', dir), `Пробный склад ${code}, организация ${tenant}
 Адрес сервера: ${url}
 
+APK: ${apk.versionName} (${apk.versionCode})${apk.debug ? ', отладочная сборка' : ''}, SHA-256 ${apk.sha256}
+Версия сервера: ${sources.release}
+
 Работник 1: ${workers[0].login}, PIN ${pins[0]}
 Работник 2: ${workers[1].login}, PIN ${pins[1]}
 
@@ -190,6 +225,12 @@ writeFileSync(new URL('card.txt', dir), `Пробный склад ${code}, ор
   Пересчёт: ${first.name}, ячейка ${cells.S4.code}. Без права на корректировку сервер должен отказать.
   Отбор OTBOR-${run}: ${first.name}, 10 шт. из ${cells.S4.code}. Затем упаковка и отгрузка.
   Погрузка: машина «${vehicle.name}», ${steps.length} мест, первыми идут места заказа DALEKO-${run}. Назначена работнику 1.
+  Смена без связи: ${SHIFT} перемещений «Смена 01…${SHIFT}» по 1 шт., назначены работнику 2.
+  Отмена на сервере: «Отменить в панели», назначено работнику 2.
+  Повреждённая схема: погрузка заказа SHEMA-${run}, назначена работнику 1. Перед проверкой 17 испортите схему
+  на пробном сервере от имени владельца базы:
+    SET app.system = 'on';
+    UPDATE tasks SET metadata = jsonb_set(metadata, '{loadingPlan}', '"damaged"'), updated_at = now() WHERE id = '${broken.taskId}';
 
 Недопустимая схема (заказ TYAZHELO-${run} в ту же машину) сервером отклонена, задания нет:
   ${refused}
