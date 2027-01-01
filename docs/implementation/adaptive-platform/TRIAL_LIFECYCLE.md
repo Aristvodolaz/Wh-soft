@@ -9,7 +9,7 @@ Status: IMPLEMENTED as pure functions with a controllable clock. Not yet schedul
 - Length: three calendar months (owner's decision of 2027-01-01; the business plan, p. 24, says 30 days). Trials activated from 2026-12-25 to 2026-12-31 got 30 days; a trial already started keeps its stored end date.
 - The end is exclusive: the trial is over at exactly `trialEndsAt`.
 - Extensions by calendar months use the wall-clock time in the organisation's IANA time zone (UTC when none is given) and clamp to the last day of a shorter month: Jan 31 + 3 = Apr 30.
-- Known limit: a wall-clock time inside a DST gap resolves to the shifted instant.
+- A wall-clock time skipped by DST moves forward by the jump: 02:30 becomes 03:30.
 
 ## States
 

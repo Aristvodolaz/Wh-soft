@@ -4,7 +4,7 @@
  * Rule: the trial ends three calendar months after activation (owner's decision of 2027-01-01; the business plan says 30 days).
  * Months use the civil wall-clock time in the organisation's IANA time zone, for the trial and for its extensions.
  * If the target month is shorter, the day clamps to its last day (Jan 31 -> Apr 30).
- * Known limit: a wall-clock time that falls in a DST gap resolves to the shifted instant.
+ * A wall-clock time that does not exist (the clock jumps forward) moves forward by the jump, in every zone.
  */
 
 export interface CivilDateTime {
@@ -64,13 +64,13 @@ function offsetMs(instantMs: number, timeZone: string): number {
   return wall - Math.floor(instantMs / 1000) * 1000;
 }
 
-/** Converts a civil wall-clock time in a zone to an instant, correcting once for DST. */
+/** Converts a civil wall-clock time in a zone to an instant. A time skipped by DST moves forward by the jump. */
 export function zonedCivilToInstant(c: CivilDateTime, timeZone: string): Date {
   const wall = Date.UTC(c.year, c.month - 1, c.day, c.hour, c.minute, c.second, c.millisecond);
-  let ms = wall - offsetMs(wall, timeZone);
-  const corrected = wall - offsetMs(ms, timeZone);
-  if (corrected !== ms) ms = corrected;
-  return new Date(ms);
+  const first = wall - offsetMs(wall, timeZone);
+  const second = wall - offsetMs(first, timeZone);
+  const exists = offsetMs(second, timeZone) === offsetMs(first, timeZone);
+  return new Date(exists ? second : Math.max(first, second));
 }
 
 export interface TrialWindow {
