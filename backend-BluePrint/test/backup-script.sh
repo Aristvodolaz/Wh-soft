@@ -42,6 +42,10 @@ old=$(last)
 touch -t "$(date -d "@$(($(date +%s) - 9 * 3600))" +%Y%m%d%H%M)" "$old"
 expect 'a copy of 9 hours ago is too old' "$(run health)/$(said 'нет копии новее 8 часов')" 1/1
 touch "$old"
+# A power failure can leave the name without the contents.
+cp "$old" "$T/good" && : > "$old"
+expect 'an empty copy does not count' "$(run health)/$(said 'нет копии новее 8 часов')/$(run status)/$(said 'НЕ СОВПАЛА')" 1/1/1/1
+cp "$T/good" "$old"
 
 sleep 1
 expect 'no space: refused, the copy stays' "$(BACKUP_MIN_FREE_MB=99999999 run once)/$(said 'не хватает места')/$(copies "$T/b")" 1/1/1

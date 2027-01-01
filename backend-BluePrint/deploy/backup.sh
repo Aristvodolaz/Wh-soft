@@ -170,7 +170,7 @@ health() {
   code=0
   for d in /backups /copy; do
     [ "$d" = /backups ] || [ -n "${BACKUP_COPY_DIR:-}" ] || continue
-    [ -n "$(find "$d" -maxdepth 1 -name "$PGDATABASE-*.dump" -mmin -480)" ] && continue # one missed copy and two hours to make the next
+    [ -n "$(find "$d" -maxdepth 1 -name "$PGDATABASE-*.dump" -size +0c -mmin -480)" ] && continue # one missed copy and two hours to make the next
     [ "$d" = /backups ] && echo 'нет копии новее 8 часов' || echo "на другой машине ($BACKUP_COPY_DIR) нет копии новее 8 часов"
     code=1
   done
