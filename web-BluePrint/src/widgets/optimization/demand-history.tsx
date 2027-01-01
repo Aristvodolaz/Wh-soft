@@ -54,9 +54,9 @@ export function DemandHistory({ summary, canEdit, busy, onImport, onClear }: Dem
         {canEdit && (
           <div className="flex gap-2">
             {summary.rows > 0 && (
-              <Button size="sm" variant="secondary" disabled={busy} onClick={() => setClearing(true)}>Удалить загруженное</Button>
+              <Button write size="sm" variant="secondary" disabled={busy} onClick={() => setClearing(true)}>Удалить загруженное</Button>
             )}
-            <Button size="sm" loading={busy && !checked && !clearing} onClick={() => input.current?.click()}>
+            <Button write size="sm" loading={busy && !checked && !clearing} onClick={() => input.current?.click()}>
               <Upload aria-hidden="true" className="h-4 w-4" /> Загрузить CSV
             </Button>
             <input

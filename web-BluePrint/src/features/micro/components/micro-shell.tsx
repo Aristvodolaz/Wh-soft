@@ -6,7 +6,9 @@ import { ArrowLeftRight, BarChart3, Boxes, History, Home, LogOut, MapPin, Settin
 import toast from 'react-hot-toast'
 import { Navigation, SubscriptionBanner, SubscriptionStatus, type NavigationItem, type SubscriptionState } from '@/shared/ui'
 import { formatDate } from '@/shared/lib/format'
+import { WriteBlockContext } from '@/shared/lib/write-block'
 import { useCapabilities } from '../api/use-micro'
+import { subscriptionErrorText } from '../lib/format'
 import { ThemeToggle } from '@/shared/ui/theme-toggle'
 import { useAuthStore } from '@/features/auth/store/auth-store'
 import { apiClient } from '@/shared/api/client'
@@ -67,11 +69,18 @@ export function deniedStatus(error: unknown): string | undefined {
   return data?.code?.startsWith('SUBSCRIPTION_') ? data.details?.subscriptionStatus ?? undefined : undefined
 }
 
+/** Why changes are off for the whole company, or null. The server refuses them by the same state. */
+export function useReadOnlyReason(): string | null {
+  const { data } = useCapabilities()
+  return data?.readOnly ? subscriptionErrorText('SUBSCRIPTION_READ_ONLY', data.subscriptionStatus) : null
+}
+
 export function MicroShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() ?? '/micro'
   const router = useRouter()
   const logout = useAuthStore((s) => s.logout)
   const user = useAuthStore((s) => s.user)
+  const readOnlyReason = useReadOnlyReason()
 
   // Same order as the dashboard top bar: clear local state first, then tell the server.
   const handleLogout = () => {
@@ -132,7 +141,7 @@ export function MicroShell({ children }: { children: React.ReactNode }) {
           </button>
         </div>
         <SubscriptionNotice />
-        {children}
+        <WriteBlockContext.Provider value={readOnlyReason}>{children}</WriteBlockContext.Provider>
       </main>
     </div>
   )

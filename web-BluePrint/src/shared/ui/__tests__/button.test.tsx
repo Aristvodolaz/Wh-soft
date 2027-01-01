@@ -1,5 +1,6 @@
 import React from 'react'
 import { render, screen, fireEvent } from '@testing-library/react'
+import { WriteBlockContext } from '@/shared/lib/write-block'
 import { Button } from '../button'
 
 describe('Button', () => {
@@ -60,5 +61,25 @@ describe('Button', () => {
   it('renders as submit button when type="submit"', () => {
     render(<Button type="submit">Submit</Button>)
     expect(screen.getByRole('button')).toHaveAttribute('type', 'submit')
+  })
+})
+
+describe('Button that changes data', () => {
+  const inReadOnly = (button: React.ReactElement) =>
+    render(<WriteBlockContext.Provider value="Только просмотр">{button}</WriteBlockContext.Provider>)
+
+  it('is off with the reason and keeps its name', () => {
+    inReadOnly(<Button write title="Удалить"><svg aria-hidden="true" /></Button>)
+    const button = screen.getByRole('button', { name: /^Удалить/ })
+    expect(button).toBeDisabled()
+    expect(button).toHaveAttribute('title', 'Удалить. Только просмотр')
+  })
+
+  it('a button that only reads stays on, and so does a writing one with full access', () => {
+    inReadOnly(<Button>Выгрузить</Button>)
+    render(<Button write>Создать</Button>)
+    expect(screen.getByText('Выгрузить')).toBeEnabled()
+    expect(screen.getByText('Создать')).toBeEnabled()
+    expect(screen.getByText('Создать')).not.toHaveAttribute('title')
   })
 })

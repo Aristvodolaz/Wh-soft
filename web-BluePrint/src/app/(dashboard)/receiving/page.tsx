@@ -200,7 +200,7 @@ export default function ReceivingPage() {
               ))}
             </Select>
             <div className="flex justify-end">
-              <Button type="submit">
+              <Button write type="submit">
                 Далее <ArrowRight className="h-4 w-4 ml-1" />
               </Button>
             </div>
@@ -244,7 +244,7 @@ export default function ReceivingPage() {
                   <ArrowLeft className="h-4 w-4 mr-1" /> Назад
                 </Button>
               )}
-              <Button type="submit" loading={createOrder.isPending || updateOrder.isPending}>
+              <Button write type="submit" loading={createOrder.isPending || updateOrder.isPending}>
                 {order ? 'Сохранить и продолжить' : 'Создать поставку'} <ArrowRight className="h-4 w-4 ml-1" />
               </Button>
             </div>
@@ -299,7 +299,7 @@ export default function ReceivingPage() {
                   {...addItemForm.register('requestedQuantity')}
                 />
               </div>
-              <Button type="submit" variant="secondary" loading={addItem.isPending}>
+              <Button write type="submit" variant="secondary" loading={addItem.isPending}>
                 <Plus className="h-4 w-4" />
                 Добавить товар
               </Button>
@@ -339,6 +339,7 @@ export default function ReceivingPage() {
               <ArrowLeft className="h-4 w-4 mr-1" /> Назад
             </Button>
             <Button
+              write
               onClick={onConfirm}
               disabled={order.items.length === 0}
               loading={transitions.confirm.isPending}

@@ -107,27 +107,27 @@ export function TasksTable({ tasks = [], filters, loading, readOnly, onStart, on
       render: (row: Task) => (
         <div className="flex items-center gap-1">
           {row.status === TaskStatus.PENDING && onClaim && (
-            <Button variant="ghost" size="icon-sm" title="Забронировать на себя" aria-label={`Забронировать на себя: ${row.title}`} onClick={() => onClaim(row)}>
+            <Button write variant="ghost" size="icon-sm" title="Забронировать на себя" aria-label={`Забронировать на себя: ${row.title}`} onClick={() => onClaim(row)}>
               <HandMetal className="h-4 w-4 text-warning-600" />
             </Button>
           )}
           {row.status === TaskStatus.PENDING && onAssign && (
-            <Button variant="ghost" size="icon-sm" title="Назначить сотруднику" aria-label={`Назначить сотруднику: ${row.title}`} onClick={() => onAssign(row)}>
+            <Button write variant="ghost" size="icon-sm" title="Назначить сотруднику" aria-label={`Назначить сотруднику: ${row.title}`} onClick={() => onAssign(row)}>
               <UserCheck className="h-4 w-4 text-primary-600" />
             </Button>
           )}
           {row.status === TaskStatus.ASSIGNED && (
-            <Button variant="ghost" size="icon-sm" title="Начать" aria-label={`Начать: ${row.title}`} onClick={() => onStart?.(row)}>
+            <Button write variant="ghost" size="icon-sm" title="Начать" aria-label={`Начать: ${row.title}`} onClick={() => onStart?.(row)}>
               <Play className="h-4 w-4 text-primary-600" />
             </Button>
           )}
           {row.status === TaskStatus.IN_PROGRESS && (
-            <Button variant="ghost" size="icon-sm" title="Завершить" aria-label={`Завершить: ${row.title}`} onClick={() => onComplete?.(row)}>
+            <Button write variant="ghost" size="icon-sm" title="Завершить" aria-label={`Завершить: ${row.title}`} onClick={() => onComplete?.(row)}>
               <CheckCircle className="h-4 w-4 text-success-600" />
             </Button>
           )}
           {[TaskStatus.PENDING, TaskStatus.ASSIGNED, TaskStatus.IN_PROGRESS].includes(row.status) && (
-            <Button variant="ghost" size="icon-sm" title="Отменить" aria-label={`Отменить: ${row.title}`} onClick={() => onCancel?.(row)}>
+            <Button write variant="ghost" size="icon-sm" title="Отменить" aria-label={`Отменить: ${row.title}`} onClick={() => onCancel?.(row)}>
               <XCircle className="h-4 w-4 text-danger-500" />
             </Button>
           )}

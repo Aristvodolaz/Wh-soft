@@ -99,6 +99,7 @@ export default function MyTasksPage() {
                 <div className="flex items-center gap-2 shrink-0">
                   {task.status === TaskStatus.ASSIGNED && (
                     <Button
+                      write
                       size="sm"
                       onClick={() => transitions.start.mutate(task.id)}
                       loading={transitions.start.isPending}
@@ -109,6 +110,7 @@ export default function MyTasksPage() {
                   )}
                   {task.status === TaskStatus.IN_PROGRESS && (
                     <Button
+                      write
                       size="sm"
                       variant="success"
                       onClick={() => (needsScan(task) ? setFinishing(task) : transitions.complete.mutate({ id: task.id }))}

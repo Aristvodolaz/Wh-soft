@@ -150,15 +150,15 @@ export default function LoadingPage() {
                 </Select>
                 {canEdit && (
                   <>
-                    <Button variant="secondary" onClick={() => setDialog('create')}>
+                    <Button write variant="secondary" onClick={() => setDialog('create')}>
                       <Plus aria-hidden className="h-4 w-4" /> Добавить
                     </Button>
                     {vehicle && (
                       <>
-                        <Button variant="secondary" onClick={() => setDialog('edit')}>
+                        <Button write variant="secondary" onClick={() => setDialog('edit')}>
                           <Pencil aria-hidden className="h-4 w-4" /> Изменить
                         </Button>
-                        <Button variant="ghost" onClick={() => setDialog('archive')}>
+                        <Button write variant="ghost" onClick={() => setDialog('archive')}>
                           <Trash2 aria-hidden className="h-4 w-4" /> Убрать
                         </Button>
                       </>
@@ -183,6 +183,7 @@ export default function LoadingPage() {
               />
               {canEdit && (
                 <Button
+                  write
                   disabled={!vehicle || !route.length}
                   loading={calculate.isPending && !result}
                   onClick={() => run({ dryRun: true })}

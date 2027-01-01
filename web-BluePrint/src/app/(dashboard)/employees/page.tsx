@@ -610,10 +610,10 @@ function EmployeeDetail({
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <Button size="sm" variant="ghost" onClick={onAssign}>
+            <Button write size="sm" variant="ghost" onClick={onAssign}>
               <Zap className="h-3 w-3" /> Задачу
             </Button>
-            <Button size="sm" variant="secondary" onClick={onEdit}>
+            <Button write size="sm" variant="secondary" onClick={onEdit}>
               <Pencil className="h-3 w-3" /> Редактировать
             </Button>
           </div>
@@ -845,13 +845,13 @@ export default function EmployeesPage() {
           <Button variant="secondary" onClick={() => router.push('/employees/workload')}>
             <Clock className="h-4 w-4" /> Загрузка сейчас
           </Button>
-          <Button variant="secondary" onClick={() => setAssignOpen(true)}>
+          <Button write variant="secondary" onClick={() => setAssignOpen(true)}>
             <Zap className="h-4 w-4" /> Назначить задачу
           </Button>
-          <Button variant="secondary" onClick={() => (warehouseId ? setImportOpen(true) : toast.error('Выберите склад'))}>
+          <Button write variant="secondary" onClick={() => (warehouseId ? setImportOpen(true) : toast.error('Выберите склад'))}>
             <Upload className="h-4 w-4" /> Импорт CSV
           </Button>
-          <Button onClick={() => setShowAdd(true)}>
+          <Button write onClick={() => setShowAdd(true)}>
             <Plus className="h-4 w-4" /> Добавить сотрудника
           </Button>
         </div>
@@ -955,7 +955,7 @@ export default function EmployeesPage() {
           title="Нет сотрудников"
           description="Добавьте первого сотрудника, нажав кнопку выше"
           action={
-            <Button onClick={() => setShowAdd(true)}>
+            <Button write onClick={() => setShowAdd(true)}>
               <Plus className="h-4 w-4" /> Добавить сотрудника
             </Button>
           }
@@ -1043,9 +1043,11 @@ export default function EmployeesPage() {
               render: (e) => (
                 <div className="flex items-center gap-1 justify-end">
                   <Button
+                    write
                     size="xs"
                     variant="ghost"
                     title="Назначить задачу"
+                    aria-label={`Назначить задачу: ${e.firstName} ${e.lastName}`}
                     onClick={(ev) => { ev.stopPropagation(); setAssignEmployee(e) }}
                   >
                     <Zap className="h-3.5 w-3.5 text-warning-500" />
@@ -1059,6 +1061,7 @@ export default function EmployeesPage() {
                     <BarChart2 className="h-3.5 w-3.5" />
                   </Button>
                   <Button
+                    write
                     size="xs"
                     variant="ghost"
                     aria-label={`Изменить: ${e.firstName} ${e.lastName}`}
@@ -1068,6 +1071,7 @@ export default function EmployeesPage() {
                   </Button>
                   {e.id !== ownId && (
                     <Button
+                      write
                       size="xs"
                       variant="ghost"
                       title="Доступ к складам"
@@ -1083,6 +1087,7 @@ export default function EmployeesPage() {
                   )}
                   {e.isActive ? (
                     <Button
+                      write
                       size="xs"
                       variant="ghost"
                       title="Отключить"
@@ -1093,6 +1098,7 @@ export default function EmployeesPage() {
                     </Button>
                   ) : (
                     <Button
+                      write
                       size="xs"
                       variant="secondary"
                       aria-label={`Включить: ${e.firstName} ${e.lastName}`}

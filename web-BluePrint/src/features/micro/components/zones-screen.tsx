@@ -95,7 +95,7 @@ function ZoneRacks({ zone, onPrint }: { zone: MicroZone; onPrint: (cells: MicroC
         </p>
         {add.isError && <ErrorState className="py-2" title="Стеллажи не добавлены" description={errorMessage(add.error)} />}
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" loading={add.isPending} disabled={!valid || total > MAX_CELLS}>Добавить стеллажи</Button>
+          <Button write type="submit" loading={add.isPending} disabled={!valid || total > MAX_CELLS}>Добавить стеллажи</Button>
           {items.length > 0 && (
             <Button type="button" variant="secondary" onClick={() => onPrint(items)}>
               <Printer aria-hidden="true" className="h-4 w-4" /> Этикетки ячеек
@@ -170,7 +170,7 @@ function CreateZoneForm() {
           <Input label="Код на этикетке" value={code} onChange={(e) => setCode(e.target.value)} maxLength={20} error={touched ? errors.code : undefined} />
           {create.isError && <ErrorState className="py-2" title="Зона не создана" description={errorMessage(create.error)} />}
           <div>
-            <Button type="submit" loading={create.isPending}>Создать зону</Button>
+            <Button write type="submit" loading={create.isPending}>Создать зону</Button>
           </div>
         </form>
       </CardContent>

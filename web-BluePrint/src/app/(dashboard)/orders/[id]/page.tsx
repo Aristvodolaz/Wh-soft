@@ -120,12 +120,12 @@ export default function OrderDetailPage() {
         </div>
         <div className="flex flex-wrap gap-2">
           {canManage && order.status === OrderStatus.DRAFT && (
-            <Button size="sm" onClick={() => transitions.confirm.mutate(order.id)} loading={isPending}>
+            <Button write size="sm" onClick={() => transitions.confirm.mutate(order.id)} loading={isPending}>
               Подтвердить
             </Button>
           )}
           {canPick && order.status === OrderStatus.CONFIRMED && !isInbound && (
-            <Button size="sm" onClick={() => transitions.startPicking.mutate(order.id)} loading={isPending}>
+            <Button write size="sm" onClick={() => transitions.startPicking.mutate(order.id)} loading={isPending}>
               Начать сборку
             </Button>
           )}
@@ -138,36 +138,36 @@ export default function OrderDetailPage() {
             </Link>
           )}
           {canManage && order.status === OrderStatus.IN_PICKING && pickedUnits > shippedUnits && (
-            <Button size="sm" variant="secondary" onClick={() => setConfirming('shipPartial')} loading={isPending}>
+            <Button write size="sm" variant="secondary" onClick={() => setConfirming('shipPartial')} loading={isPending}>
               Отгрузить собранное
             </Button>
           )}
           {canPick && order.status === OrderStatus.PICKED && (
-            <Button size="sm" onClick={() => transitions.startPacking.mutate(order.id)} loading={isPending}>
+            <Button write size="sm" onClick={() => transitions.startPacking.mutate(order.id)} loading={isPending}>
               Начать упаковку
             </Button>
           )}
           {canPick && order.status === OrderStatus.IN_PACKING && (
-            <Button size="sm" variant="success" onClick={() => transitions.markPacked.mutate(order.id)} loading={isPending}>
+            <Button write size="sm" variant="success" onClick={() => transitions.markPacked.mutate(order.id)} loading={isPending}>
               Упаковка завершена
             </Button>
           )}
           {canManage && (order.status === OrderStatus.PICKED || order.status === OrderStatus.PACKED) && (
-            <Button size="sm" onClick={() => setConfirming('ship')} loading={isPending}>
+            <Button write size="sm" onClick={() => setConfirming('ship')} loading={isPending}>
               Отгрузить
             </Button>
           )}
           {canManage && order.status === OrderStatus.SHIPPED && (
-            <Button size="sm" variant="success" onClick={() => transitions.deliver.mutate(order.id)} loading={isPending}>
+            <Button write size="sm" variant="success" onClick={() => transitions.deliver.mutate(order.id)} loading={isPending}>
               Доставлен
             </Button>
           )}
           {canManage && isOpen && (isPartlyDone ? (
-            <Button size="sm" variant="secondary" onClick={() => setConfirming('close')} loading={isPending}>
+            <Button write size="sm" variant="secondary" onClick={() => setConfirming('close')} loading={isPending}>
               Закрыть остаток
             </Button>
           ) : (
-            <Button size="sm" variant="danger" onClick={() => setConfirming('cancel')} loading={isPending}>
+            <Button write size="sm" variant="danger" onClick={() => setConfirming('cancel')} loading={isPending}>
               Отменить
             </Button>
           ))}
@@ -211,7 +211,7 @@ export default function OrderDetailPage() {
           <CardHeader className="flex flex-row items-center justify-between">
             <h3 className="font-semibold">Позиции ({order.items?.length ?? 0})</h3>
             {canEditItems && (
-              <Button size="sm" variant="secondary" onClick={() => setAddItemOpen(true)}>
+              <Button write size="sm" variant="secondary" onClick={() => setAddItemOpen(true)}>
                 <Plus className="h-3.5 w-3.5" />
                 Добавить
               </Button>
@@ -245,6 +245,7 @@ export default function OrderDetailPage() {
                       {canEditItems && (
                         <td className="px-2 py-2">
                           <Button
+                            write
                             variant="ghost"
                             size="icon-sm"
                             aria-label={`Удалить позицию: ${item.product?.name ?? item.productId}`}

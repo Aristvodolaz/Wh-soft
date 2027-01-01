@@ -35,7 +35,7 @@ function PickErrorsCard({ orderId }: { orderId: string }) {
       <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
         <h3 className="font-semibold">Ошибки комплектации</h3>
         {canRegister && picks.length > 0 && (
-          <Button size="sm" variant="secondary" onClick={() => setOpen(true)}>
+          <Button write size="sm" variant="secondary" onClick={() => setOpen(true)}>
             <ClipboardX className="h-3.5 w-3.5" aria-hidden="true" />
             Зарегистрировать ошибку
           </Button>
