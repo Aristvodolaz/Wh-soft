@@ -160,7 +160,13 @@ const median = (values: number[]) =>
     [...values].sort((a, b) => a - b),
     0.5,
   );
-const weekday = (day: string) => new Date(`${day}T00:00:00Z`).getUTCDay();
+/** Kept: the search for outliers asks for the same few hundred days again and again, and parsing was most of its time. */
+const weekdays = new Map<string, number>();
+function weekday(day: string): number {
+  let n = weekdays.get(day);
+  if (n === undefined) weekdays.set(day, (n = new Date(`${day}T00:00:00Z`).getUTCDay()));
+  return n;
+}
 const round = (value: number) => Math.round(value * 1000) / 1000;
 
 /**

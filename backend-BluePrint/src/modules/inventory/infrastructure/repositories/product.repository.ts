@@ -61,10 +61,11 @@ export class ProductRepository {
   }
 
   async existsBySku(sku: string, tenantId: string, excludeId?: string): Promise<boolean> {
-    // TRIM: products saved before the spaces were cut from the article.
+    // sku_trimmed: products saved before the spaces were cut from the article.
+    // A column of the database, not of the entity: an index on TRIM() is not used with row-level security (migration 250).
     const qb = this.repo
       .createQueryBuilder('p')
-      .where('TRIM(p.sku) = :sku AND p.tenant_id = :tenantId', {
+      .where('p.sku_trimmed = :sku AND p.tenant_id = :tenantId', {
         sku: sku.toUpperCase(),
         tenantId,
       });

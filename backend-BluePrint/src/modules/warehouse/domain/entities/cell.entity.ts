@@ -65,9 +65,10 @@ export class Cell extends BaseEntity {
   /** The stock is the only source: goods lie in the cell. The old column cells.is_occupied is neither read nor written. */
   @VirtualColumn({
     type: 'boolean',
+    // Without SELECT in front: only a bare EXISTS lets PostgreSQL read the stock once for a whole zone.
     query: (cell) =>
-      `SELECT EXISTS (SELECT 1 FROM inventory_items i
-                      WHERE i.cell_id = ${cell}.id AND i.tenant_id = ${cell}.tenant_id AND i.quantity > 0)`,
+      `EXISTS (SELECT 1 FROM inventory_items i
+               WHERE i.cell_id = ${cell}.id AND i.tenant_id = ${cell}.tenant_id AND i.quantity > 0)`,
   })
   isOccupied: boolean;
 
