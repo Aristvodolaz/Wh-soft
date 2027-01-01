@@ -28,6 +28,14 @@ describe('exchange client of the test adapters', () => {
     });
   });
 
+  it('repeats a clash with another change, but not a real conflict', async () => {
+    const clash = (code: string) => new Response(JSON.stringify({ code }), { status: 409 });
+    expect((await run(clash('CONCURRENT_CHANGE'), answer(200))).failed).toEqual([]);
+    expect((await run(clash('CONFLICT'), answer(200))).failed).toMatchObject([
+      { code: 'CONFLICT' },
+    ]);
+  });
+
   it('waits as long as a 429 asks: a shorter pause would use up the attempts within the same minute', async () => {
     const busy = new Response('{}', { status: 429, headers: { 'Retry-After': '1' } });
     const started = Date.now();

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { AppException } from '../../../../shared/exceptions/app.exception';
+import { isEmployeeVisible } from '../../../../shared/tenant/employee-visibility';
 import { LOCAL_TODAY, instantOf, localDay } from '../../../../shared/database/local-day';
 import { Performance, performance } from '../../domain/workforce/live';
 import { CalibratedNorm } from '../../domain/workforce/workload';
@@ -107,7 +108,7 @@ export class EmployeeCardService {
        WHERE u.tenant_id = $1 AND u.id = $2`,
       [tenantId, userId],
     );
-    if (!user) throw AppException.notFound('Employee', userId);
+    if (!user || !isEmployeeVisible(allowed, user)) throw AppException.notFound('Employee', userId);
 
     const params = [tenantId, warehouseId, userId];
     const from = instantOf(`(${LOCAL_TODAY} - ($4::int - 1))::timestamp`);

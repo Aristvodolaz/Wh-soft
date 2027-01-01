@@ -26,10 +26,10 @@ export function OfflineTaskList({
             <p className="text-xs text-neutral-500">{task.status}</p>
           </div>
           {task.status === 'ASSIGNED' ? (
-            <Button size="sm" onClick={() => onStart(task.id)}>Начать</Button>
+            <Button write size="sm" onClick={() => onStart(task.id)}>Начать</Button>
           ) : null}
           {task.status === 'IN_PROGRESS' ? (
-            <Button size="sm" onClick={() => onComplete(task.id)}>Завершить</Button>
+            <Button write size="sm" onClick={() => onComplete(task.id)}>Завершить</Button>
           ) : null}
         </div>
       ))}

@@ -60,7 +60,8 @@ async function send(
         code: answer.code ?? 'HTTP_ERROR',
         message: String(answer.message ?? res.statusText),
       };
-      if (res.status !== 429 && res.status < 500) return failure;
+      const temporary = res.status === 429 || failure.code === 'CONCURRENT_CHANGE';
+      if (!temporary && res.status < 500) return failure;
       asked = Math.min(Number(res.headers.get('Retry-After')) || 0, 120) * 1000;
     } catch {
       failure = { status: 0, code: 'NO_ANSWER', message: 'Сервер не ответил' };

@@ -159,7 +159,7 @@ export function ReceiveLine({
               Остальное не приехало, закрыть строку с недостачей {left - Number(quantity)}
             </label>
           )}
-          <Button size="sm" loading={busy} disabled={!canReceive} onClick={receive}>
+          <Button write size="sm" loading={busy} disabled={!canReceive} onClick={receive}>
             {received ? 'Принять ещё партию' : 'Принять'}
           </Button>
         </>
@@ -189,7 +189,7 @@ function ReceivedLot({
       {!receipt.placedIn && (
         <div className="flex items-end gap-3">
           <Input id={id} label="Ячейка (код или штрихкод)" value={cellCode} onChange={(e) => setCellCode(e.target.value)} />
-          <Button size="sm" variant="secondary" loading={busy} disabled={!cellCode.trim()} onClick={() => onPlace(cellCode.trim())}>
+          <Button write size="sm" variant="secondary" loading={busy} disabled={!cellCode.trim()} onClick={() => onPlace(cellCode.trim())}>
             Разместить
           </Button>
         </div>

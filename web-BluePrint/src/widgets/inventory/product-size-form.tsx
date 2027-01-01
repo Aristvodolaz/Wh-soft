@@ -53,7 +53,7 @@ export function ProductSizeForm({ product, onSaved }: { product: Product; onSave
         <input type="checkbox" name="thisSideUp" defaultChecked={product.attributes?.thisSideUp === true} />
         Нельзя класть на бок
       </label>
-      <Button type="submit" size="sm" loading={save.isPending}>Сохранить размер</Button>
+      <Button write type="submit" size="sm" loading={save.isPending}>Сохранить размер</Button>
     </form>
   )
 }

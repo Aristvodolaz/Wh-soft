@@ -118,7 +118,7 @@ export default function OrdersPage() {
                 <Truck aria-hidden className="h-4 w-4" />
                 Погрузка машины
               </Button>
-              <Button onClick={() => setCreateOpen(true)}>
+              <Button write onClick={() => setCreateOpen(true)}>
                 <Plus className="h-4 w-4" />
                 Создать заказ
               </Button>

@@ -81,7 +81,7 @@ export function StockForecast({ items, canCreate, creating, onCreate, children }
       <CardHeader className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-semibold text-[color:var(--ds-color-text-primary)]">Прогноз остатков</h2>
         {canCreate && due > 0 && (
-          <Button size="sm" loading={creating} onClick={onCreate}>{`Создать пополнения (${due})`}</Button>
+          <Button write size="sm" loading={creating} onClick={onCreate}>{`Создать пополнения (${due})`}</Button>
         )}
       </CardHeader>
       <CardContent>

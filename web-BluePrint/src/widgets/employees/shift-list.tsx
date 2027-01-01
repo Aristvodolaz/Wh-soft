@@ -46,7 +46,7 @@ export function ShiftList({ shifts, staff, canEdit, busy, onCancel }: ShiftListP
                   key: 'action',
                   header: 'Действие',
                   render: (s: PlannedShift) => (
-                    <Button size="sm" variant="secondary" onClick={() => setAsked(s)}>
+                    <Button write size="sm" variant="secondary" onClick={() => setAsked(s)}>
                       {isRunning(s) ? 'Завершить' : 'Отменить'}
                     </Button>
                   ),

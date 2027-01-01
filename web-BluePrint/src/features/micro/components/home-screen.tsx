@@ -3,12 +3,14 @@
 import Link from 'next/link'
 import { ArrowDownToLine, ArrowUpFromLine, PackagePlus, AlertTriangle, Boxes, XCircle } from 'lucide-react'
 import { Button, Card, CardContent, CardHeader, EmptyState, ErrorState, KpiCard, Skeleton } from '@/shared/ui'
+import { useWriteBlock } from '@/shared/lib/write-block'
 import { useSummary } from '../api/use-micro'
 import { formatDateTime, operationLabel, signedQuantity } from '../lib/format'
 import { linkButtonClass, linkButtonSecondaryClass, PageHeader } from './page-header'
 
 export function HomeScreen() {
   const { data, isLoading, isError, refetch } = useSummary()
+  const readOnly = !!useWriteBlock()
 
   return (
     <>
@@ -16,7 +18,7 @@ export function HomeScreen() {
         title={data?.organizationName ?? 'Главная'}
         description="Сводка по товарам и последним операциям"
         actions={
-          <>
+          !readOnly && <>
             <Link href="/micro/inventory/new" className={linkButtonClass}>
               <PackagePlus aria-hidden="true" className="h-4 w-4" /> Новый товар
             </Link>

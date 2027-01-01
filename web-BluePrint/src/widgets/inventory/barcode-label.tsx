@@ -6,8 +6,8 @@ import JsBarcode from 'jsbarcode'
 interface BarcodeLabelProps {
   /** Cell code (e.g. "A-01-02-03") */
   code: string
-  /** 12-digit numeric barcode — auto-derived from code if omitted */
-  barcode?: string
+  /** Stored barcode of the cell; without one the label carries the code */
+  barcode?: string | null
   /** Display label below the barcode */
   label?: string
   width?: number
@@ -17,27 +17,7 @@ interface BarcodeLabelProps {
   svgProps?: Record<string, string>
 }
 
-/**
- * Converts any string to a 12-digit numeric string suitable for EAN-13.
- * EAN-13 = 12 data digits + 1 check digit (JsBarcode computes check digit).
- */
-function toEan12(input: string): string {
-  // If already 12 digits, use as-is
-  if (/^\d{12}$/.test(input)) return input
-
-  // If already 13 digits (EAN-13), drop last digit (check digit)
-  if (/^\d{13}$/.test(input)) return input.slice(0, 12)
-
-  // Derive a stable 12-digit number from the string using a simple hash
-  let hash = 0
-  for (let i = 0; i < input.length; i++) {
-    hash = (hash * 31 + input.charCodeAt(i)) & 0x7fffffff
-  }
-  // Prefix with 200 (GS1 internal-use prefix) + 9-digit hash
-  const numeric = '200' + String(hash).padStart(9, '0')
-  return numeric.slice(0, 12)
-}
-
+/** The scan looks the cell up by its stored barcode, else by its code: the label must carry exactly that text. */
 export function BarcodeLabel({
   code,
   barcode,
@@ -48,37 +28,27 @@ export function BarcodeLabel({
   svgProps,
 }: BarcodeLabelProps) {
   const svgRef = useRef<SVGSVGElement>(null)
-  const ean12 = toEan12(barcode ?? code)
+  const value = barcode || code
+  // Code 128 has no Cyrillic.
+  const printable = /^[\x20-\x7e]+$/.test(value)
 
   useEffect(() => {
-    if (!svgRef.current) return
+    if (!svgRef.current || !printable) return
+    const draw = (format: string) =>
+      JsBarcode(svgRef.current, value, { format, width, height, displayValue: true, fontSize: 11, textMargin: 2, margin: 6 })
     try {
-      JsBarcode(svgRef.current, ean12, {
-        format: 'EAN13',
-        width,
-        height,
-        displayValue: true,
-        fontSize: 11,
-        textMargin: 2,
-        margin: 6,
-      })
+      draw(/^\d{13}$/.test(value) ? 'EAN13' : 'CODE128')
     } catch {
-      // Fallback — render code128 if EAN13 fails
-      JsBarcode(svgRef.current, code, {
-        format: 'CODE128',
-        width,
-        height,
-        displayValue: true,
-        fontSize: 11,
-        textMargin: 2,
-        margin: 6,
-      })
+      draw('CODE128') // thirteen digits with another check digit
     }
-  }, [ean12, code, width, height])
+  }, [value, printable, width, height])
 
   return (
     <div className={['flex flex-col items-center gap-1', className].join(' ')}>
-      <svg ref={svgRef} {...svgProps} />
+      <svg ref={svgRef} className="h-auto max-w-full" {...svgProps} />
+      {!printable && (
+        <p className="text-center text-xs text-danger-700 dark:text-danger-400">Штрихкода нет: в коде ячейки нужны латинские буквы и цифры</p>
+      )}
       {label && (
         <p className="text-xs font-mono text-neutral-600 text-center leading-tight">{label}</p>
       )}

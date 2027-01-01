@@ -26,6 +26,7 @@ import { UNIT_LABEL } from '@/features/micro/lib/format'
 import { formatDate } from '@/shared/lib/format'
 import { listTotal } from '@/shared/lib/all-pages'
 import { parseRow } from '@/shared/lib/parse-row'
+import { useWriteBlock } from '@/shared/lib/write-block'
 import { useHasRole } from '@/shared/hooks/use-permissions'
 import { Role } from '@/entities/auth/types'
 import { useQueryClient } from '@tanstack/react-query'
@@ -45,6 +46,7 @@ export default function ProductsPage() {
   const createProduct = useCreateProduct()
   const updateProduct = useUpdateProduct()
   const queryClient = useQueryClient()
+  const blocked = useWriteBlock()
   const canEdit = useHasRole(Role.SUPER_ADMIN, Role.WAREHOUSE_ADMIN, Role.MANAGER)
   // One form for a new product and for the edited one.
   const [formOpen, setFormOpen] = useState(false)
@@ -112,11 +114,11 @@ export default function ProductsPage() {
           </Link>
           {canEdit && (
             <>
-              <Button variant="secondary" onClick={() => setImportOpen(true)}>
+              <Button write variant="secondary" onClick={() => setImportOpen(true)}>
                 <Upload className="h-4 w-4" />
                 Импорт CSV
               </Button>
-              <Button onClick={() => openForm(null)}>
+              <Button write onClick={() => openForm(null)}>
                 <Plus className="h-4 w-4" />
                 Добавить товар
               </Button>
@@ -134,7 +136,7 @@ export default function ProductsPage() {
           products={products}
           loading={isLoading}
           onSelect={setSelected}
-          onEdit={canEdit ? openForm : undefined}
+          onEdit={canEdit && !blocked ? openForm : undefined}
         />
       )}
 

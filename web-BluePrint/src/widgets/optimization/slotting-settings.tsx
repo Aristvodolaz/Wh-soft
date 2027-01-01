@@ -72,7 +72,7 @@ export function SlottingSettings({ settings: s, canEdit, saving, onSave }: Slott
     <Card>
       <CardHeader className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-semibold text-[color:var(--ds-color-text-primary)]">Правила размещения</h2>
-        {canEdit && <Button size="sm" variant="secondary" onClick={() => setEditing(true)}>Настроить</Button>}
+        {canEdit && <Button write size="sm" variant="secondary" onClick={() => setEditing(true)}>Настроить</Button>}
       </CardHeader>
       <CardContent>
         <ul className="space-y-1 text-sm text-[color:var(--ds-color-text-secondary)]">

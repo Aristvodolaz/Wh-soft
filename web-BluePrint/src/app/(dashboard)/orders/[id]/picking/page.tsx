@@ -16,12 +16,14 @@ import { ordersApi } from '@/features/orders/api/orders-api'
 import { PickProgress } from './pick-progress'
 import { errorMessage, UNIT_LABEL } from '@/features/micro/lib/format'
 import toast from 'react-hot-toast'
+import { useWriteBlock } from '@/shared/lib/write-block'
 import { cn } from '@/shared/lib/cn'
 
 export default function PickingPage() {
   const { id } = useParams<{ id: string }>()
   const orderQuery = useOrder(id)
   const { data: order, isLoading, refetch } = orderQuery
+  const blocked = useWriteBlock()
   const [scanError, setScanError] = useState<string | null>(null)
 
   if (isLoading) return <FullPageSpinner />
@@ -103,10 +105,14 @@ export default function PickingPage() {
       </Card>
 
       {/* Scanner */}
-      <BarcodeScanner
-        label="Сканировать товар"
-        onScan={onScan}
-      />
+      {blocked ? (
+        <p className="text-sm text-[color:var(--ds-color-status-warning-text)]">{blocked}</p>
+      ) : (
+        <BarcodeScanner
+          label="Сканировать товар"
+          onScan={onScan}
+        />
+      )}
 
       {scanError && <p className="text-sm text-danger-700 dark:text-danger-400">{scanError}</p>}
 
