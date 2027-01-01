@@ -220,7 +220,18 @@ describePg('list pages (PostgreSQL, migrated schema)', () => {
         `INSERT INTO cells (tenant_id, warehouse_id, zone_id, code) SELECT $1, $2, $3, 'P-' || n FROM generate_series(1, 2000) n`,
         [tenantId, warehouseId, zoneId],
       );
-      await runner.query(`ANALYZE cells`);
+      // Enough rows for the choice of an index not to be a matter of chance.
+      await runner.query(
+        `INSERT INTO products (tenant_id, sku, name) SELECT $1, 'P-' || n, 'P' FROM generate_series(1, 2000) n`,
+        [tenantId],
+      );
+      await runner.query(
+        `INSERT INTO inventory_movements (tenant_id, warehouse_id, product_id, inventory_item_id, type, status, quantity, created_at)
+         SELECT tenant_id, $2, product_id, id, 'INBOUND', 'COMPLETED', 1, now() - n * interval '1 hour'
+         FROM inventory_items, generate_series(1, 300) n WHERE tenant_id = $1`,
+        [tenantId, warehouseId],
+      );
+      await runner.query(`ANALYZE cells, products, inventory_movements`);
       await runner.query(`CREATE ROLE ${role}`);
       await runner.query(`GRANT SELECT ON ALL TABLES IN SCHEMA public TO ${role}`);
       await runner.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId]);
