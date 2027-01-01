@@ -7,6 +7,7 @@ import type {
 } from '@/entities/task/types'
 import toast from 'react-hot-toast'
 import { errorMessage } from '@/features/micro/lib/format'
+import { announceOnce } from '@/shared/lib/announce-once'
 import { allPages } from '@/shared/lib/all-pages'
 
 export const taskKeys = {
@@ -93,7 +94,10 @@ export function useTaskTransition() {
 
   const complete = useMutation({
     mutationFn: (dto: CompleteTaskDto & { id: string }) => tasksApi.complete(dto),
-    onSuccess: (data) => { invalidate(data.id); toast.success('Задача выполнена') },
+    onSuccess: (data) => {
+      invalidate(data.id)
+      if (announceOnce(`task.completed:${data.id}`)) toast.success('Задача выполнена')
+    },
     onError: (error) => toast.error(errorMessage(error)),
   })
 

@@ -210,7 +210,7 @@ export default function InventoryAuditPage() {
             Сбросить
           </Button>
           {discrepancies.length > 0 && (
-            <Button onClick={() => setConfirming(true)} loading={submitting}>
+            <Button write onClick={() => setConfirming(true)} loading={submitting}>
               <CheckCircle2 className="h-4 w-4" />
               Применить корректировки ({discrepancies.length})
             </Button>

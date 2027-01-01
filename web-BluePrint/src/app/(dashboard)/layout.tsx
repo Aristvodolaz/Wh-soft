@@ -3,7 +3,8 @@
 import { useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { useAuthStore } from '@/features/auth/store/auth-store'
-import { SubscriptionNotice } from '@/features/micro/components/micro-shell'
+import { SubscriptionNotice, useReadOnlyReason } from '@/features/micro/components/micro-shell'
+import { WriteBlockContext } from '@/shared/lib/write-block'
 import { AppLayout } from '@/widgets/layout/app-layout'
 import { FullPageSpinner } from '@/shared/ui/spinner'
 
@@ -26,9 +27,16 @@ export default function DashboardLayout({
   }
 
   return (
-    <AppLayout>
-      <SubscriptionNotice bannerOnly />
-      {children}
-    </AppLayout>
+    <ReadOnlyAware>
+      <AppLayout>
+        <SubscriptionNotice bannerOnly />
+        {children}
+      </AppLayout>
+    </ReadOnlyAware>
   )
+}
+
+/** Mounted only for a signed-in user: the state is read from the server. */
+function ReadOnlyAware({ children }: { children: React.ReactNode }) {
+  return <WriteBlockContext.Provider value={useReadOnlyReason()}>{children}</WriteBlockContext.Provider>
 }

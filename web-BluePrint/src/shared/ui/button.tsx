@@ -1,6 +1,7 @@
 import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from '@/shared/lib/cn'
 import { Loader2 } from 'lucide-react'
+import { useWriteBlock } from '@/shared/lib/write-block'
 import { forwardRef, type ButtonHTMLAttributes } from 'react'
 
 /** Also for a link that looks like a button: a button inside a link is two controls in one. */
@@ -43,15 +44,22 @@ interface ButtonProps
   extends ButtonHTMLAttributes<HTMLButtonElement>,
     VariantProps<typeof buttonVariants> {
   loading?: boolean
+  /** The action changes company data: off, with the reason, while the subscription allows only reading. */
+  write?: boolean
 }
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant, size, loading, disabled, children, ...props }, ref) => {
+  ({ className, variant, size, loading, disabled, write, title, children, ...props }, ref) => {
+    const reason = useWriteBlock()
+    const blocked = write ? reason : null
+    // The own title stays first: an icon button may have no other name.
+    const hint = blocked && title ? `${title}. ${blocked}` : blocked ?? title
     return (
       <button
         ref={ref}
         className={cn(buttonVariants({ variant, size }), className)}
-        disabled={disabled || loading}
+        disabled={disabled || loading || !!blocked}
+        title={hint}
         aria-busy={loading || undefined}
         {...props}
       >

@@ -71,7 +71,7 @@ function QrModal({ zone, onClose }: { zone: Zone; onClose: () => void }) {
     if (!win) return
     win.document.write(`
       <html><head><title>QR — ${escapeHtml(zone.code)}</title>
-      <style>body{display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;font-family:monospace}
+      <style>body{margin:0;display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;font-family:monospace}
       img{width:200px;height:200px}h2{margin:8px 0 4px}p{color:#666;font-size:12px;margin:0}</style></head>
       <body><img src="${dataUrl}"/><h2>${escapeHtml(zone.name)}</h2><p>${escapeHtml(zone.code)}</p></body></html>
     `)
@@ -98,7 +98,7 @@ function QrModal({ zone, onClose }: { zone: Zone; onClose: () => void }) {
   )
 }
 
-// ─── EAN-13 Print Modal ────────────────────────────────────────────────────────
+// ─── Cell labels print modal ────────────────────────────────────────────────────────
 
 interface PrintModalProps {
   cells: Cell[]
@@ -153,7 +153,7 @@ function CellPrintModal({ cells, zoneName, onClose }: PrintModalProps) {
       <html>
       <head>
         <meta charset="utf-8">
-        <title>EAN-13 — ${escapeHtml(zoneName)}</title>
+        <title>Штрихкоды ячеек — ${escapeHtml(zoneName)}</title>
         <style>
           * { box-sizing: border-box; margin: 0; padding: 0; }
           body { font-family: monospace; padding: 12px; }
@@ -172,7 +172,7 @@ function CellPrintModal({ cells, zoneName, onClose }: PrintModalProps) {
             padding: 6px;
             page-break-inside: avoid;
           }
-          .label svg { width: 100%; max-width: 160px; }
+          .label svg { width: 100%; max-width: 240px; height: auto; }
           .code { font-size: 9px; color: #555; margin-top: 3px; text-align: center; }
           @media print {
             body { padding: 4mm; }
@@ -181,7 +181,7 @@ function CellPrintModal({ cells, zoneName, onClose }: PrintModalProps) {
         </style>
       </head>
       <body>
-        <h2>Штрихкоды ячеек EAN-13 — ${escapeHtml(zoneName)} (${toPrint.length} шт.)</h2>
+        <h2>Штрихкоды ячеек — ${escapeHtml(zoneName)} (${toPrint.length} шт.)</h2>
         <div class="grid">${labels}</div>
         <script>window.onload = () => window.print()<\/script>
       </body>
@@ -221,6 +221,7 @@ function CellPrintModal({ cells, zoneName, onClose }: PrintModalProps) {
               <button
                 key={n}
                 onClick={() => setCols(n)}
+                aria-pressed={cols === n}
                 className={[
                   'w-7 h-7 rounded text-xs font-medium border transition-colors',
                   cols === n
@@ -245,6 +246,7 @@ function CellPrintModal({ cells, zoneName, onClose }: PrintModalProps) {
               <button
                 key={cell.id}
                 onClick={() => toggle(cell.id)}
+                aria-pressed={isOn}
                 className={[
                   'flex flex-col items-center border rounded-lg p-2 transition-all bg-white dark:bg-neutral-800',
                   isOn
@@ -292,6 +294,7 @@ function ZoneCellsButton({
   label,
   title,
   icon,
+  write,
   onLoaded,
 }: {
   warehouseId: string
@@ -299,6 +302,7 @@ function ZoneCellsButton({
   label: string
   title: string
   icon: React.ReactNode
+  write?: boolean
   onLoaded: (cells: Cell[]) => void
 }) {
   const [enabled, setEnabled] = useState(false)
@@ -315,6 +319,7 @@ function ZoneCellsButton({
 
   return (
     <Button
+      write={write}
       size="xs"
       variant="secondary"
       onClick={handleClick}
@@ -428,7 +433,7 @@ export default function WarehousePage() {
             Зоны склада {!zLoading && zones && `(${zones.length})`}
           </h2>
           {canEdit && (
-            <Button size="sm" onClick={() => setZoneOpen(true)}>
+            <Button write size="sm" onClick={() => setZoneOpen(true)}>
               <Plus className="h-4 w-4" />
               Добавить зону
             </Button>
@@ -465,6 +470,7 @@ export default function WarehousePage() {
                 <div className="flex gap-2 flex-wrap">
                   {canEdit && (
                     <Button
+                      write
                       size="xs"
                       variant="secondary"
                       onClick={() => { setCellsOpen(zone); cellsForm.reset() }}
@@ -485,7 +491,7 @@ export default function WarehousePage() {
                     warehouseId={id}
                     zone={zone}
                     label="ШК"
-                    title="Печать EAN-13 штрихкодов ячеек"
+                    title="Печать штрихкодов ячеек"
                     icon={<Barcode className="h-3 w-3" />}
                     onLoaded={(cells) => setPrintState({ cells, zoneName: zone.name })}
                   />
@@ -493,6 +499,7 @@ export default function WarehousePage() {
                     <ZoneCellsButton
                       warehouseId={id}
                       zone={zone}
+                      write
                       label="Размеры"
                       title="Размеры и пределы ячеек"
                       icon={<Ruler className="h-3 w-3" />}
@@ -501,11 +508,12 @@ export default function WarehousePage() {
                   )}
                   {canEdit && (
                     <>
-                      <Button size="xs" variant="secondary" aria-label={`Изменить зону: ${zone.name}`} onClick={() => setEditZone(zone)}>
+                      <Button write size="xs" variant="secondary" aria-label={`Изменить зону: ${zone.name}`} onClick={() => setEditZone(zone)}>
                         <Pencil aria-hidden className="h-3 w-3" />
                         Изменить
                       </Button>
                       <Button
+                        write
                         size="xs"
                         variant="secondary"
                         aria-label={`Удалить зону: ${zone.name}`}
@@ -655,7 +663,7 @@ export default function WarehousePage() {
         />
       )}
 
-      {/* EAN-13 Print Modal */}
+      {/* Cell labels print modal */}
       {printState && (
         <CellPrintModal
           cells={printState.cells}

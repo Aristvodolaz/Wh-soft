@@ -74,7 +74,7 @@ export function CreateProductScreen() {
         <Input label="Начальный остаток" inputMode="numeric" value={opening} onChange={(e) => setOpening(e.target.value)} error={touched ? errors.opening : undefined} helperText={FRACTIONAL_NOTICE} />
         <Input label="Порог «мало» (необязательно)" inputMode="numeric" value={threshold} onChange={(e) => setThreshold(e.target.value)} error={touched ? errors.threshold : undefined} helperText="Когда остаток не больше порога, товар помечается как «Мало»." />
         {create.isError && <ErrorState className="py-2" title="Товар не создан" description={errorMessage(create.error)} />}
-        <Button type="submit" size="lg" loading={create.isPending}>Создать товар</Button>
+        <Button write type="submit" size="lg" loading={create.isPending}>Создать товар</Button>
       </form>
     </>
   )

@@ -69,7 +69,7 @@ export function WarehouseTable({ warehouses = [], loading, onEdit }: WarehouseTa
             <Eye className="h-4 w-4" />
           </Link>
           {onEdit && (
-            <Button variant="ghost" size="icon-sm" title="Изменить" aria-label={`Изменить склад ${row.name}`} onClick={() => onEdit(row)}>
+            <Button write variant="ghost" size="icon-sm" title="Изменить" aria-label={`Изменить склад ${row.name}`} onClick={() => onEdit(row)}>
               <Pencil className="h-4 w-4" />
             </Button>
           )}

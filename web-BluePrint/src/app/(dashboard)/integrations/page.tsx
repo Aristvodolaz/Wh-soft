@@ -97,7 +97,7 @@ export default function IntegrationsPage() {
             <option value="read">Только чтение</option>
             <option value="write">Чтение и запись</option>
           </Select>
-          <Button type="submit" disabled={create.isPending || name.trim().length < 2}>Создать ключ</Button>
+          <Button write type="submit" disabled={create.isPending || name.trim().length < 2}>Создать ключ</Button>
         </form>
         {create.isError && <p role="alert" className="text-sm text-danger-700 dark:text-danger-400">{serverMessage(create.error)}</p>}
         <Table<IntegrationKey>

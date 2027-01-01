@@ -124,6 +124,7 @@ export default function TasksPage() {
           )}
           {canManage && selectedWarehouseId && (
             <Button
+              write
               variant="secondary"
               size="sm"
               onClick={() => autoAssign.mutate({ warehouseId: selectedWarehouseId })}
@@ -134,7 +135,7 @@ export default function TasksPage() {
             </Button>
           )}
           {canManage && (
-            <Button onClick={() => setCreateOpen(true)}>
+            <Button write onClick={() => setCreateOpen(true)}>
               <Plus className="h-4 w-4" />
               Создать задачу
             </Button>

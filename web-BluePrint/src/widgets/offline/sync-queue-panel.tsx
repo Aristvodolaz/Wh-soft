@@ -1,5 +1,6 @@
 'use client'
 
+import { useWriteBlock } from '@/shared/lib/write-block'
 import type { OutboxEntry } from '@/shared/lib/offline/types'
 
 function label(entry: OutboxEntry): string {
@@ -16,6 +17,7 @@ export function SyncQueuePanel({
   entries: OutboxEntry[]
   onRetry: (opId: string) => void
 }) {
+  const blocked = useWriteBlock()
   if (!entries.length) return null
   return (
     <div className="rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 p-4 space-y-2">
@@ -29,7 +31,7 @@ export function SyncQueuePanel({
               {entry.lastError ? <span className="text-neutral-500"> · {entry.lastError.message}</span> : null}
             </span>
             {entry.status === 'REJECTED' ? (
-              <button type="button" className="text-primary-600 hover:underline" onClick={() => onRetry(entry.opId)}>
+              <button type="button" disabled={!!blocked} title={blocked ?? undefined} className="text-primary-600 hover:underline disabled:cursor-not-allowed disabled:opacity-[var(--ds-opacity-disabled)]" onClick={() => onRetry(entry.opId)}>
                 Повторить
               </button>
             ) : null}

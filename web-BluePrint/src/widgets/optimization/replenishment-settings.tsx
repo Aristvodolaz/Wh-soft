@@ -44,7 +44,7 @@ export function ReplenishmentSettings({ settings, canEdit, saving, onSave }: Rep
           <h2 className="text-lg font-semibold text-[color:var(--ds-color-text-primary)]">Автоматическое пополнение</h2>
           <Badge variant={works ? 'active' : 'draft'}>{works ? 'Включено' : 'Выключено'}</Badge>
         </div>
-        {canEdit && <Button size="sm" variant="secondary" onClick={() => setEditing(true)}>Настроить</Button>}
+        {canEdit && <Button write size="sm" variant="secondary" onClick={() => setEditing(true)}>Настроить</Button>}
       </CardHeader>
       <CardContent>
         <p className="text-sm text-[color:var(--ds-color-text-secondary)]">

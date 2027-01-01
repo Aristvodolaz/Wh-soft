@@ -64,13 +64,13 @@ export default function WorkloadPage() {
             </Link>
             {canEdit && live.data && (
               <>
-                <Button variant="secondary" onClick={() => setOpen('distribution')} disabled={!live.data.unassignedTasks}>
+                <Button write variant="secondary" onClick={() => setOpen('distribution')} disabled={!live.data.unassignedTasks}>
                   <Shuffle aria-hidden className="h-4 w-4" /> Распределить задания
                 </Button>
-                <Button variant="secondary" onClick={() => setOpen('staff')}>
+                <Button write variant="secondary" onClick={() => setOpen('staff')}>
                   <Users aria-hidden className="h-4 w-4" /> Сотрудники склада
                 </Button>
-                <Button onClick={() => setOpen('shift')}>
+                <Button write onClick={() => setOpen('shift')}>
                   <CalendarPlus aria-hidden className="h-4 w-4" /> Назначить смену
                 </Button>
               </>

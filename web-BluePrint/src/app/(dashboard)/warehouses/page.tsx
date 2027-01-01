@@ -100,7 +100,7 @@ export default function WarehousesPage() {
           </p>
         </div>
         {canEdit && (
-          <Button onClick={() => setCreateOpen(true)}>
+          <Button write onClick={() => setCreateOpen(true)}>
             <Plus className="h-4 w-4" />
             Добавить склад
           </Button>

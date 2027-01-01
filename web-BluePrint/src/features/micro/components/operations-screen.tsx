@@ -112,7 +112,7 @@ function Operations() {
             </Select>
           )}
           <Input label="Комментарий (необязательно)" value={comment} onChange={(e) => setComment(e.target.value)} maxLength={200} />
-          <Button type="submit" size="lg">Проверить</Button>
+          <Button write type="submit" size="lg">Проверить</Button>
         </form>
       ) : step === 'confirm' && product && qty !== null ? (
         <section aria-label="Подтверждение" className="flex max-w-lg flex-col gap-4">
@@ -124,7 +124,7 @@ function Operations() {
           {mode === 'issue' && <p className="text-sm">Причина: {reason}</p>}
           {command.isError && <ErrorState className="py-2" title="Операция не выполнена" description={errorMessage(command.error)} />}
           <div className="flex gap-2">
-            <Button size="lg" loading={command.isPending} onClick={confirm}>Подтвердить</Button>
+            <Button write size="lg" loading={command.isPending} onClick={confirm}>Подтвердить</Button>
             <Button size="lg" variant="secondary" disabled={command.isPending} onClick={() => setStep('edit')}>Назад</Button>
           </div>
         </section>

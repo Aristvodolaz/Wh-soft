@@ -3,6 +3,7 @@
 import { useEffect, useRef, useCallback, useState } from 'react'
 import { io } from 'socket.io-client'
 import { refreshAccessToken } from '@/shared/api/interceptors'
+import { announceOnce } from '@/shared/lib/announce-once'
 import { useAuthStore } from '@/features/auth/store/auth-store'
 import { RealtimeSession, type WireEvent } from './realtime-session'
 
@@ -113,7 +114,13 @@ function sharedSession(): RealtimeSession {
       }
     },
     `${HTTP_BASE}/ws`,
-    (event) => listeners.forEach((fn) => fn(event as WmsEvent)),
+    (event) => {
+      const taskId = event.type === 'task.completed' && event.payload?.taskId
+      // This tab has already told about it, by the answer to its own request: only the data is read again.
+      const told = taskId && !announceOnce(`task.completed:${taskId}`)
+      const shown = (told ? { ...event, type: 'tasks.changed' } : event) as WmsEvent
+      listeners.forEach((fn) => fn(shown))
+    },
   )
   return session
 }

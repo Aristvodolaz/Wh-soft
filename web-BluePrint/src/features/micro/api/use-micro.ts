@@ -26,7 +26,9 @@ export const useHistory = (productId?: string) =>
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   })
 
-export const useCapabilities = () => useQuery({ queryKey: microKeys.capabilities, queryFn: microApi.capabilities })
+/** Asked again every minute: a trial ends, or access comes back, while the page stays open. */
+export const useCapabilities = () =>
+  useQuery({ queryKey: microKeys.capabilities, queryFn: microApi.capabilities, refetchInterval: 60_000 })
 
 export const useZones = () => useQuery({ queryKey: microKeys.zones, queryFn: microApi.listZones })
 

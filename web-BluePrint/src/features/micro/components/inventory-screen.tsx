@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useState } from 'react'
 import { FileSpreadsheet, PackagePlus } from 'lucide-react'
 import { Button, Card, CardContent, CardHeader, EmptyState, ErrorState, ProductListItem, QueryError, SearchInput, Skeleton, StockLevel } from '@/shared/ui'
+import { useWriteBlock } from '@/shared/lib/write-block'
 import { useHistory, useProducts } from '../api/use-micro'
 import type { MicroProduct } from '../api/micro-api'
 import { formatDateTime, operationLabel, signedQuantity, STATUS_LABEL, UNIT_LABEL } from '../lib/format'
@@ -11,6 +12,7 @@ import { exportProductsXlsx } from '../lib/export-xlsx'
 import { linkButtonClass, linkButtonSecondaryClass, PageHeader } from './page-header'
 
 function Details({ product }: { product: MicroProduct }) {
+  const readOnly = !!useWriteBlock()
   const history = useHistory(product.id)
   const recent = history.data?.pages[0]?.items.slice(0, 5) ?? []
   const unit = UNIT_LABEL[product.unit] ?? product.unit
@@ -34,10 +36,10 @@ function Details({ product }: { product: MicroProduct }) {
           <dt className="text-[color:var(--ds-color-text-secondary)]">Статус</dt>
           <dd>{STATUS_LABEL[product.status]}</dd>
         </dl>
-        <div className="flex gap-2">
+        {!readOnly && <div className="flex gap-2">
           <Link href={`/micro/operations?type=receive&productId=${product.id}`} className={linkButtonClass}>Приход</Link>
           <Link href={`/micro/operations?type=issue&productId=${product.id}`} className={linkButtonSecondaryClass}>Расход</Link>
-        </div>
+        </div>}
         <h3 className="mt-2 font-medium">Последние операции</h3>
         {history.isLoading ? (
           <Skeleton className="h-12 w-full" />
@@ -61,6 +63,7 @@ function Details({ product }: { product: MicroProduct }) {
 }
 
 export function InventoryScreen() {
+  const readOnly = !!useWriteBlock()
   const [search, setSearch] = useState('')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const { data, isLoading, isError, refetch } = useProducts(search)
@@ -90,9 +93,9 @@ export function InventoryScreen() {
             <button type="button" onClick={exportAll} disabled={exporting} className={linkButtonSecondaryClass}>
               <FileSpreadsheet aria-hidden="true" className="h-4 w-4" /> {exporting ? 'Выгрузка…' : 'Выгрузить XLSX'}
             </button>
-            <Link href="/micro/inventory/new" className={linkButtonClass}>
+            {!readOnly && <Link href="/micro/inventory/new" className={linkButtonClass}>
               <PackagePlus aria-hidden="true" className="h-4 w-4" /> Создать товар
-            </Link>
+            </Link>}
           </>
         }
       />

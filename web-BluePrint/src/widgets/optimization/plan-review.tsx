@@ -106,7 +106,7 @@ export function PlanReview({ plan, canApply, applying, onApply }: PlanReviewProp
         <CardHeader className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-lg font-semibold text-[color:var(--ds-color-text-primary)]">Предлагаемые перемещения</h2>
           {canApply && plan.applicable > 0 && (
-            <Button size="sm" onClick={() => setConfirming(true)}>{`Создать задания (${plan.applicable})`}</Button>
+            <Button write size="sm" onClick={() => setConfirming(true)}>{`Создать задания (${plan.applicable})`}</Button>
           )}
         </CardHeader>
         <CardContent>

@@ -106,7 +106,7 @@ export default function StockCountsPage() {
           {zonesQuery.data?.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}
         </Select>
         {canCount && (
-          <Button disabled={!warehouseId} loading={command.isPending} onClick={create}>
+          <Button write disabled={!warehouseId} loading={command.isPending} onClick={create}>
             Открыть ведомость
           </Button>
         )}
@@ -238,10 +238,11 @@ function Sheet({ warehouseId, id, onClose }: { warehouseId: string; id: string; 
         <div className="flex flex-wrap gap-2">
           {open && (
             <>
-              <Button size="sm" disabled={!entries.length} loading={command.isPending} onClick={() => run({ action: 'entries', id, entries }, 'Пересчёт записан')}>
+              <Button write size="sm" disabled={!entries.length} loading={command.isPending} onClick={() => run({ action: 'entries', id, entries }, 'Пересчёт записан')}>
                 Записать ({entries.length})
               </Button>
               <Button
+                write
                 size="sm"
                 variant="success"
                 disabled={!complete || entries.length > 0}
@@ -250,7 +251,7 @@ function Sheet({ warehouseId, id, onClose }: { warehouseId: string; id: string; 
               >
                 Закрыть ведомость
               </Button>
-              <Button size="sm" variant="danger" loading={command.isPending} onClick={() => setCancelling(true)}>
+              <Button write size="sm" variant="danger" loading={command.isPending} onClick={() => setCancelling(true)}>
                 Отменить ведомость
               </Button>
             </>
