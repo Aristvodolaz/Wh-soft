@@ -18,10 +18,12 @@ describe('WebSocket isolation', () => {
   let rowChange: (change: RowChange) => void;
   let accessChange: (userId: string) => void;
   const dataSource = { query: jest.fn() };
+  const readAccess = async (sid: string): Promise<unknown> => access[sid] ?? null;
+  const findOpenAccess = jest.fn(readAccess);
   const gateway = new WmsWebSocketGateway(
     { verifyAsync: async (token: string) => JSON.parse(token) } as never,
     { get: () => 'secret' } as never,
-    { findOpenAccess: async (sid: string) => access[sid] ?? null } as never,
+    { findOpenAccess } as never,
     dataSource as never,
     undefined,
     {
@@ -54,6 +56,7 @@ describe('WebSocket isolation', () => {
 
   let clients: Record<'allA' | 'wh1A' | 'noneA' | 'allB', Client>;
   beforeEach(async () => {
+    findOpenAccess.mockImplementation(readAccess);
     gateway.afterInit();
     clients = {
       allA: await connect('all-a', A, {}),
@@ -144,6 +147,27 @@ describe('WebSocket isolation', () => {
     rowChange({ table: 'orders', tenantId: A, warehouseId: 'wh-2' });
     expect(clients.wh1A.got).toHaveLength(1);
     expect(clients.allA.disconnect).not.toHaveBeenCalled();
+  });
+
+  it('an older answer that comes last does not bring the old warehouses back', async () => {
+    const answers: Array<(row: unknown) => void> = [];
+    findOpenAccess.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
+    const checks = [gateway.recheckAccess('wh1-a'), gateway.recheckAccess('wh1-a')];
+    answers[1]({ ...ACCESS, read_warehouse_ids: ['wh-2'] });
+    answers[0]({ ...ACCESS, read_warehouse_ids: ['wh-1'] });
+    await Promise.all(checks);
+    rowChange({ table: 'orders', tenantId: A, warehouseId: 'wh-1' });
+    expect(clients.wh1A.got).toEqual([]);
+  });
+
+  it('50 users changed at once cost one read per open socket', async () => {
+    const ids = Array.from({ length: 50 }, (_, n) => `mass-${n}`);
+    const open = await Promise.all(ids.map((id) => connect(id, A, {})));
+    findOpenAccess.mockClear();
+    ids.forEach(accessChange);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(findOpenAccess).toHaveBeenCalledTimes(50);
+    open.forEach((client) => gateway.handleDisconnect(client));
   });
 
   it('a PIN session of an employee who became a manager closes, as it does over HTTP', async () => {

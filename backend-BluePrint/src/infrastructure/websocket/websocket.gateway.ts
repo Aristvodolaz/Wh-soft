@@ -37,6 +37,8 @@ interface AuthenticatedSocket extends Socket {
   warehouseId?: string;
   pin?: boolean;
   readWarehouses?: string[] | null;
+  /** Number of the last access check: answers may come back in another order. */
+  check?: number;
 }
 
 /**
@@ -107,6 +109,7 @@ export class WmsWebSocketGateway
   async recheckAccess(userId?: string): Promise<void> {
     for (const client of [...this.connectedClients.values()]) {
       if (userId && client.userId !== userId) continue;
+      const check = (client.check = (client.check ?? 0) + 1);
       try {
         const access = await this.openAccess(
           client.sessionId!,
@@ -114,6 +117,7 @@ export class WmsWebSocketGateway
           client.tenantId!,
           client.pin,
         );
+        if (client.check !== check) continue; // a later check has read newer rights
         if (access) client.readWarehouses = access.read_warehouse_ids ?? null;
         else client.disconnect();
       } catch (error) {
