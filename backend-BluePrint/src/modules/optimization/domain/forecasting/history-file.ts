@@ -1,5 +1,13 @@
 import { CellMove, CellMoveKind } from './actual-stock';
-import { addDays, LineError, parseDay, parseQuantity, splitLine } from './demand-history';
+import {
+  addDays,
+  cleanDemand,
+  isReturn,
+  LineError,
+  parseDay,
+  parseQuantity,
+  splitLine,
+} from './demand-history';
 
 const HEADERS = {
   sku: ['sku', 'артикул'],
@@ -8,6 +16,7 @@ const HEADERS = {
   kind: ['operation', 'операция'],
   qty: ['quantity', 'количество'],
   group: ['group', 'category', 'группа', 'категория'],
+  warehouse: ['warehouse', 'склад'],
 };
 const KINDS = new Map<string, CellMoveKind>([
   ['остаток', 'stock'],
@@ -26,6 +35,9 @@ export const GOOD_DAYS = 180;
 export interface MoveRow extends Omit<CellMove, 'productId'> {
   sku: string;
   group?: string;
+  warehouse?: string;
+  /** Put back by a customer: adds to the stock and takes nothing from the sales. */
+  returned?: true;
 }
 
 /** Export of cell stock and dated movements. Throws when the header is unusable; a bad line is reported and skipped. */
@@ -38,13 +50,14 @@ export function parseMovesCsv(
   const delimiter = [';', '\t', ','].find((d) => lines[0].includes(d)) ?? ',';
   const header = splitLine(lines[0], delimiter).map((h) => h.toLowerCase());
   const at = (key: keyof typeof HEADERS) => header.findIndex((h) => HEADERS[key].includes(h));
-  const [sku, cell, day, kind, qty, group] = [
+  const [sku, cell, day, kind, qty, group, warehouse] = [
     at('sku'),
     at('cell'),
     at('day'),
     at('kind'),
     at('qty'),
     at('group'),
+    at('warehouse'),
   ];
   if ([sku, cell, day, kind, qty].some((i) => i < 0)) {
     throw new Error('Нужны столбцы: артикул, ячейка, дата, операция, количество');
@@ -67,6 +80,8 @@ export function parseMovesCsv(
     else if (parsedDay < oldest) message = `Старше ${maxAgeDays} дней`;
     else if (!parsedKind) {
       message = `Неизвестная операция: ${operation.slice(0, 40)}. Можно: ${[...KINDS.keys()].join(', ')}`;
+    } else if (isReturn(cells[qty])) {
+      message = 'Количество меньше нуля. Возврат запишите операцией «возврат» без минуса';
     } else if (parsedQty === null) {
       message = `Неверное количество: ${(cells[qty] ?? '').slice(0, 40)}`;
     }
@@ -79,16 +94,19 @@ export function parseMovesCsv(
         kind: parsedKind as CellMoveKind,
         qty: parsedQty as number,
         ...(cells[group] ? { group: cells[group] } : {}),
+        ...(cells[warehouse] ? { warehouse: cells[warehouse] } : {}),
+        ...(operation === 'возврат' ? { returned: true as const } : {}),
       });
   });
   return { rows, errors };
 }
 
-/** Columns the check does not read. They may hold names or prices, which an anonymised export must not have. */
-export function extraColumns(text: string): string[] {
+/** Columns this kind of check does not read. They may hold names or prices, which an anonymised export must not have. */
+export function extraColumns(text: string, moves: boolean): string[] {
   const line = text.replace(/^\uFEFF/, '').split(/\r\n|\n|\r/, 1)[0];
   const delimiter = [';', '\t', ','].find((d) => line.includes(d)) ?? ',';
-  const known = Object.values(HEADERS).flat();
+  const { cell, kind, ...sales } = HEADERS;
+  const known = [...Object.values(sales), ...(moves ? [cell, kind] : [])].flat();
   return splitLine(line, delimiter).filter((h) => h && !known.includes(h.toLowerCase()));
 }
 
@@ -113,7 +131,7 @@ export function repeatedLines(text: string): string | null {
 }
 
 /** Is the history long and dense enough for the check? Throws when not a single window fits. */
-export function checkHistory(sales: Array<{ sku: string; day: string }>): string[] {
+export function checkHistory(sales: Array<{ sku: string; day: string; qty: number }>): string[] {
   if (!sales.length) throw new Error('В файле нет ни одной верной строки с отгрузкой');
   const days = [...new Set(sales.map((r) => r.day))].sort();
   const [first, last] = [days[0], days[days.length - 1]];
@@ -142,5 +160,13 @@ export function checkHistory(sales: Array<{ sku: string; day: string }>): string
       `Есть ${longest} дн. подряд без единой отгрузки по всему складу. Если склад работал, выгрузка неполная.`,
     );
   }
+  const { gapDays } = cleanDemand(sales.map((r) => ({ ...r, productId: r.sku })));
+  if (gapDays.length) {
+    notes.push(
+      `Пропуски: ${gapDays.length} дн. без единой строки, хотя в этот день недели склад обычно отгружает, первый ${gapDays[0]}. Это не нулевой спрос: в расчёте такой день заменён обычным, а неделя сравнения с ним не проверяется. Если склад был закрыт, добавьте на этот день строку с количеством 0.`,
+    );
+  }
+  const zero = sales.filter((r) => r.qty === 0).length;
+  if (zero) notes.push(`Строк с нулевым спросом: ${zero}. Это дни без продаж, а не пропуски.`);
   return notes;
 }

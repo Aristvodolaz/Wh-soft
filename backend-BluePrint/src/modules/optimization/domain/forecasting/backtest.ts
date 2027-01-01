@@ -1,5 +1,14 @@
 import { ActualStock, CellMove, CellStock } from './actual-stock';
-import { addDays, DemandPoint, enoughHistory, mergeDemand, trainingDemand } from './demand-history';
+import {
+  addDays,
+  cleanDemand,
+  DemandPoint,
+  enoughHistory,
+  mergeDemand,
+  trainingDemand,
+} from './demand-history';
+import { pathTimes } from './demand-paths';
+import { rng } from './synthetic-demand';
 import {
   crostonSba,
   fitHoltWinters,
@@ -23,10 +32,12 @@ import {
  * Demand: WAPE = Σ|forecast − fact| / Σ fact.
  *
  * `hybrid` is the live forecast with the experiment for rare sales switched on.
+ * `paths` is the experiment of demand-paths.ts: its demand is the live forecast, its times come from many futures.
  * Refills: a task is due when the cautious estimate is within DEADLINE_DAYS, as in the live forecast. `missed` are the
- * cells the sales emptied within that time without a task.
+ * cells the sales emptied within that time without a task, `extra` the tasks for cells they did not. The simple methods
+ * get their caution from how the last 28 training days varied around their rate.
  */
-export const METHODS = ['model', 'hybrid', 'mean7', 'mean28', 'sba', 'tsb'] as const;
+export const METHODS = ['model', 'hybrid', 'paths', 'mean7', 'mean28', 'sba', 'tsb'] as const;
 export type Method = (typeof METHODS)[number];
 export const TARGET_ERROR = 0.114;
 
@@ -48,10 +59,23 @@ export interface BacktestInput {
   today?: string;
   stepDays?: number;
   maxWindows?: number;
+  /** Leave out the newest windows: they are kept for one independent check after the settings are chosen. */
+  skipWindows?: number;
   /** Real stock and movements of the cells. */
   cells?: CellMove[];
   /** Limit of the hybrid, to compare its settings. */
   rareShift?: number;
+  /** Every checked time to zero, to look for the cases that make the error. */
+  onCase?: (c: BacktestCase) => void;
+}
+
+export interface BacktestCase {
+  productId: string;
+  origin: string;
+  stock: number;
+  /** Null: the sales did not empty the cell within the 7 days. */
+  real: number | null;
+  expected: Record<Method, number>;
 }
 
 export interface MethodScore {
@@ -70,9 +94,10 @@ export interface MethodScore {
   /** Error of the demand of a whole week and of a single day. */
   wapeWeek: number | null;
   wapeDay: number | null;
-  /** Refill tasks, and cells emptied without one. Null: the method has no cautious estimate. */
-  tasks: number | null;
-  missed: number | null;
+  /** Refill tasks, cells emptied without one, and tasks for cells that lasted longer than the time of a refill. */
+  tasks: number;
+  missed: number;
+  extra: number;
 }
 
 export interface Score {
@@ -93,6 +118,8 @@ export interface Score {
 export interface BacktestReport {
   /** Null: only sales are known and the stock is assumed. */
   actualStock: ActualStock | null;
+  /** Weeks not checked because the whole warehouse has no records on a day it normally does: a gap is not "no sales". */
+  gapWindows: number;
   windows: Array<{ trainFrom: string; testFrom: string; testTo: string }>;
   products: number;
   /** Products that never had enough history, share of all. */
@@ -169,7 +196,6 @@ function score(t: Tally): Score {
   const methods = Object.fromEntries(
     METHODS.map((method) => {
       const { errors: signed, early, late, agreed, week, day, tasks, missed } = t.methods[method];
-      const cautious = method === 'model' || method === 'hybrid';
       const errors = signed.map(Math.abs);
       const sorted = [...errors].sort((a, b) => a - b);
       const middle = sorted.length >> 1;
@@ -190,8 +216,9 @@ function score(t: Tally): Score {
           censoredAgreed: share(agreed, t.censored),
           wapeWeek: share(week, t.fact),
           wapeDay: share(day, t.fact),
-          tasks: cautious ? tasks : null,
-          missed: cautious ? missed : null,
+          tasks,
+          missed,
+          extra: tasks - (t.urgent - missed),
         },
       ];
     }),
@@ -218,6 +245,7 @@ export async function backtest(
     products,
     stepDays = 7,
     maxWindows = Infinity,
+    skipWindows = 0,
     rareShift = RARE_SHIFT,
   } = input;
   const actual = new Map<string, Map<string, number>>();
@@ -232,20 +260,32 @@ export async function backtest(
     actual.set(p.productId, days);
   }
 
+  const ownDays = [...new Set(own.map((p) => p.day))].sort();
+  const gaps = new Set(
+    cleanDemand(
+      loaded.filter((p) => !input.today || p.day < input.today),
+      ownDays,
+      ownDays[0],
+    ).gapDays,
+  );
   const origins: string[] = [];
+  let gapWindows = 0;
   if (last) {
     for (
-      let origin = addDays(last, 1 - TEST_DAYS);
-      addDays(origin, -TRAIN_DAYS) >= first && origins.length < maxWindows;
+      let origin = addDays(last, 1 - TEST_DAYS - skipWindows * stepDays);
+      addDays(origin, -TRAIN_DAYS) >= first && origins.length + gapWindows < maxWindows;
       origin = addDays(origin, -stepDays)
     ) {
-      origins.unshift(origin);
+      if (Array.from({ length: TEST_DAYS }, (_, i) => addDays(origin, i)).some((d) => gaps.has(d)))
+        gapWindows += 1;
+      else origins.unshift(origin);
     }
   }
 
   const cells = input.cells && new CellStock(input.cells);
   const tallies = new Map<string, Tally>();
   for (const productId of actual.keys()) tallies.set(productId, emptyTally());
+  const random = rng(1);
   let handled = 0;
   for (const origin of origins) {
     const training = trainingDemand(own, loaded, origin, TRAIN_DAYS);
@@ -267,8 +307,10 @@ export async function backtest(
       const hybrid = isRare(series, rareShift)
         ? fitHoltWinters(series, { window: TRAIN_DAYS, rareShift })
         : model;
+      const live = forecast(model, horizon).slice(training.idle);
       const daily: Record<Method, number[]> = {
-        model: forecast(model, horizon).slice(training.idle),
+        model: live,
+        paths: live,
         hybrid: forecast(hybrid, horizon).slice(training.idle),
         mean7: new Array<number>(HORIZON).fill(mean(7)),
         mean28: new Array<number>(HORIZON).fill(mean(28)),
@@ -296,32 +338,52 @@ export async function backtest(
         ? known
           ? [known]
           : []
-        : COVER_DAYS.map((cover) => ({ stock: Math.ceil(mean(28) * cover), sales: fact }));
-      for (const { stock, sales } of checks) {
-        if (stock <= 0) continue;
+        : COVER_DAYS.map((cover) => ({ stock: Math.ceil(mean(28) * cover), sales: fact })).filter(
+            (c) => c.stock > 0,
+          );
+      const recent = series.slice(-28);
+      const spread = (rate: number) =>
+        Math.sqrt(sum(recent.map((qty) => (qty - rate) ** 2)) / recent.length);
+      const sigma = (method: Method) => {
+        if (method === 'model') return model.residualStd;
+        return method === 'hybrid' ? hybrid.residualStd : spread(daily[method][0]);
+      };
+      const byPaths = pathTimes(
+        series,
+        model.seasonalityUsed,
+        live,
+        checks.map((c) => c.stock),
+        random,
+      );
+      checks.forEach(({ stock, sales }, i) => {
         const real = timeToDepletion(stock, sales);
         if (real === null) tally.censored += 1;
         else tally.depleted += 1;
         const urgent = real !== null && real <= DEADLINE_DAYS;
         if (urgent) tally.urgent += 1;
-        for (const [method, fit] of [
-          ['model', model],
-          ['hybrid', hybrid],
-        ] as const) {
-          const safe = timeToDepletion(stock, daily[method], fit.residualStd, Z_90);
-          if (safe !== null && safe <= DEADLINE_DAYS) tally.methods[method].tasks += 1;
-          else if (urgent) tally.methods[method].missed += 1;
-        }
+        const times = byPaths[i];
+        const answers = {} as Record<Method, number>;
         for (const method of METHODS) {
-          const expected = timeToDepletion(stock, daily[method]) ?? HORIZON;
           const m = tally.methods[method];
+          const safe =
+            method === 'paths'
+              ? times.safe
+              : timeToDepletion(stock, daily[method], sigma(method), Z_90);
+          if (safe !== null && safe <= DEADLINE_DAYS) m.tasks += 1;
+          else if (urgent) m.missed += 1;
+          const expected =
+            method === 'paths'
+              ? times.expected
+              : (timeToDepletion(stock, daily[method]) ?? HORIZON);
+          answers[method] = expected;
           if (real !== null) {
             m.errors.push((expected - real) / real);
             if (expected < real) m.early += 1;
             else if (expected > real) m.late += 1;
           } else if (expected > TEST_DAYS) m.agreed += 1;
         }
-      }
+        input.onCase?.({ productId, origin, stock, real, expected: answers });
+      });
     }
   }
 
@@ -343,6 +405,7 @@ export async function backtest(
   const insufficientProducts = skus.filter((s) => s.cases === 0).length;
   return {
     actualStock: cells?.stats ?? null,
+    gapWindows,
     windows: origins.map((origin) => ({
       trainFrom: addDays(origin, -TRAIN_DAYS),
       testFrom: origin,

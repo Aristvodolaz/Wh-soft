@@ -1,11 +1,16 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { basename, join } from 'path';
-import { backtest, BacktestReport } from '../domain/forecasting/backtest';
-import { DemandRow, decodeCsv, parseDemandCsv } from '../domain/forecasting/demand-history';
-import { CellMove } from '../domain/forecasting/actual-stock';
+import { backtest, BacktestInput, BacktestReport } from '../domain/forecasting/backtest';
+import {
+  DemandRow,
+  decodeCsv,
+  parseDemandCsv,
+  RETURN_MESSAGE,
+} from '../domain/forecasting/demand-history';
 import {
   checkHistory,
   extraColumns,
+  MoveRow,
   parseMovesCsv,
   repeatedLines,
 } from '../domain/forecasting/history-file';
@@ -13,10 +18,14 @@ import { syntheticDemand } from '../domain/forecasting/synthetic-demand';
 import { ReportSource, toCsv, toMarkdown } from './backtest-report';
 
 const USAGE = `Проверка точности прогноза на истории. Базу не меняет.
-  --csv <файл>                 выгрузка клиента: артикул; дата; количество; группа (необязательно)
-  --moves <файл>               остатки и движения ячеек: артикул; ячейка; дата; операция; количество; группа
-                               (необязательно). Срок обнуления сверяется с настоящим остатком ячейки
+  --csv <файл>                 выгрузка клиента: артикул; дата; количество; группа; склад
+                               (два последних необязательны). Остаток условный
+  --moves <файл>               остатки и движения ячеек: артикул; ячейка; дата; операция; количество; группа;
+                               склад (два последних необязательны). Срок обнуления сверяется с настоящим
+                               остатком ячейки. В обоих файлах каждый склад считается отдельно
   --check                      вместе с --csv или --moves: только проверить файл, без расчёта
+  --part tuning | control      вместе с --csv или --moves: control — только последние 4 недели, их смотрят один раз,
+                               когда выбор уже сделан; tuning — всё, что до них
   --tenant <id> [--warehouse <id>] [--actual-stock]
                                история организации из базы (по умолчанию все её склады). --actual-stock:
                                остаток ячейки восстановить по проведённым движениям
@@ -24,6 +33,11 @@ const USAGE = `Проверка точности прогноза на исто�
   --out <каталог>              куда сохранить JSON, CSV и Markdown (по умолчанию ./forecast-report)`;
 const DEFAULT_SEED = 20261230;
 const MAX_AGE_DAYS = 3650;
+const CONTROL_WINDOWS = 4;
+const PARTS: Record<string, Pick<BacktestInput, 'maxWindows' | 'skipWindows'>> = {
+  tuning: { skipWindows: CONTROL_WINDOWS },
+  control: { maxWindows: CONTROL_WINDOWS },
+};
 
 function option(argv: string[], name: string): string | undefined {
   const at = argv.indexOf(`--${name}`);
@@ -36,7 +50,7 @@ function option(argv: string[], name: string): string | undefined {
 /** Repeated lines of a product and day add up, as in the import on the screen. */
 function fromRows(
   rows: Array<Omit<DemandRow, 'line'>>,
-  cells?: CellMove[],
+  extra: Partial<BacktestInput> = {},
 ): Promise<BacktestReport> {
   const points = new Map<string, { productId: string; day: string; qty: number }>();
   const products = new Map<string, { sku: string; group?: string }>();
@@ -47,7 +61,7 @@ function fromRows(
     else points.set(key, { productId: sku, day, qty });
     if (group || !products.has(sku)) products.set(sku, { sku, group });
   }
-  return backtest({ own: [], loaded: [...points.values()], products, cells });
+  return backtest({ own: [], loaded: [...points.values()], products, ...extra });
 }
 
 async function fromDatabase(
@@ -87,6 +101,97 @@ async function fromDatabase(
   }
 }
 
+/** Checks a client file, warehouse by warehouse; with `onlyCheck` nothing is calculated. */
+async function fromFile(
+  file: string,
+  { moves, onlyCheck, part }: { moves: boolean; onlyCheck: boolean; part?: string },
+  out: (text: string) => void,
+): Promise<Array<{ source: ReportSource; report: BacktestReport }>> {
+  const today = new Date().toISOString().slice(0, 10);
+  const text = decodeCsv(readFileSync(file));
+  const extra = extraColumns(text, moves);
+  if (!moves && extra.some((h) => ['операция', 'operation'].includes(h.toLowerCase()))) {
+    throw new Error('В файле есть столбец «операция»: это движения. Запустите с --moves');
+  }
+  const parsed = moves
+    ? parseMovesCsv(text, today, MAX_AGE_DAYS)
+    : parseDemandCsv(text, today, MAX_AGE_DAYS);
+  const rows: Array<Omit<DemandRow, 'line'> & Partial<MoveRow>> = parsed.rows;
+  const errors = parsed.errors.filter((e) => e.message !== RETURN_MESSAGE);
+  for (const e of errors.slice(0, 20)) out(`Строка ${e.line}: ${e.message}`);
+  if (errors.length > 20) out(`и ещё ${errors.length - 20}`);
+  const fileNotes: string[] = [];
+  if (extra.length) {
+    out(
+      `Лишние столбцы, проверка их не читает: ${extra.join(', ')}. Удалите их, если там есть личные данные или цены.`,
+    );
+  }
+  const repeated = repeatedLines(text);
+  if (repeated) fileNotes.push(repeated);
+  const returns = parsed.errors.length - errors.length + rows.filter((r) => r.returned).length;
+  if (returns) {
+    fileNotes.push(
+      `Возвратов: ${returns}. Продажи они не уменьшают${moves ? ', а остаток ячейки увеличивают' : ', в расчёт не входят'}.`,
+    );
+  }
+  fileNotes.forEach(out);
+
+  const warehouses = new Map<string, typeof rows>();
+  const several = rows.some((r) => r.warehouse);
+  for (const row of rows) {
+    const name = row.warehouse ?? (several ? 'не указан' : '');
+    const own = warehouses.get(name);
+    if (own) own.push(row);
+    else warehouses.set(name, [row]);
+  }
+  if (!warehouses.size) warehouses.set('', []);
+  const results: Array<{ source: ReportSource; report: BacktestReport }> = [];
+  const refused: string[] = [];
+  for (const [warehouse, own] of warehouses) {
+    const prefix = warehouse ? `Склад «${warehouse}». ` : '';
+    const sales = moves ? own.filter((r) => r.kind === 'sale') : own;
+    let notes: string[];
+    try {
+      notes = checkHistory(sales);
+      if (moves && !own.some((r) => r.kind === 'stock')) {
+        throw new Error(
+          'Нет ни одной строки «остаток»: без начального остатка срок обнуления не сверить',
+        );
+      }
+    } catch (error) {
+      refused.push(`${prefix}${(error as Error).message}`);
+      continue;
+    }
+    notes.forEach((note) => out(`${prefix}${note}`));
+    if (onlyCheck) continue;
+    results.push({
+      source: {
+        kind: 'csv',
+        name: `файл ${basename(file)}${warehouse && `, склад «${warehouse}»`}${part ? `, часть ${part}` : ''}`,
+        skippedLines: errors.length,
+        notes: [...fileNotes, ...notes],
+      },
+      report: await fromRows(sales, {
+        ...(part ? PARTS[part] : {}),
+        ...(moves ? { cells: (own as MoveRow[]).map((r) => ({ ...r, productId: r.sku })) } : {}),
+      }),
+    });
+  }
+  if (refused.length === warehouses.size) throw new Error(refused.join('\n'));
+  refused.forEach((message) => out(`${message} Этот склад не проверен.`));
+  if (onlyCheck) {
+    out(
+      errors.length || refused.length
+        ? `Строк с ошибками: ${errors.length}, складов без проверки: ${refused.length}. Исправьте файл.`
+        : 'Файл подходит.',
+    );
+    if (!moves) {
+      out('Фактического остатка в файле нет, поэтому ошибка срока будет условной оценкой.');
+    }
+  }
+  return results;
+}
+
 export async function run(argv: string[], out: (text: string) => void): Promise<void> {
   const moves = option(argv, 'moves');
   const [file, tenant] = [option(argv, 'csv') ?? moves, option(argv, 'tenant')];
@@ -95,43 +200,13 @@ export async function run(argv: string[], out: (text: string) => void): Promise<
     throw new Error(USAGE);
   }
 
+  const part = option(argv, 'part');
+  if (part && (!file || !(part in PARTS))) throw new Error(USAGE);
   let results: Array<{ source: ReportSource; report: BacktestReport }>;
   if (file) {
-    const today = new Date().toISOString().slice(0, 10);
-    const text = decodeCsv(readFileSync(file));
-    const movements = moves ? parseMovesCsv(text, today, MAX_AGE_DAYS) : null;
-    const { rows, errors } = movements
-      ? { ...movements, rows: movements.rows.filter((r) => r.kind === 'sale') }
-      : parseDemandCsv(text, today, MAX_AGE_DAYS);
-    for (const e of errors.slice(0, 20)) out(`Строка ${e.line}: ${e.message}`);
-    if (errors.length > 20) out(`и ещё ${errors.length - 20}`);
-    const extra = extraColumns(text);
-    if (extra.length) {
-      out(
-        `Лишние столбцы, проверка их не читает: ${extra.join(', ')}. Удалите их, если там есть личные данные или цены.`,
-      );
-    }
-    const repeated = repeatedLines(text);
-    if (repeated) out(repeated);
-    checkHistory(rows).forEach(out);
-    if (movements && !movements.rows.some((r) => r.kind === 'stock')) {
-      throw new Error(
-        'Нет ни одной строки «остаток»: без начального остатка срок обнуления не сверить',
-      );
-    }
-    if (argv.includes('--check')) {
-      out(errors.length ? `Строк с ошибками: ${errors.length}. Исправьте их.` : 'Файл подходит.');
-      return;
-    }
-    results = [
-      {
-        source: { kind: 'csv', name: `файл ${basename(file)}`, skippedLines: errors.length },
-        report: await fromRows(
-          rows,
-          movements?.rows.map((r) => ({ ...r, productId: r.sku })),
-        ),
-      },
-    ];
+    const onlyCheck = argv.includes('--check');
+    results = await fromFile(file, { moves: !!moves, onlyCheck, part }, out);
+    if (onlyCheck) return;
   } else if (tenant) {
     results = await fromDatabase(
       tenant,

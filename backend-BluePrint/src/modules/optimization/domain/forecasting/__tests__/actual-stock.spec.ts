@@ -108,7 +108,8 @@ describe('backtest on the real stock', () => {
     const week = await run([
       ...sold,
       move(93, 'sale', 5),
-      { ...move(96, 'sale', 1), productId: 'q' },
+      // The warehouse goes on working, so the silence of p is not a gap in the data.
+      ...[94, 95, 96].map((n) => ({ ...move(n, 'sale', 1), productId: 'q' })),
     ]);
     expect(week.actualStock).toMatchObject({ used: 1, stockoutWeeks: 1 });
     expect(week.total).toMatchObject({ depleted: 1, zeroDemand: 0 });

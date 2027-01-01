@@ -12,11 +12,14 @@ export interface ReportSource {
   name: string;
   /** Lines of the file that were skipped. */
   skippedLines?: number;
+  /** What the check of the file found: gaps, returns, repeated lines. */
+  notes?: string[];
 }
 
 const NAMES: Record<Method, string> = {
   model: 'Прогноз «Инвентума»',
   hybrid: 'Гибрид с TSB (опыт)',
+  paths: 'Сценарии (опыт)',
   mean7: 'Среднее за 7 дней',
   mean28: 'Среднее за 28 дней',
   sba: 'Croston-SBA',
@@ -43,7 +46,7 @@ export function verdict({ methods }: Score): string {
 function stockNote({ actualStock: a }: BacktestReport): string[] {
   if (!a) {
     return [
-      '**Остаток модельный.** Известны только продажи, поэтому начальный остаток условный: 2, 4 и 6 дней среднего расхода. Это оценка метода, а не проверка срока обнуления настоящих ячеек.',
+      '**Остаток модельный.** Ошибка срока ниже — **условная оценка**. Известны только продажи, поэтому начальный остаток условный: 2, 4 и 6 дней среднего расхода. Это оценка метода, а не проверка срока обнуления настоящих ячеек.',
     ];
   }
   return [
@@ -67,6 +70,9 @@ export function toMarkdown(report: BacktestReport, source: ReportSource): string
         ]
       : []),
     ...(source.skippedLines ? ['', `Пропущено строк с ошибками: ${source.skippedLines}.`] : []),
+    ...(source.notes?.length
+      ? ['', '## Данные', '', ...source.notes.map((n) => `- ${escape(n)}`)]
+      : []),
     '',
   ];
   if (windows.length === 0) {
@@ -78,6 +84,12 @@ export function toMarkdown(report: BacktestReport, source: ReportSource): string
   lines.push(
     `Окон: ${windows.length}, проверены дни с ${windows[0].testFrom} по ${windows[windows.length - 1].testTo}. Каждое окно: 90 дней расчёта, следующие 7 дней сравнения.`,
     '',
+    ...(report.gapWindows
+      ? [
+          `Недель сравнения с пропуском в данных: ${report.gapWindows}. Они не проверялись: пропуск не значит, что продаж не было.`,
+          '',
+        ]
+      : []),
     `Товаров: ${report.products}. Не хватило истории: ${report.insufficientProducts} (${pct(report.insufficientShare)}).`,
     '',
     verdict(total),
@@ -95,18 +107,27 @@ export function toMarkdown(report: BacktestReport, source: ReportSource): string
       return `| ${NAMES[method]} | ${pct(m.depletionError)} | ${pct(m.depletionErrorMedian)} | ${pct(m.withinTarget)} | ${pct(m.early)} / ${pct(m.late)} | ${pct(m.depletionBias)} | ${pct(m.censoredAgreed)} | ${pct(m.wapeWeek)} | ${pct(m.wapeDay)} |`;
     }),
     '',
-    '## Включать ли гибрид',
+    '## Задания на пополнение',
     '',
-    `Гибрид отличается от прогноза только для редкого спроса и в работе выключен. Задание нужно, если по осторожной оценке ячейка опустеет за 36 ч. За это время опустело ячеек: ${total.urgent}.`,
+    `Задание нужно, если по осторожной оценке ячейка опустеет за 36 ч. За это время опустело ячеек: ${total.urgent}. «Лишнее» — задание есть, а ячейка за 36 ч не опустела. Часть таких заданий неизбежна: это цена осторожности.`,
     '',
-    '| Способ | Ошибка срока, средняя | Заданий | Опустела без задания |',
-    '|---|---:|---:|---:|',
-    ...(['model', 'hybrid'] as const).map((method) => {
+    '| Способ | Ошибка срока, средняя | Заданий | Опустела без задания | Лишних заданий |',
+    '|---|---:|---:|---:|---:|',
+    ...METHODS.map((method) => {
       const m = total.methods[method];
-      return `| ${NAMES[method]} | ${pct(m.depletionError)} | ${m.tasks} | ${m.missed} |`;
+      return `| ${NAMES[method]} | ${pct(m.depletionError)} | ${m.tasks} | ${m.missed} | ${m.extra} |`;
     }),
     '',
-    'Включать гибрид стоит, только если на истории клиента у него меньше и ошибка срока, и число ячеек, опустевших без задания.',
+    'Оба опыта в работе выключены. Включать опыт стоит, только если на истории клиента у него меньше и средняя ошибка срока, и число ячеек, опустевших без задания.',
+    '',
+    'То же по группам, «опустела без задания / лишних»:',
+    '',
+    `| Группа | Опустело за 36 ч | ${METHODS.map((m) => NAMES[m]).join(' | ')} |`,
+    `|---|${'---:|'.repeat(1 + METHODS.length)}`,
+    ...groups.map(
+      (g) =>
+        `| ${escape(g.group)} | ${g.urgent} | ${METHODS.map((m) => `${g.methods[m].missed} / ${g.methods[m].extra}`).join(' | ')} |`,
+    ),
     '',
     '## По группам',
     '',
@@ -153,7 +174,9 @@ export function toCsv(report: BacktestReport): string {
     'Окон без продаж',
     'Ячейка опустела',
     'Не опустела',
-    ...METHODS.map((m) => `Ошибка срока %: ${NAMES[m]}`),
+    ...METHODS.map(
+      (m) => `Ошибка срока %${report.actualStock ? '' : ' (условный остаток)'}: ${NAMES[m]}`,
+    ),
     ...METHODS.map((m) => `Ошибка спроса за неделю %: ${NAMES[m]}`),
   ];
   const rows = report.skus.map((s) => [

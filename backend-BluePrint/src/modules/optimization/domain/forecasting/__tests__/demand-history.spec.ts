@@ -23,8 +23,8 @@ describe('parseDemandCsv', () => {
     );
     expect(errors).toEqual([]);
     expect(rows).toEqual([
-      { line: 2, sku: 'A;"1"', day: '2026-12-01', qty: 1234.5 },
-      { line: 4, sku: 'B', day: '2026-12-02', qty: 0 },
+      { line: 2, sku: 'A;"1"', day: '2026-12-01', qty: 1234.5, warehouse: 'x' },
+      { line: 4, sku: 'B', day: '2026-12-02', qty: 0, warehouse: 'x' },
     ]);
   });
 

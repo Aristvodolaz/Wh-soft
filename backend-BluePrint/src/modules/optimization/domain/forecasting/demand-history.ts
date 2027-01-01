@@ -5,8 +5,9 @@ export interface DemandRow {
   sku: string;
   day: string;
   qty: number;
-  /** Optional product group; only the accuracy check uses it. */
+  /** Optional product group and warehouse; only the accuracy check uses them. */
   group?: string;
+  warehouse?: string;
 }
 
 export interface DemandPoint {
@@ -20,11 +21,16 @@ export interface LineError {
   message: string;
 }
 
-const HEADERS: Record<'sku' | 'day' | 'qty' | 'group', string[]> = {
+/** Also the way the accuracy check tells returns from mistakes. */
+export const RETURN_MESSAGE =
+  'Количество меньше нуля. Это возврат: продажу он не отменяет, строка пропущена';
+
+const HEADERS: Record<'sku' | 'day' | 'qty' | 'group' | 'warehouse', string[]> = {
   sku: ['sku', 'артикул'],
   day: ['date', 'дата'],
   qty: ['quantity', 'количество'],
   group: ['group', 'category', 'группа', 'категория'],
+  warehouse: ['warehouse', 'склад'],
 };
 const DAY_MS = 86_400_000;
 
@@ -66,6 +72,9 @@ export function parseQuantity(raw: string): number | null {
   return /^\d{1,11}(\.\d+)?$/.test(text) ? Number(text) : null;
 }
 
+export const isReturn = (raw = ''): boolean =>
+  /^[-−]/.test(raw) && !!parseQuantity(raw.slice(1).trim());
+
 /** Excel in Russian saves CSV as windows-1251 and "Unicode text" as UTF-16; everything else is UTF-8. */
 export function decodeCsv(buffer: Uint8Array): string {
   if (buffer[0] === 0xff && buffer[1] === 0xfe) return new TextDecoder('utf-16le').decode(buffer);
@@ -96,7 +105,7 @@ export function parseDemandCsv(
   if (sku < 0 || day < 0 || qty < 0) {
     throw new Error('Нужны столбцы: артикул, дата, количество (или sku, date, quantity)');
   }
-  const group = column('group');
+  const [group, warehouse] = [column('group'), column('warehouse')];
   const oldest = addDays(today, -maxAgeDays);
   const rows: DemandRow[] = [];
   const errors: LineError[] = [];
@@ -111,6 +120,7 @@ export function parseDemandCsv(
     else if (!parsedDay) message = `Неверная дата: ${(cells[day] ?? '').slice(0, 40)}`;
     else if (parsedDay > today) message = 'Дата в будущем';
     else if (parsedDay < oldest) message = `Старше ${maxAgeDays} дней`;
+    else if (isReturn(cells[qty])) message = RETURN_MESSAGE;
     else if (parsedQty === null)
       message = `Неверное количество: ${(cells[qty] ?? '').slice(0, 40)}`;
     if (message) errors.push({ line, message });
@@ -121,6 +131,7 @@ export function parseDemandCsv(
         day: parsedDay as string,
         qty: parsedQty as number,
         ...(cells[group] ? { group: cells[group] } : {}),
+        ...(cells[warehouse] ? { warehouse: cells[warehouse] } : {}),
       });
   });
   return { rows, errors };
@@ -230,9 +241,10 @@ function fillGaps(
 export function cleanDemand(
   points: DemandPoint[],
   otherDays: Iterable<string> = [],
+  until?: string,
 ): CleanedDemand {
   const { points: trimmed, outliers } = trimOutliers(points);
-  return { ...fillGaps(trimmed, otherDays), outliers };
+  return { ...fillGaps(trimmed, otherDays, until), outliers };
 }
 
 /** Loaded history and own shipments of the same product and day: own shipments win. */
