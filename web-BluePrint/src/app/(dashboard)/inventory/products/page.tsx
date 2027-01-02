@@ -174,7 +174,7 @@ export default function ProductsPage() {
             <Button variant="secondary" type="button" onClick={() => setFormOpen(false)}>
               Отмена
             </Button>
-            <Button type="submit" loading={createProduct.isPending || updateProduct.isPending}>
+            <Button write type="submit" loading={createProduct.isPending || updateProduct.isPending}>
               {editing ? 'Сохранить' : 'Создать'}
             </Button>
           </div>

@@ -10,7 +10,7 @@ import { CellRepository } from '../../../warehouse/infrastructure/repositories/c
 import { InventoryService } from '../../application/services/inventory.service';
 import { ListQuery, sliceList } from '../../application/services/movement-page';
 import { InventoryItem } from '../../domain/entities/inventory-item.entity';
-import { InventoryMovement } from '../../domain/entities/inventory-movement.entity';
+import { InventoryMovement, MovementType } from '../../domain/entities/inventory-movement.entity';
 import { Product } from '../../domain/entities/product.entity';
 import { InventoryItemRepository } from './inventory-item.repository';
 import { InventoryMovementRepository } from './inventory-movement.repository';
@@ -259,6 +259,11 @@ describePg('list pages (PostgreSQL, migrated schema)', () => {
       for (const old of [{ endUtc: at }, { cursor: { createdAt: at, id: randomUUID() } }])
         expect(await planOf(() => movements.findPage({ ...page, ...old }))).toMatch(
           /idx_movements_list_page[^\n]*\n\s*Index Cond: .*created_at < /,
+        );
+      // A rare type has its own small index; otherwise the whole journal is read to find a few rows.
+      for (const type of [MovementType.ADJUSTMENT, MovementType.RETURN, MovementType.DAMAGED])
+        expect(await planOf(() => movements.findPage({ ...page, type }))).toContain(
+          'idx_movements_rare_page',
         );
       // One read of the stock for the whole zone, not one per cell.
       const cells = new CellRepository(manager.getRepository(Cell), ds);

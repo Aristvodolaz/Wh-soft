@@ -106,7 +106,7 @@ export function CellLimitsForm({ zoneName, cells, busy, onSave, onClose }: CellL
         {error && <p role="alert" className="text-sm text-danger-600 dark:text-danger-400">{error}</p>}
         <div className="flex justify-end gap-3">
           <Button type="button" variant="secondary" onClick={onClose}>Отмена</Button>
-          <Button type="submit" loading={busy} disabled={chosen.length === 0}>Сохранить</Button>
+          <Button write type="submit" loading={busy} disabled={chosen.length === 0}>Сохранить</Button>
         </div>
       </form>
     </Modal>

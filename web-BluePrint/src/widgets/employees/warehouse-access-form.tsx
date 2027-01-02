@@ -69,7 +69,7 @@ export function WarehouseAccessForm({ name, current, warehouses, busy, onSave, o
         </p>
         <div className="flex justify-end gap-3">
           <Button variant="secondary" type="button" onClick={onClose}>Отмена</Button>
-          <Button type="submit" disabled={busy || (!all && !picked.length)}>Сохранить</Button>
+          <Button write type="submit" disabled={busy || (!all && !picked.length)}>Сохранить</Button>
         </div>
       </form>
     </Modal>

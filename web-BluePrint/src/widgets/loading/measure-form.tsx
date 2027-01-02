@@ -69,7 +69,7 @@ export function MeasureForm({ products, busy, onSave, onClose }: MeasureFormProp
         </div>
         <div className="flex justify-end gap-3">
           <Button type="button" variant="secondary" onClick={onClose}>Отмена</Button>
-          <Button type="submit" loading={busy}>Сохранить и рассчитать</Button>
+          <Button write type="submit" loading={busy}>Сохранить и рассчитать</Button>
         </div>
       </form>
     </Modal>

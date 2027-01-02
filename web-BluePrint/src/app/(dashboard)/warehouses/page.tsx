@@ -143,7 +143,7 @@ export default function WarehousesPage() {
             <Button variant="secondary" type="button" onClick={() => setCreateOpen(false)}>
               Отмена
             </Button>
-            <Button type="submit" loading={createWarehouse.isPending}>
+            <Button write type="submit" loading={createWarehouse.isPending}>
               Создать
             </Button>
           </div>
@@ -182,7 +182,7 @@ export default function WarehousesPage() {
             <Button variant="secondary" type="button" onClick={closeEdit}>
               Отмена
             </Button>
-            <Button type="submit" loading={updateWarehouse.isPending}>
+            <Button write type="submit" loading={updateWarehouse.isPending}>
               Сохранить
             </Button>
           </div>

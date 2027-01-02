@@ -167,6 +167,7 @@ function Proposal({ proposal, warehouseId, onRefresh, onClose }: {
         <Button variant="secondary" onClick={onClose}>Отмена</Button>
         <Button variant="secondary" onClick={onRefresh}>Пересчитать</Button>
         <Button
+          write
           disabled={!total}
           loading={apply.isPending}
           onClick={() =>

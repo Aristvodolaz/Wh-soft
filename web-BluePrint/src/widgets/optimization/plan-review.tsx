@@ -151,6 +151,7 @@ export function PlanReview({ plan, canApply, applying, onApply }: PlanReviewProp
         <div className="mt-4 flex justify-end gap-2">
           <Button variant="secondary" onClick={() => setConfirming(false)}>Отмена</Button>
           <Button
+            write
             loading={applying}
             onClick={() => onApply(plan.planId).catch(() => undefined).then(() => setConfirming(false))}
           >

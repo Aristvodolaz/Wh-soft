@@ -188,7 +188,7 @@ export default function OrdersPage() {
             <Button variant="secondary" type="button" onClick={() => setCreateOpen(false)}>
               Отмена
             </Button>
-            <Button type="submit" loading={createOrder.isPending}>
+            <Button write type="submit" loading={createOrder.isPending}>
               Создать
             </Button>
           </div>

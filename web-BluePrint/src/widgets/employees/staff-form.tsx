@@ -44,7 +44,7 @@ export function StaffForm({ staff, users, busy, onChange, onClose }: StaffFormPr
             {free.map((u) => <option key={u.id} value={u.id}>{`${u.firstName} ${u.lastName}`}</option>)}
           </Select>
           <div className="flex justify-end">
-            <Button type="submit" size="sm" disabled={!userId || busy}>Привязать</Button>
+            <Button write type="submit" size="sm" disabled={!userId || busy}>Привязать</Button>
           </div>
         </form>
         <ul className="max-h-64 divide-y divide-[color:var(--ds-color-border-default)] overflow-y-auto">

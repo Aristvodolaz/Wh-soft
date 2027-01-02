@@ -132,7 +132,7 @@ function PickErrorForm({ orderId, picks, onClose }: { orderId: string; picks: Or
       <Input label="Примечание" name="note" maxLength={500} />
       <div className="flex justify-end gap-3 pt-2">
         <Button variant="secondary" type="button" onClick={onClose}>Отмена</Button>
-        <Button type="submit" loading={register.isPending}>Зарегистрировать</Button>
+        <Button write type="submit" loading={register.isPending}>Зарегистрировать</Button>
       </div>
     </form>
   )

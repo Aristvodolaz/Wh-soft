@@ -324,7 +324,7 @@ export default function OrderDetailPage() {
             <Button variant="secondary" type="button" onClick={closeAddItem}>
               Отмена
             </Button>
-            <Button type="submit" loading={addItem.isPending}>
+            <Button write type="submit" loading={addItem.isPending}>
               Добавить
             </Button>
           </div>

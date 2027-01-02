@@ -235,7 +235,7 @@ export default function TasksPage() {
             <Button variant="secondary" type="button" onClick={() => setCreateOpen(false)}>
               Отмена
             </Button>
-            <Button type="submit" loading={createTask.isPending}>Создать</Button>
+            <Button write type="submit" loading={createTask.isPending}>Создать</Button>
           </div>
         </form>
       </Modal>

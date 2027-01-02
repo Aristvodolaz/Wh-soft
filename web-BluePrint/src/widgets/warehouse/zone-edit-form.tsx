@@ -41,7 +41,7 @@ export function ZoneEditForm({
         </p>
         <div className="flex justify-end gap-3 pt-2">
           <Button variant="secondary" type="button" onClick={onClose}>Отмена</Button>
-          <Button type="submit" loading={busy} disabled={!name.trim()}>Сохранить</Button>
+          <Button write type="submit" loading={busy} disabled={!name.trim()}>Сохранить</Button>
         </div>
       </form>
     </Modal>

@@ -53,7 +53,7 @@ export function AssignTaskForm({ task, onClose }: { task: Task; onClose: () => v
         <Button variant="secondary" type="button" onClick={onClose}>
           Отмена
         </Button>
-        <Button type="submit" disabled={!userId} loading={assign.isPending}>
+        <Button write type="submit" disabled={!userId} loading={assign.isPending}>
           <UserCheck className="h-4 w-4" />
           Назначить
         </Button>

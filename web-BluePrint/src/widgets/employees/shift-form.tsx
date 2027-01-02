@@ -60,7 +60,7 @@ export function ShiftForm({ staff, busy, onSave, onClose }: ShiftFormProps) {
         </div>
         <div className="flex justify-end gap-3">
           <Button type="button" variant="secondary" onClick={onClose}>Отмена</Button>
-          <Button type="submit" loading={busy}>Назначить</Button>
+          <Button write type="submit" loading={busy}>Назначить</Button>
         </div>
       </form>
     </Modal>

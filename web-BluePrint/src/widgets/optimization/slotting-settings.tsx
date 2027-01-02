@@ -100,7 +100,7 @@ export function SlottingSettings({ settings: s, canEdit, saving, onSave }: Slott
           ))}
           <div className="flex justify-end gap-3">
             <Button type="button" variant="secondary" onClick={() => setEditing(false)}>Отмена</Button>
-            <Button type="submit" loading={saving}>Сохранить</Button>
+            <Button write type="submit" loading={saving}>Сохранить</Button>
           </div>
         </form>
       </Modal>

@@ -72,7 +72,7 @@ export function InventoryOperationForm({ title, submitLabel, product, locations,
       </Select>
       <Input label="Комментарий" value={note} onChange={(e) => setNote(e.target.value)} disabled={loading} />
       {error && <ErrorState className="py-2" title="Операция не выполнена" description={error} />}
-      <Button type="submit" loading={loading} size="lg">{submitLabel}</Button>
+      <Button write type="submit" loading={loading} size="lg">{submitLabel}</Button>
     </form>
   )
 }

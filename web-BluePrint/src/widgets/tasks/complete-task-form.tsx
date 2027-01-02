@@ -241,7 +241,7 @@ function ScanForm({ task, onClose }: CompleteTaskFormProps) {
         )}
         <div className="flex justify-end gap-3">
           <Button variant="secondary" onClick={onClose}>Отмена</Button>
-          <Button disabled={!ready} loading={complete.isPending} onClick={submit}>{text.submit}</Button>
+          <Button write disabled={!ready} loading={complete.isPending} onClick={submit}>{text.submit}</Button>
         </div>
       </div>
     </Modal>

@@ -24,6 +24,7 @@ export function ConfirmDialog({ open, title, children, confirmLabel, onConfirm, 
         <div className="flex justify-end gap-3">
           <Button variant="secondary" onClick={onClose}>Назад</Button>
           <Button
+            write
             variant={danger ? 'danger' : 'primary'}
             onClick={() => {
               onClose()

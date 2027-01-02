@@ -201,7 +201,7 @@ function EmployeeFormModal({
         )}
         <div className="flex justify-end gap-3 pt-2">
           <Button variant="secondary" type="button" onClick={onClose}>Отмена</Button>
-          <Button type="submit" loading={form.formState.isSubmitting}>{initial ? 'Сохранить' : 'Добавить'}</Button>
+          <Button write type="submit" loading={form.formState.isSubmitting}>{initial ? 'Сохранить' : 'Добавить'}</Button>
         </div>
       </form>
     </Modal>
@@ -1178,7 +1178,7 @@ export default function EmployeesPage() {
             </p>
             <div className="flex justify-end gap-3">
               <Button variant="secondary" onClick={() => setDeleteConfirm(null)}>Отмена</Button>
-              <Button variant="danger" onClick={handleDelete}>Отключить</Button>
+              <Button write variant="danger" onClick={handleDelete}>Отключить</Button>
             </div>
           </div>
         </Modal>

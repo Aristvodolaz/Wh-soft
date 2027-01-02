@@ -573,7 +573,7 @@ export default function WarehousePage() {
           <Input label="Описание" placeholder="Описание зоны..." {...zoneForm.register('description')} />
           <div className="flex justify-end gap-3 pt-2">
             <Button variant="secondary" type="button" onClick={() => setZoneOpen(false)}>Отмена</Button>
-            <Button type="submit" loading={createZone.isPending}>Создать</Button>
+            <Button write type="submit" loading={createZone.isPending}>Создать</Button>
           </div>
         </form>
       </Modal>
@@ -646,7 +646,7 @@ export default function WarehousePage() {
           </p>
           <div className="flex justify-end gap-3 pt-2">
             <Button variant="secondary" type="button" onClick={() => setCellsOpen(null)}>Отмена</Button>
-            <Button type="submit" loading={bulkCreateCells.isPending}>
+            <Button write type="submit" loading={bulkCreateCells.isPending}>
               Создать {totalCells} ячеек
             </Button>
           </div>
