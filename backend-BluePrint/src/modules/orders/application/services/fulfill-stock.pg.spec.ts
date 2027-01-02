@@ -71,7 +71,8 @@ describePg('postgres pick and ship', () => {
     await db.query('CREATE SCHEMA bp11');
     await db.query('SET search_path TO bp11');
     await db.query(`CREATE TABLE products (
-      id uuid PRIMARY KEY, tenant_id uuid NOT NULL, sku varchar NOT NULL, barcode varchar, is_active boolean NOT NULL)`);
+      id uuid PRIMARY KEY, tenant_id uuid NOT NULL, sku varchar NOT NULL, barcode varchar, is_active boolean NOT NULL,
+      sku_trimmed text GENERATED ALWAYS AS (TRIM(sku)) STORED)`);
     await db.query(`CREATE TABLE inventory_items (
       id uuid PRIMARY KEY, tenant_id uuid NOT NULL, warehouse_id uuid NOT NULL, product_id uuid NOT NULL,
       cell_id uuid, quantity int NOT NULL, reserved_quantity int NOT NULL DEFAULT 0, lot_number varchar,
