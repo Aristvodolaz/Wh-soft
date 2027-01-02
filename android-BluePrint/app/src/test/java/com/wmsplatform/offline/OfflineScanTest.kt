@@ -101,6 +101,18 @@ class OfflineScanTest {
     }
 
     @Test
+    fun articleSavedWithSpacesIsFoundUnlessTwoProductsShareIt() {
+        fun find(vararg skus: String): String? {
+            val products = skus.mapIndexed { i, sku -> """{"id":"p$i","sku":"$sku","name":"Товар","barcode":null}""" }
+            val data = parseTaskData("""{"truncated":false,"products":$products,"cells":[],"stock":[]}""")!!
+            return data.find("OLD-1", "wh")?.product?.id
+        }
+        assertEquals("p0", find("  OLD-1 "))
+        assertEquals("p1", find(" OLD-1", "OLD-1"))
+        assertNull(find(" OLD-1", "OLD-1 "))
+    }
+
+    @Test
     fun savedDataBelongsToTheAccountAndGoesWithIt() {
         OfflineOwnership.claim(store, "a")
         store.setTaskData(taskDataJson())

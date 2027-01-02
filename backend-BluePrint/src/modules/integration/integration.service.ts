@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { AppException } from '../../shared/exceptions/app.exception';
 import { OrderType } from '../orders/domain/entities/order.entity';
+import { lockUnitChange } from '../inventory/application/services/product-unit';
 import { OrdersService } from '../orders/application/services/orders.service';
 import {
   IntegrationOrderDto,
@@ -40,22 +41,7 @@ export class IntegrationService {
     const units = data.filter((d) => d.unit);
     try {
       const rows: { inserted: boolean }[] = await this.db.transaction(async (m) => {
-        // Only the products whose unit changes are locked: a lock on all would stop new order lines for them.
-        // Stock first, then products, as every stock operation does; a receipt in progress is waited for.
-        const changed = `FROM products p JOIN jsonb_to_recordset($2::jsonb) AS d(sku text, unit text) ON d.sku = p.sku`;
-        const where = `WHERE p.tenant_id = $1 AND p.unit::text <> d.unit`;
-        const stock = `${changed} JOIN inventory_items i ON i.product_id = p.id AND i.tenant_id = p.tenant_id ${where}`;
-        const params = [tenantId, JSON.stringify(units)];
-        await m.query(`SELECT 1 ${stock} ORDER BY i.id FOR SHARE OF i`, params);
-        await m.query(`SELECT 1 ${changed} ${where} ORDER BY p.sku FOR UPDATE OF p`, params);
-        const [held] = await m.query(
-          `SELECT p.sku ${stock} AND i.quantity > 0 ORDER BY p.sku LIMIT 1`,
-          params,
-        );
-        if (held)
-          throw AppException.conflict(
-            `The unit of "${held.sku}" cannot change while the product is in stock`,
-          );
+        await lockUnitChange(m, tenantId, units);
         return m.query(
           `INSERT INTO products AS p (tenant_id, sku, name, barcode, unit, weight, volume)
          SELECT $1, d.sku, d.name, d.barcode, COALESCE(d.unit, 'PIECE')::product_unit_enum, d.weight, d.volume

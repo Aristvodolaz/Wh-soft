@@ -105,9 +105,19 @@ export async function applyPick(
       [input.orderId, input.tenantId, input.orderItemId ?? null],
     ),
   );
-  const line = lines.find(
+  let line = lines.find(
     (item) => item.sku === code || (item.barcode && barcodeForms(code).includes(item.barcode)),
   );
+  if (!line) {
+    // An article saved by an old version with spaces around it; two products under one trimmed article are no match.
+    const same = list<{ id: string }>(
+      await sql.query(`SELECT id FROM products WHERE tenant_id = $1 AND sku_trimmed = $2 LIMIT 2`, [
+        input.tenantId,
+        code,
+      ]),
+    );
+    if (same.length === 1) line = lines.find((item) => item.product_id === same[0].id);
+  }
   if (!line) throw AppException.unprocessable('Scan does not match an order line');
   const picked = Number(line.picked_quantity);
   const requested = Number(line.requested_quantity);

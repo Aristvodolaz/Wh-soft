@@ -32,7 +32,14 @@ export class ProductRepository {
   }
 
   async findBySku(sku: string, tenantId: string): Promise<Product | null> {
-    return this.repo.findOne({ where: { sku: sku.toUpperCase(), tenantId } });
+    const code = sku.toUpperCase();
+    // Old versions saved articles with spaces around them: the label and the scanner give them without. An exact
+    // match wins; two different products under one trimmed article are no match.
+    const found = await this.repo
+      .createQueryBuilder('p')
+      .where('p.tenant_id = :tenantId AND p.sku_trimmed = :code', { tenantId, code: code.trim() })
+      .getMany();
+    return found.find((p) => p.sku === code) ?? (found.length === 1 ? found[0] : null);
   }
 
   async findByBarcode(barcode: string, tenantId: string): Promise<Product | null> {

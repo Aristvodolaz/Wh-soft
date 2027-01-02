@@ -1067,6 +1067,67 @@ describePg('warehouse flow (PostgreSQL, migrated schema)', () => {
     expect((await api.counts.cancel(ref, w.manager.sub)).status).toBe('CANCELLED');
   });
 
+  it('the unit in the product card cannot change while the product is in stock', async () => {
+    const w = await world();
+    const unit = async () =>
+      (await ds.query(`SELECT name, unit FROM products WHERE id = $1`, [w.productId]))[0];
+    const edit = (dto: object) =>
+      api.inventory.updateProduct(w.tenantId, w.productId, dto as never);
+    await edit({ unit: 'KG' }); // not received yet
+    const item = await receive(w, 5, {});
+    await expect(edit({ name: 'Other', unit: 'BOX' })).rejects.toMatchObject({ status: 409 });
+    expect(await unit()).toEqual({ name: 'Milk', unit: 'KG' });
+    // The form always sends the unit: the same one is not a change.
+    await edit({ name: 'Milk 1 l', unit: 'KG' });
+    expect(await unit()).toEqual({ name: 'Milk 1 l', unit: 'KG' });
+
+    await ds.query(`UPDATE inventory_items SET quantity = 0 WHERE id = $1`, [item]);
+    const receipt = ds.createQueryRunner();
+    await receipt.startTransaction();
+    await receipt.query(`UPDATE inventory_items SET quantity = 5 WHERE id = $1`, [item]);
+    const late = edit({ unit: 'BOX' }).catch((e: { status: number }) => e.status);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await receipt.commitTransaction();
+    await receipt.release();
+    expect(await late).toBe(409);
+    await ds.query(`UPDATE inventory_items SET quantity = 0 WHERE id = $1`, [item]);
+    await edit({ unit: 'BOX' });
+    expect((await unit()).unit).toBe('BOX');
+    await ds.query(`UPDATE inventory_items SET quantity = 5 WHERE id = $1`, [item]);
+    await assertLedger(w);
+  });
+
+  it('a scan finds an article saved with spaces around it, unless two products share it', async () => {
+    const w = await world();
+    await receive(w, 5, {});
+    await ds.query(`UPDATE products SET sku = '  OLD-1 ', barcode = NULL WHERE id = $1`, [
+      w.productId,
+    ]);
+    const scan = async (code: string) =>
+      (await api.inventory.scan(w.tenantId, code, w.warehouseId)).product?.id;
+    expect([await scan('old-1'), await scan('  OLD-1 ')]).toEqual([w.productId, w.productId]);
+    const id = await order(w, OrderType.OUTBOUND, [2]);
+    await confirm(w, id);
+    await api.orders.transitionStatus(w.tenantId, id, OrderStatus.IN_PICKING, w.manager.sub);
+    const pick = () =>
+      api.orders.pickLine(w.tenantId, id, {
+        commandId: randomUUID(),
+        barcode: 'OLD-1',
+        quantity: 1,
+      } as never);
+    await pick();
+
+    const [exact] = await ds.query(
+      `INSERT INTO products (tenant_id, sku, name) VALUES ($1, 'OLD-1', 'Exact') RETURNING id`,
+      [w.tenantId],
+    );
+    expect(await scan('OLD-1')).toBe(exact.id);
+    await expect(pick()).rejects.toMatchObject({ status: 422 });
+    await ds.query(`UPDATE products SET sku = 'OLD-1 ' WHERE id = $1`, [exact.id]);
+    await expect(scan('OLD-1')).rejects.toMatchObject({ status: 404 });
+    await assertLedger(w);
+  });
+
   it('goods reserved for another order cannot be picked, and a cancelled order cannot be revived', async () => {
     const w = await world();
     const soon = await receive(w, 5, { lotNumber: 'SOON', expiryDate: '2099-01-31' });

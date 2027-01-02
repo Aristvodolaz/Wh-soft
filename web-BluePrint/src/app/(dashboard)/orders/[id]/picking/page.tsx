@@ -13,6 +13,7 @@ import Link from 'next/link'
 import { ArrowLeft, Package, CheckCircle } from 'lucide-react'
 import { OrderStatus, ORDER_STATUS_LABELS } from '@/entities/order/types'
 import { ordersApi } from '@/features/orders/api/orders-api'
+import { lineByCode } from './line-by-code'
 import { PickProgress } from './pick-progress'
 import { errorMessage, UNIT_LABEL } from '@/features/micro/lib/format'
 import toast from 'react-hot-toast'
@@ -37,10 +38,7 @@ export default function PickingPage() {
 
   const onScan = async (barcode: string) => {
     const code = barcode.trim()
-    // A GS1 code carries an EAN-13 with a leading zero. A product on two lines goes to the one still open.
-    const ean = /^0\d{13}$/.test(code) ? code.slice(1) : code
-    const matching = items.filter((line) => line.product && [line.product.sku, line.product.barcode].some((v) => v === code || v === ean))
-    const item = matching.find((line) => (line.pickedQuantity ?? 0) < line.requestedQuantity) ?? matching[0]
+    const item = lineByCode(items, code)
     if (!item) {
       const message = `Товар не найден в заказе: ${barcode}`
       setScanError(message)

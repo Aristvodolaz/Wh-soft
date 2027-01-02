@@ -137,7 +137,7 @@ private fun verifyProductScan(
     }
 
     // The article is compared only when the task has no product id: a renamed article is still the same product.
-    if (expectedProductId == null && expectedSku != null && !product.sku.equals(expectedSku, ignoreCase = true)) {
+    if (expectedProductId == null && expectedSku != null && !product.sku.trim().equals(expectedSku, ignoreCase = true)) {
         return TaskScanOutcome(
             status = TaskScanStatus.MISMATCH,
             headline = "Неверный товар: ${product.sku}",

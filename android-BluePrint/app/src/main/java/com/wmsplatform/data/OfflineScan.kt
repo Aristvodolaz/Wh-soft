@@ -28,6 +28,8 @@ data class TaskData(
         val wanted = ean(code)
         val product = products.firstOrNull { it.barcode != null && ean(it.barcode) == wanted }
             ?: products.firstOrNull { it.sku == code }
+            // Old versions saved articles with spaces around them; two products under one article are no match.
+            ?: products.filter { it.sku.trim() == code.trim() }.singleOrNull()
         if (product != null) {
             val items = stock.filter { it.warehouseId == warehouseId && it.item.productId == product.id }
                 .map { it.item.copy(productSku = product.sku, productName = product.name) }

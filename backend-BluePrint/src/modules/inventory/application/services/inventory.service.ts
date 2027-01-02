@@ -22,6 +22,7 @@ import {
   pageMovements,
   sliceList,
 } from './movement-page';
+import { lockUnitChange } from './product-unit';
 import { Product } from '../../domain/entities/product.entity';
 import { InventoryItemRepository } from '../../infrastructure/repositories/inventory-item.repository';
 import { InventoryMovementRepository } from '../../infrastructure/repositories/inventory-movement.repository';
@@ -116,6 +117,7 @@ export class InventoryService {
   ): Promise<ProductResponseDto> {
     const product = await this.productRepository.findById(productId, tenantId);
     if (!product) throw AppException.notFound('Product', productId);
+    const { sku: savedSku } = product;
 
     if (dto.sku) {
       const sku = dto.sku.toUpperCase();
@@ -136,13 +138,23 @@ export class InventoryService {
     if (dto.attributes !== undefined) product.attributes = dto.attributes;
     if (dto.isActive !== undefined) product.isActive = dto.isActive;
 
-    return this.toProductResponse(await this.saveProduct(product));
+    const { unit } = dto;
+    if (unit === undefined) return this.toProductResponse(await this.saveProduct(product));
+    return this.toProductResponse(
+      await this.dataSource.transaction(async (m) => {
+        await lockUnitChange(m, tenantId, [{ sku: savedSku, unit }]);
+        return this.saveProduct(product, m.getRepository(Product));
+      }),
+    );
   }
 
   /** The indexes are the check: a look-up first would still let two requests through. */
-  private async saveProduct(product: Product): Promise<Product> {
+  private async saveProduct(
+    product: Product,
+    products: { save(product: Product): Promise<Product> } = this.productRepository,
+  ): Promise<Product> {
     try {
-      return await this.productRepository.save(product);
+      return await products.save(product);
     } catch (error) {
       const { constraint } = error as { constraint?: string };
       if (constraint === 'uq_products_barcode_per_tenant')
